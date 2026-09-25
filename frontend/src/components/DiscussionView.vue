@@ -1076,43 +1076,22 @@ const activityVersion = computed(
   () => `${discussion.doc?.modified}|${highlightedReply.value?.highlighted_at ?? ''}`,
 )
 
-function moderateDiscussion(spam = false) {
-  const restore = !spam && Boolean(discussion.doc?.hidden_at || discussion.doc?.spam_removed_at)
-  const label = restore ? 'Restore discussion' : spam ? 'Delete spam' : 'Hide discussion'
-  const automatic = restore && Boolean(discussion.doc?.auto_hidden)
-  dialog.prompt({
-    title: label,
-    message: restore
-      ? automatic
-        ? 'Member reports hid this discussion automatically. Restoring it dismisses those reports, and it will not hide automatically again.'
-        : 'Make this discussion visible again?'
-      : 'This discussion and its replies will be unavailable to ordinary readers. You can restore it from Removed content.',
-    fields: restore
-      ? automatic
-        ? [{ name: 'reason', label: 'Note for the review', type: 'textarea' }]
-        : []
-      : [{ name: 'reason', label: 'Reason', type: 'textarea', required: true }],
-    confirmLabel: label,
-    onConfirm: async ({ values, close }) => {
-      await moderationCall(
-        `/api/v2/document/GP Discussion/${props.postId}/method/${
-          restore ? 'restore' : spam ? 'delete_spam' : 'hide'
-        }`,
-        restore ? { reason: values.reason || '' } : { reason: values.reason },
-      )
-      reloadDiscussionLists()
-      await discussion.reload()
-      close()
-      await router.push({
-        name: 'CommunityModeration',
-        params: { communityId: space.value?.team },
-        query: { tab: 'removed' },
-      })
-    },
-  })
-}
-
-const showReport = ref(false)
+// The page header takes over the bell and the menu once the post's own action row has
+// scrolled out of view (its sticky hold lasts only as long as the post). Editing the post
+// is done from the post, so the header menu drops Edit and Revisions.
+const postActionsRow = useTemplateRef<HTMLElement>('postActionsRow')
+const postActionsVisible = ref(true)
+useIntersectionObserver(postActionsRow, ([entry]) => {
+  postActionsVisible.value = entry?.isIntersecting ?? true
+})
+const showHeaderActions = computed(
+  () =>
+    !postActionsVisible.value && !props.readOnlyMode && Boolean(discussion.doc?.notification_state),
+)
+const HEADER_MENU_EXCLUDES = new Set(['Edit', 'Revisions'])
+const headerActions = computed(() =>
+  actions.value.filter((action) => !HEADER_MENU_EXCLUDES.has(action.label)),
+)
 
 const actions = computed(() => [
   {
