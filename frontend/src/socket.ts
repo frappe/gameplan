@@ -31,12 +31,13 @@ export type DocRoomEvents = {
  */
 export type GameplanSocketEvents = {
   'gameplan:unread_counts_changed': void
-  /** Broadcast to everyone when a large audience has news; each tab reloads after a random delay. */
-  'gameplan:unread_counts_stale': void
-  /** `count` is the recipient's unread notification count after the change; null in a broadcast. */
-  'gameplan:notification_count_changed': { count: number | null; force_refresh?: boolean }
-  'gameplan:users_changed': void
-  'gameplan:restrictions_changed': void
+  /** `count` is the recipient's unread notification count after the change. */
+  'gameplan:notification_count_changed': { count: number; force_refresh?: boolean }
+  'gameplan:notification_changed': {
+    count: number
+    notification: NotificationChange | null
+  }
+  'gameplan:users_changed': { profiles?: string[] } | undefined
 }
 
 type SocketEventName = keyof GameplanSocketEvents

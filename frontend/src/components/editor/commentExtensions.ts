@@ -9,10 +9,15 @@ import {
   Highlight,
   TextAlign,
 } from 'frappe-ui/editor'
-import { gameplanHeadingLevels, suggestionConfig, richQuoteExtensions } from './config'
-import { collapsibleExtensions } from './collapsible'
-import { footnoteExtensions } from './footnotes'
-import { gameplanSlashCommands } from './slashCommands'
+import {
+  gameplanHeadingLevels,
+  suggestionConfig,
+  richQuoteExtensions,
+  DiscussionLinkPasteExtension,
+  discussionLinkExtension,
+  mentionExtension,
+} from './config'
+import { collapsibleExtensions, slashCommandsWithCollapsible } from './collapsible'
 import { CustomEmojiExtension } from './customEmojiExtension'
 import { PollBlockExtension } from '@/components/PollBlock/poll-block-extension'
 import type { RichQuoteController } from '@/components/RichQuoteExtension/useRichQuotes'
@@ -63,6 +68,11 @@ export function commentExtensions(
     // renders them left-aligned and the next edit saves the alignment away.
     TextAlign,
     CustomEmojiExtension,
+    discussionLinkExtension(),
+    mentionExtension(),
+    DiscussionCardExtension,
+    LinkCardExtension,
+    DiscussionLinkPasteExtension,
     PollBlockExtension,
     // Collapsible sections load here too, so a section written in a discussion
     // body still renders and edits when that body is reopened in CommentEditor.

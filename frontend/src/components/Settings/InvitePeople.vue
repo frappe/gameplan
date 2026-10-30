@@ -91,12 +91,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, useTemplateRef, watch } from 'vue'
-import { Button, Dialog, ErrorMessage, Select, Tooltip, useCall, useList } from 'frappe-ui'
-import EmailListInput, { parseEmailList } from '@/components/EmailListInput.vue'
-import type { GPInvitation } from '@/types/doctypes'
-import { users } from '@/data/users'
-import { errorText } from '@/utils'
+import { ref, computed } from 'vue'
+import { Select, Tooltip, useCall, useList } from 'frappe-ui'
+import { GPInvitation } from '@/types/doctypes'
+import { loadMemberCount } from '@/data/users'
 
 type Role = 'Gameplan Admin' | 'Gameplan Member'
 
@@ -197,7 +195,25 @@ const resultGroups = computed(() => {
   return groups
 })
 
-function plural(count: number, one: string, many: string) {
-  return `${count} ${count === 1 ? one : many}`
-}
+const inviteByEmail = useCall<
+  InviteResult,
+  {
+    emails: string
+    role: string
+    projects: string[] | null
+  }
+>({
+  url: '/api/v2/method/gameplan.api.invite_by_email',
+  method: 'POST',
+  immediate: false,
+  onSuccess: (data) => {
+    result.value = data
+    role.value = 'Gameplan Member'
+    emails.value = ''
+    pendingInvitations.reload()
+    if (data.granted.length) {
+      loadMemberCount()
+    }
+  },
+})
 </script>

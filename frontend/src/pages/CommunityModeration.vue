@@ -192,6 +192,105 @@
           </div>
         </ScrollArea>
       </div>
+      <Button :route="{ name: 'Discussions', params: { communityId } }">Back to discussions</Button>
+    </div>
+    <template v-if="canModerate">
+      <TabButtons
+        v-model="tab"
+        :options="[
+          { label: 'Removed content', value: 'removed' },
+          { label: 'Community bans', value: 'bans' },
+          { label: 'Reports', value: 'reports' },
+          { label: 'Approvals', value: 'approvals' },
+          { label: 'History', value: 'history' },
+        ]"
+      />
+      <ErrorMessage
+        v-if="error"
+        class="mt-4"
+        :message="extractServerMessage(error) || 'Could not load moderation data'"
+      />
+      <template v-if="tab === 'removed'">
+        <Select
+          v-model="doctype"
+          class="my-4 max-w-xs"
+          aria-label="Content type"
+          :options="[
+            { label: 'Discussions', value: 'GP Discussion' },
+            { label: 'Replies', value: 'GP Comment' },
+          ]"
+        />
+        <div v-for="item in items" :key="item.name" class="border-b py-4">
+          <div class="text-base-medium text-ink-gray-9">{{ item.title }}</div>
+          <p class="mt-1 text-base text-ink-gray-5">
+            {{ item.spam_removed_at ? 'Spam removed' : 'Hidden' }} ·
+            {{ useUser(item.owner).full_name }}
+          </p>
+          <p class="mt-2 whitespace-pre-wrap text-base text-ink-gray-7">{{ item.reason }}</p>
+          <div class="mt-3 flex gap-2">
+            <Button @click="preview(item)">Preview</Button>
+            <Button
+              :route="{
+                name: 'Discussion',
+                params: {
+                  communityId,
+                  spaceId: item.project,
+                  postId: item.discussion,
+                  slug: item.slug,
+                },
+              }"
+              >Open discussion</Button
+            >
+            <Button @click="restore(item)">Restore</Button>
+          </div>
+          <div v-if="selected === item.name" class="mt-3 rounded border p-3">
+            <CommentEditor :value="previewContent" :editable="false" />
+          </div>
+        </div>
+        <p v-if="!loading && !items.length" class="mt-5 text-base text-ink-gray-5">
+          No removed content.
+        </p>
+        <div class="mt-4 flex gap-2">
+          <Button v-if="start > 0" @click="start -= 40">Previous</Button>
+          <Button v-if="hasMore" @click="start += 40">Next</Button>
+        </div>
+      </template>
+      <template v-else-if="tab === 'bans'">
+        <p class="my-4 text-base text-ink-gray-5">
+          Bans block participation in this Community until lifted. Reading and participation
+          elsewhere stay available.
+        </p>
+        <div class="flex items-end gap-2">
+          <div class="min-w-0 flex-1 space-y-1.5">
+            <FormLabel label="User" />
+            <UserCombobox
+              v-model="targetUser"
+              class="w-full"
+              placeholder="Choose a user"
+              :filter="canBeBanned"
+            />
+          </div>
+          <Button :disabled="!targetUser" @click="banUser">Ban from Community</Button>
+        </div>
+        <div
+          v-for="ban in bans"
+          :key="ban.user"
+          class="flex items-center justify-between gap-3 border-b py-4"
+        >
+          <div>
+            <div class="text-base-medium text-ink-gray-9">{{ useUser(ban.user).full_name }}</div>
+            <p class="mt-1 whitespace-pre-wrap text-base text-ink-gray-5">{{ ban.reason }}</p>
+          </div>
+          <Button @click="liftBan(ban.user)">Lift ban</Button>
+        </div>
+        <p v-if="!loading && !bans.length" class="mt-5 text-base text-ink-gray-5">
+          No active Community bans.
+        </p>
+      </template>
+      <ApprovalQueue v-if="tab === 'approvals'" :key="communityId" :community-id="communityId" />
+      <ReportQueue v-if="tab === 'reports'" :communityId="communityId" />
+      <ModerationHistory v-if="tab === 'history'" :communityId="communityId" />
+      <p v-if="loading" role="status" class="mt-4 text-base text-ink-gray-5">Loading…</p>
     </template>
     <p v-else class="text-base text-ink-gray-5">Only Community moderators can open this page.</p>
   </div>
@@ -209,11 +308,21 @@ import ApprovalSettings from '@/components/ApprovalSettings.vue'
 import ReportQueue from '@/components/ReportQueue.vue'
 import { useRoute, useRouter } from 'vue-router'
 import ModerationHistory from '@/components/ModerationHistory.vue'
-import { Avatar, Button, Combobox, Select, ErrorMessage, call, dialog, useDoctype } from 'frappe-ui'
+import {
+  Button,
+  FormLabel,
+  Select,
+  TabButtons,
+  ErrorMessage,
+  call,
+  dialog,
+  useDoctype,
+} from 'frappe-ui'
 import CommentEditor from '@/components/editor/CommentEditor.vue'
 import { useCommunity } from '@/data/communities'
-import { useSessionUser, useUser } from '@/data/users'
-import { canModerateCommunity, canManageCommunity } from '@/utils/permissions'
+import { useSessionUser, useUser, type UserInfo } from '@/data/users'
+import UserCombobox from '@/components/UserCombobox.vue'
+import { canModerateCommunity, canManageCommunity, isGlobalAdmin } from '@/utils/permissions'
 import { reloadDiscussionLists, useDiscussion } from '@/data/discussions'
 import { extractServerMessage } from '@/utils'
 
@@ -278,82 +387,14 @@ const hasMore = ref(false)
 const selected = ref('')
 const previewContent = ref('')
 const targetUser = ref('')
-const userQuery = ref('')
-const userPickerOpen = ref(false)
-const userSearchLoading = ref(false)
-const userHasMore = ref(false)
-const userCursor = ref('')
-const userOptions = ref<{ label: string; value: string; image: string }[]>([])
-let userSearchRequest = 0
-let userSearchTimer: ReturnType<typeof setTimeout> | undefined
-async function loadBanCandidates(query: string, request: number, after = '') {
-  userSearchLoading.value = true
-  try {
-    const result = await call<{
-      items: { name: string; full_name: string; user_image: string }[]
-      has_more: boolean
-      next_cursor: string
-    }>('gameplan.moderation.ban_candidates', {
-      community: props.communityId,
-      query,
-      after,
-    })
-    if (request !== userSearchRequest || !userPickerOpen.value) return
-    const options = result.items.map((user) => ({
-      label: user.full_name || user.name,
-      value: user.name,
-      image: user.user_image,
-    }))
-    userOptions.value = after ? [...userOptions.value, ...options] : options
-    userHasMore.value = result.has_more
-    userCursor.value = result.next_cursor
-  } catch (e) {
-    if (request === userSearchRequest) error.value = e
-  } finally {
-    if (request === userSearchRequest) userSearchLoading.value = false
-  }
+function canBeBanned(user: UserInfo) {
+  return (
+    !isGlobalAdmin(user) &&
+    !community.value?.members.some(
+      (member) => member.user === user.name && (member.is_admin || member.is_moderator),
+    )
+  )
 }
-
-watch([userQuery, userPickerOpen, () => props.communityId], ([query, open]) => {
-  const request = ++userSearchRequest
-  clearTimeout(userSearchTimer)
-  userSearchLoading.value = false
-  if (!open) return
-
-  const term = query.trim()
-  userOptions.value = []
-  userHasMore.value = false
-  userCursor.value = ''
-  if (term.length === 1) return
-
-  userSearchTimer = setTimeout(() => loadBanCandidates(term, request), term ? 250 : 0)
-})
-
-function setUserPickerOpen(open: boolean) {
-  userPickerOpen.value = open
-  if (open) {
-    targetUser.value = ''
-    userQuery.value = ''
-  }
-}
-
-function loadMoreBanCandidatesOnScroll(event: Event) {
-  const viewport = event.target
-  if (
-    !(viewport instanceof HTMLElement) ||
-    !viewport.closest('[data-slot="content"]') ||
-    viewport.scrollTop + viewport.clientHeight < viewport.scrollHeight - 24 ||
-    !userPickerOpen.value ||
-    !userHasMore.value ||
-    userSearchLoading.value
-  ) {
-    return
-  }
-  loadBanCandidates(userQuery.value.trim(), userSearchRequest, userCursor.value)
-}
-
-onMounted(() => document.addEventListener('scroll', loadMoreBanCandidatesOnScroll, true))
-onBeforeUnmount(() => document.removeEventListener('scroll', loadMoreBanCandidatesOnScroll, true))
 
 let request = 0
 async function load() {
