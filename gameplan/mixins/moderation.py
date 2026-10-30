@@ -151,13 +151,17 @@ class Moderatable:
 		polls = frappe.qb.from_(Poll).select(fn.Cast_(Poll.name, "varchar"))
 		attachments = (File.attached_to_doctype == self.doctype) & (File.attached_to_name == str(self.name))
 		if self.doctype == "GP Discussion":
-			Comment = frappe.qb.DocType("GP Comment")
-			comment_names = (
-				frappe.qb.from_(Comment)
-				.select(fn.Cast_(Comment.name, "varchar"))
-				.where(
-					(Comment.reference_doctype == self.doctype) & (Comment.reference_name == str(self.name))
+			for doctype, filters in [
+				("GP Comment", {"reference_doctype": self.doctype, "reference_name": str(self.name)}),
+				("GP Poll", {"discussion": str(self.name)}),
+			]:
+				targets.extend(
+					(doctype, str(name)) for name in frappe.get_all(doctype, filters=filters, pluck="name")
 				)
+		elif self.doctype == "GP Comment":
+			targets.extend(
+				("GP Poll", str(name))
+				for name in frappe.get_all("GP Poll", filters={"comment": str(self.name)}, pluck="name")
 			)
 			attachments |= (File.attached_to_doctype == "GP Comment") & File.attached_to_name.isin(
 				comment_names
@@ -212,11 +216,10 @@ class Moderatable:
 			notify_unread_counts_changed(
 				frappe.get_all("GP Unread Record", filters={"discussion": str(self.name)}, pluck="user")
 			)
-		field = {"GP Discussion": "discussion", "GP Comment": "comment"}.get(self.doctype)
-		if field:
-			notify_notification_counts_refresh(
-				frappe.get_all("GP Notification", filters={field: str(self.name)}, pluck="to_user")
-			)
+			for user in set(
+				frappe.get_all("GP Notification", filters={"discussion": str(self.name)}, pluck="to_user")
+			):
+				notify_notification_count_changed(user, force_refresh=True)
 		frappe.publish_realtime(
 			"new_activity",
 			{"reference_doctype": "GP Discussion", "reference_name": str(parent_discussion(self))},

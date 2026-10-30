@@ -86,13 +86,15 @@ class GPDiscussion(Moderatable, HasActivity, HasAttachments, HasMentions, HasRea
 		# Not THREAD_POLLS: unread polls also include comment polls.
 		polls = frappe.db.get_all(
 			"GP Poll",
-			filters={"discussion": str(self.name), "opening_post": 0, "creation": (">", last_visit)},
+			filters={"discussion": str(self.name), "creation": (">", last_visit)},
 			order_by="creation asc",
 			limit=1,
 			pluck="name",
 		)
 		d.last_unread_poll = polls[0] if polls else None
 		d.is_bookmarked = self.is_bookmarked_by_current_user()
+		# The bell renders from this on first paint rather than after a second request.
+		d.notification_state = effective_discussion_state(frappe.session.user, self.name)
 		d.views = frappe.db.count("GP Discussion Visit", {"discussion": str(self.name)})
 		d.highlighted_reply = self.get_highlighted_reply()
 		return for_viewer(self.doctype, d)
@@ -110,6 +112,8 @@ class GPDiscussion(Moderatable, HasActivity, HasAttachments, HasMentions, HasRea
 		self.remove_all_bookmarks()
 		self.remove_all_activities()
 		self.remove_all_reactions()
+		self.update_discussions_count()
+		frappe.db.delete("GP Backlink", {"discussion": str(self.name)})
 		GPUnreadRecord.delete_unread_records_for_discussion(self.name)
 
 	def after_delete(self):
@@ -227,6 +231,75 @@ class GPDiscussion(Moderatable, HasActivity, HasAttachments, HasMentions, HasRea
 		frappe.get_doc(self.doctype, self.name).check_permission("read")
 		return get_document_revisions(self.doctype, self.name, fieldname)
 
+	@frappe.whitelist()
+	@with_stored_document
+	def get_reference_activities(self):
+		activities = frappe.get_all(
+			"GP Activity",
+			filters={
+				"reference_doctype": self.doctype,
+				"reference_name": str(self.name),
+				"action": "Discussion Referenced",
+			},
+			fields=["name", "user", "action", "data", "creation"],
+		)
+		if not activities:
+			return []
+
+		for activity in activities:
+			activity.data = frappe.parse_json(activity.data)
+		sources, visible_comments = _get_visible_sources(
+			[activity.data["discussion"] for activity in activities],
+			[activity.data["comment"] for activity in activities if activity.data.get("comment")],
+		)
+
+		visible = []
+		for activity in activities:
+			comment = activity.data.get("comment")
+			if comment and str(comment) not in visible_comments:
+				continue
+			if source := sources.get(activity.data["discussion"]):
+				activity.data.update(title=source.title, project=source.project)
+				visible.append(activity)
+		return visible
+
+	@frappe.whitelist()
+	@with_stored_document
+	def get_backlinks(self):
+		rows = frappe.get_all(
+			"GP Backlink", filters={"discussion": str(self.name)}, fields=["parent", "parenttype"]
+		)
+		posts = [str(row.parent) for row in rows if row.parenttype == "GP Discussion"]
+		sources, visible_comments = _get_visible_sources(
+			posts, [row.parent for row in rows if row.parenttype == "GP Comment"]
+		)
+
+		backlinks = []
+		for comment in visible_comments.values():
+			source = sources[str(comment.reference_name)]
+			backlinks.append(
+				frappe._dict(
+					comment=comment.name,
+					discussion=str(comment.reference_name),
+					owner=comment.owner,
+					creation=comment.creation,
+					title=source.title,
+					project=source.project,
+				)
+			)
+		for name in posts:
+			if source := sources.get(name):
+				backlinks.append(
+					frappe._dict(
+						discussion=name,
+						owner=source.owner,
+						creation=source.creation,
+						title=source.title,
+						project=source.project,
+					)
+				)
+		return sorted(backlinks, key=lambda b: b.creation, reverse=True)
+
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
 	def move_to_project(self, project: str | int):
@@ -278,6 +351,28 @@ class GPDiscussion(Moderatable, HasActivity, HasAttachments, HasMentions, HasRea
 		self.pin_scope = None
 		self.log_activity("Discussion Unpinned")
 		self.save()
+
+	@frappe.whitelist(methods=["POST"])
+	@with_stored_document
+	def set_notification_state(self, state):
+		"""Set the caller's bell on this discussion to Mute, Mentions only or Watch, writing
+		or updating their row. Returns what the bell should show.
+		"""
+		if state not in STATES:
+			frappe.throw(f"Invalid notification state: {state}")
+
+		user = frappe.session.user
+		existing = frappe.db.get_value(
+			"GP Discussion Subscription", {"user": user, "discussion": str(self.name)}, "name"
+		)
+		if existing:
+			frappe.db.set_value("GP Discussion Subscription", existing, "state", state)
+		else:
+			frappe.get_doc(
+				doctype="GP Discussion Subscription", user=user, discussion=self.name, state=state
+			).insert(ignore_permissions=True)
+
+		return {"notification_state": effective_discussion_state(user, self.name)}
 
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
@@ -433,21 +528,14 @@ class GPDiscussion(Moderatable, HasActivity, HasAttachments, HasMentions, HasRea
 		self.slug = url_safe_slug(self.title)
 
 	def update_participants_count(self):
-		# `reference_name` is text: a number would stop MariaDB using its index. Ask for distinct
-		# authors instead of every reply's author, which grows with the thread.
-		participants = set(
-			frappe.db.get_all(
-				"GP Comment",
-				filters={"reference_doctype": self.doctype, "reference_name": str(self.name)},
-				pluck="owner",
-				distinct=True,
-			)
+		participants = frappe.db.get_all(
+			"GP Comment",
+			filters={"reference_doctype": self.doctype, "reference_name": str(self.name)},
+			pluck="owner",
 		)
-		participants.update(
-			frappe.db.get_all("GP Poll", filters={"discussion": str(self.name)}, pluck="owner", distinct=True)
-		)
-		participants.add(self.owner)
-		self.participants_count = len(participants)
+		participants += frappe.db.get_all("GP Poll", filters={"discussion": str(self.name)}, pluck="owner")
+		participants.append(self.owner)
+		self.participants_count = len(list(set(participants)))
 
 	def update_last_post(self):
 		def get_last_post(doctype, filters):
@@ -468,7 +556,7 @@ class GPDiscussion(Moderatable, HasActivity, HasAttachments, HasMentions, HasRea
 		last_comment = get_last_post(
 			"GP Comment", {"reference_doctype": self.doctype, "reference_name": str(self.name)}
 		)
-		last_poll = get_last_post("GP Poll", THREAD_POLLS | {"discussion": str(self.name)})
+		last_poll = get_last_post("GP Poll", {"discussion": str(self.name), "comment": ("is", "not set")})
 
 		if last_comment and last_poll:
 			latest = last_comment if last_comment.creation > last_poll.creation else last_poll
@@ -491,7 +579,7 @@ class GPDiscussion(Moderatable, HasActivity, HasAttachments, HasMentions, HasRea
 		comments_count = frappe.db.count(
 			"GP Comment", {"reference_doctype": self.doctype, "reference_name": str(self.name)}
 		)
-		polls_count = frappe.db.count("GP Poll", THREAD_POLLS | {"discussion": str(self.name)})
+		polls_count = frappe.db.count("GP Poll", {"discussion": str(self.name), "comment": ("is", "not set")})
 		self.comments_count = comments_count + polls_count
 
 	def update_discussions_count(self):
