@@ -507,11 +507,7 @@ class GPDiscussion(Moderatable, HasActivity, HasAttachments, HasMentions, HasRea
 
 def on_doctype_update():
 	frappe.db.add_index("GP Discussion", ["project", "last_post_at"])
-	# Removed discussions are rare: the moderator queue finds them through these.
-	# One author's discussions, for checks such as "has this person posted in this Community".
-	frappe.db.add_index("GP Discussion", ["owner", "project"], "author_discussions")
-	frappe.db.add_index("GP Discussion", ["hidden_at"], "hidden_discussions")
-	frappe.db.add_index("GP Discussion", ["spam_removed_at"], "spam_removed_discussions")
+	frappe.db.add_index("GP Discussion", ["owner"])
 
 
 def move_discussion(discussion, project):
