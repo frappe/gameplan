@@ -7,7 +7,6 @@ import frappe
 from frappe.model.document import Document, bulk_insert
 from frappe.query_builder.functions import Cast
 
-from gameplan.permissions import get_audience_roles, users_who_can_view_space
 from gameplan.realtime import notify_unread_counts_changed
 from gameplan.visibility import is_member_access
 
@@ -70,6 +69,13 @@ class GPUnreadRecord(Document):
 			author=author,
 			comment=str(comment) if comment else None,
 		)
+		project_members = GPUnreadRecord._get_project_members(discussion_doc.project)
+		visibility = frappe.db.get_value("GP Project", discussion_doc.project, "visibility")
+		if not is_member_access(visibility):
+			project_members = {
+				*project_members,
+				*GPUnreadRecord._get_discussion_participants(discussion_doc),
+			}
 
 	@staticmethod
 	def _audience_size(project):
@@ -452,31 +458,20 @@ class GPUnreadRecord(Document):
 		return cint(query.run()[0][0])
 
 	@staticmethod
-	def _get_project_members(project_name, discussion_doc=None):
-		"""Get the space's members and guests, plus a discussion's participants in an open
-		space, who can still view it"""
-		project = frappe.db.get_value("GP Project", project_name, ["name", "visibility"], as_dict=True)
-
-		all_users = set(
-			frappe.qb.get_query(
-				"GP Member",
-				fields=["user"],
-				filters={"parent": project.name, "parenttype": "GP Project"},
-			).run(pluck=True)
-		)
-		if discussion_doc and not is_member_access(project.visibility):
-			all_users.update(GPUnreadRecord._get_discussion_participants(discussion_doc))
-
+	def _get_project_members(project_name):
+		"""Get the users who joined the project, plus guests given access to it"""
+		project = str(project_name)
+		members = frappe.qb.get_query(
+			"GP Member",
+			fields=["user"],
+			filters={"parent": project, "parenttype": "GP Project"},
+		).run(pluck=True)
 		guest_users = frappe.qb.get_query(
 			"GP Guest Access",
 			fields=["user"],
-			filters={"project": project.name},
+			filters={"project": project},
 		).run(pluck=True)
-		all_users.update(guest_users)
-		role_sets = get_audience_roles(all_users)
-		if not is_member_access(project.visibility):
-			all_users.difference_update(role_sets[1] - set(guest_users))
-		return users_who_can_view_space(all_users, project_name, role_sets=role_sets)
+		return list({*members, *guest_users})
 
 	@staticmethod
 	def _get_discussion_participants(discussion_doc):
