@@ -5,7 +5,9 @@
 import frappe
 from frappe.utils import get_fullname
 
-from gameplan.permissions import users_who_can_view_content
+from gameplan.notifications import records
+from gameplan.notifications.resolver import bulk_discussion_states, discussion_of, is_muted
+from gameplan.permissions import _guest_users, _member_users, get_content_project, users_who_can_view_space
 from gameplan.utils import extract_mentions, extract_rich_quote_authors
 
 
@@ -40,26 +42,46 @@ class HasMentions:
 			self._notify_user(author, is_everyone=False, notification_type="Rich Quote")
 
 	def _notify_everyone_mention(self):
-		"""Notify every active user who can actually open this post.
+		"""Notify the people who joined this post's space, writing the rows in a background job.
 
 		The audience is resolved in a fixed handful of set-based queries instead of
 		asking can_view_content once per user: that form costs 2-3 queries each, so an
 		@everyone on a 500-member site added ~1,500 synchronous queries inline in the
 		request that created the discussion.
 		"""
-		for user_email in self._everyone_audience():
-			self._create_notification(user_email, is_everyone=True)
+		audience = self._everyone_audience()
+		discussion = discussion_of(self)
+		if discussion:
+			states = bulk_discussion_states(audience, discussion)
+			audience = [user for user in audience if states.get(user) != "Mute"]
+		if audience:
+			frappe.enqueue(
+				"gameplan.mixins.mentions.write_everyone_notifications",
+				doctype=self.doctype,
+				name=self.name,
+				users=audience,
+				enqueue_after_commit=True,
+				now=frappe.in_test,
+			)
+		return set(audience)
 
 	def _everyone_audience(self):
-		"""The active non-guest users an @everyone here should reach.
+		"""The enabled users who joined this post's space, plus its guests, who can view it.
 
 		Same rule as _can_notify (author excluded, no one who cannot view the content),
 		resolved in bulk. The author is filtered out here, before the permission call:
-		users_who_can_view_content answers only "who can see it", and the author
+		users_who_can_view_space answers only "who can see it", and the author
 		trivially can.
 		"""
-		users = self._get_all_active_gameplan_users()
-		return users_who_can_view_content([user for user in users if user != self.owner], self)
+		project = get_content_project(self)
+		if not project:
+			return []
+		joined = _member_users("GP Project", project) | _guest_users(project)
+		joined.discard(self.owner)
+		if not joined:
+			return []
+		users = frappe.get_all("User", filters={"name": ["in", list(joined)], "enabled": 1}, pluck="name")
+		return users_who_can_view_space(sorted(users), project)
 
 	def _can_notify(self, user_email):
 		"""Nobody gets notified about their own post, or about content they cannot open.
@@ -130,8 +152,10 @@ class HasMentions:
 	def _is_task_context(self):
 		return "GP Task" in [self.doctype, self.get("reference_doctype")]
 
-	def _get_all_active_gameplan_users(self):
-		"""Get all active Gameplan users except guests"""
-		return frappe.qb.get_query(
-			"User", filters={"enabled": 1, "roles.role": ["in", ["Gameplan Admin", "Gameplan Member"]]}
-		).run(pluck="name")
+
+def write_everyone_notifications(doctype, name, users):
+	if not frappe.db.exists(doctype, name):
+		return
+	doc = frappe.get_doc(doctype, name)
+	for user in users:
+		doc._create_notification(user, is_everyone=True)
