@@ -310,7 +310,7 @@ import { useRoute, useRouter } from 'vue-router'
 import ModerationHistory from '@/components/ModerationHistory.vue'
 import {
   Button,
-  FormLabel,
+  Combobox,
   Select,
   TabButtons,
   ErrorMessage,
