@@ -57,6 +57,109 @@ onSocketEvent('gameplan:notification_count_changed', ({ count, force_refresh }) 
   if (isAnonymousVisitor() || (!force_refresh && count === unreadNotifications.data)) return
   refreshNotifications()
 })
+function rowIsNews(notification: NotificationChange | null) {
+  if (!notification) return false
+  const seen = lastSeen.get(notification.name)
+  return !seen || seen.event_count !== notification.event_count || seen.read !== notification.read
+}
+
+// One subscription, so every listener acts on the same set of events. Deciding per listener
+// would race: whichever ran first would reload the badge and change the answer for the rest.
+onSocketEvent(
+  'gameplan:notification_changed',
+  useDebounceFn(({ count, notification }) => {
+    if (isAnonymousVisitor()) return
+    const countMoved = count !== unreadNotifications.data
+    if (!countMoved && !rowIsNews(notification)) return
+    // Reloaded rather than taken from the event: `data` is a computed inside useCall, and a
+    // single fetched count keeps the badge and the lists reading the same server state.
+    if (countMoved) unreadNotifications.reload()
+    for (const handler of [...listeners]) {
+      try {
+        handler()
+      } catch (error) {
+        // One bad listener must not skip the rest.
+        console.error('Notification change listener failed', error)
+      }
+    }
+  }, 500),
+)
+
+export type NotificationRow = Pick<
+  GPNotification,
+  | 'name'
+  | 'type'
+  | 'message'
+  | 'from_user'
+  | 'discussion'
+  | 'comment'
+  | 'poll'
+  | 'task'
+  | 'project'
+  | 'team'
+  | 'read'
+  | 'event_count'
+> & { last_event_at: string }
+
+export function notificationRoute(
+  notification: Omit<NotificationRow, 'read' | 'last_event_at' | 'message' | 'event_count'>,
+): RouteLocationRaw | null {
+  if (notification.discussion) {
+    return {
+      name: 'Discussion',
+      params: {
+        communityId: notification.team,
+        spaceId: notification.project,
+        postId: notification.discussion,
+      },
+      query: notification.poll
+        ? { poll: notification.poll }
+        : notification.comment
+          ? { comment: notification.comment }
+          : undefined,
+    }
+  }
+  if (notification.task) {
+    return {
+      name: 'SpaceTask',
+      params: {
+        communityId: notification.team,
+        spaceId: notification.project,
+        taskId: notification.task,
+      },
+      query: notification.comment ? { comment: notification.comment } : undefined,
+    }
+  }
+  if (notification.project && notification.team) {
+    return {
+      name: 'Space',
+      params: { communityId: notification.team, spaceId: notification.project },
+    }
+  }
+  if (notification.team) {
+    return { name: 'Discussions', params: { communityId: notification.team } }
+  }
+  return null
+}
+
+export function notificationIcon(notification: { type?: string }) {
+  if (notification.type === 'Rich Quote') return 'lucide-text-quote'
+  if (notification.type === 'Comment') return 'lucide-message-circle'
+  if (notification.type === 'New Discussion') return 'lucide-message-square-plus'
+  if (notification.type === 'Added') return 'lucide-user-plus'
+  if (notification.type === 'Moved') return 'lucide-corner-up-right'
+  if (notification.type === 'Poll Vote') return 'lucide-bar-chart-2'
+  return 'lucide-at-sign'
+}
+
+export function notificationLocation(notification: {
+  team?: string | null
+  project?: string | number | null
+}) {
+  const community = notification.team ? getCommunity(notification.team)?.title : null
+  const space = notification.project ? getSpace(String(notification.project))?.title : null
+  return [community, space].filter(Boolean).join(' / ')
+}
 
 // Open lists catch up after reconnect when the unread count changed while disconnected.
 onSocketReconnect(async () => {
