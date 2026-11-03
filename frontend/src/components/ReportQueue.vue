@@ -8,16 +8,12 @@
     />
     <Select v-model="sortBy" class="w-full max-w-xs" label="Sort by" :options="sortOptions" />
   </div>
-  <div v-if="status === 'Pending'" class="my-4 flex flex-wrap items-center gap-4">
-    <Checkbox
-      size="sm"
-      label="Select this page"
-      :model-value="pageSelected"
-      :indeterminate="pageHasSelection && !pageSelected"
-      :disabled="!pageSelected && (!items.length || selected.size + unselected.length > 50)"
-      @update:model-value="togglePageSelection"
-    />
-    <span role="status" class="text-p-sm text-ink-gray-6">{{ selected.size }} of 50 selected</span>
+  <div v-if="status === 'Pending'" class="my-4 flex flex-wrap items-center gap-3">
+    <Button :disabled="!items.length || selected.size + unselected.length > 50" @click="selectPage"
+      >Select this page</Button
+    >
+    <Button :disabled="!selected.size" @click="selected.clear()">Clear selection</Button>
+    <span role="status" class="text-base text-ink-gray-6">{{ selected.size }} of 50 selected</span>
     <Button :disabled="!selected.size" variant="solid" @click="showBulk = true"
       >Review selected</Button
     >

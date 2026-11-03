@@ -159,7 +159,6 @@ def queue(community: str, status: str = "Pending", start: int = 0, sort_by: str 
 		.limit(41)
 		.run(as_dict=True)
 	)
-	has_more = len(rows) > 40
 	rows = rows[:40]
 	Report = frappe.qb.DocType("GP Report")
 	report_reasons = {}
