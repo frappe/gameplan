@@ -1,33 +1,32 @@
 <template>
-  <PageHeaderMobile class="sm:hidden" :title="sectionTitle">
+  <PageHeaderMobile class="sm:hidden" title="Moderation">
     <template #prefix><PageHeaderBackButton :fallback-route="{ name: 'More' }" /></template>
   </PageHeaderMobile>
   <PageHeader class="hidden sm:flex">
-    <Breadcrumbs :items="[{ label: sectionTitle }]" />
+    <Breadcrumbs :items="[{ label: 'Moderation', route: { name: 'Moderation' } }]" />
   </PageHeader>
-  <div class="flex min-h-0 flex-1 flex-col text-ink-gray-9">
-    <CommunityModeration
-      v-if="selected || siteWide"
-      :key="selected"
-      :community-id="selected"
-      :site-wide="siteWide"
-      @community="openCommunitySection"
-    >
-      <template #sidebar
-        ><Select v-model="selected" label="Community" :options="options"
-      /></template>
-      <template v-if="isGlobalAdmin(useSessionUser())" #administration>
-        <SidebarLabel class="mt-6">Site administration</SidebarLabel>
-        <SidebarItem
-          label="Account suspensions"
-          icon="lucide-shield-ban"
-          :active="siteWide"
-          class="mt-0.5"
-          @click="openAccountSuspensions"
-        />
-      </template>
-      <template #site-wide><AccountSuspensions /></template>
-    </CommunityModeration>
+  <div class="mx-auto w-full max-w-6xl px-4 py-6 text-ink-gray-9 sm:px-8">
+    <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+      <p class="text-base text-ink-gray-6">
+        Review content and manage participation across your Communities.
+      </p>
+      <Select
+        v-if="options.length && !siteWide"
+        v-model="selected"
+        label="Community"
+        class="w-full sm:w-64"
+        :options="options"
+      />
+    </div>
+    <div v-if="isGlobalAdmin(useSessionUser())" class="mb-5 flex gap-2">
+      <Button :variant="siteWide ? 'subtle' : 'solid'" @click="setView(false)"
+        >Community moderation</Button
+      ><Button :variant="siteWide ? 'solid' : 'subtle'" @click="setView(true)"
+        >Account suspensions</Button
+      >
+    </div>
+    <AccountSuspensions v-if="siteWide" />
+    <CommunityModeration v-else-if="selected" :key="selected" :community-id="selected" />
     <p v-else class="py-12 text-center text-base text-ink-gray-6">
       Only Community moderators can open this page.
     </p>
@@ -41,8 +40,7 @@ import {
   PageHeader,
   PageHeaderBackButton,
   PageHeaderMobile,
-  SidebarItem,
-  SidebarLabel,
+  Button,
   Select,
 } from 'frappe-ui'
 import { communities } from '@/data/communities'
