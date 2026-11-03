@@ -9,10 +9,11 @@
     <Select v-model="sortBy" class="w-full max-w-xs" label="Sort by" :options="sortOptions" />
   </div>
   <div v-if="status === 'Pending'" class="my-4 flex flex-wrap items-center gap-3">
-    <Button :disabled="!items.length || selected.size + unselected.length > 50" @click="selectPage"
-      >Select this page</Button
+    <Button
+      :disabled="!pageSelected && (!items.length || selected.size + unselected.length > 50)"
+      @click="togglePageSelection"
+      >{{ pageSelected ? 'Clear selection' : 'Select this page' }}</Button
     >
-    <Button :disabled="!selected.size" @click="selected.clear()">Clear selection</Button>
     <span role="status" class="text-base text-ink-gray-6">{{ selected.size }} of 50 selected</span>
     <Button :disabled="!selected.size" variant="solid" @click="showBulk = true"
       >Review selected</Button
@@ -218,10 +219,8 @@ const props = defineProps<{ communityId: string }>()
 const selected = ref(new Set<string>())
 const showBulk = ref(false)
 const unselected = computed(() => items.value.filter((item) => !selected.value.has(item.name)))
-const pageHasSelection = computed(() => items.value.some((item) => selected.value.has(item.name)))
 const pageSelected = computed(() => items.value.length > 0 && unselected.value.length === 0)
-// The checkbox reports its value as a boolean, a number or nothing.
-function toggleSelection(name: string, checked: boolean | number | undefined) {
+function toggleSelection(name: string, checked: boolean) {
   if (!checked) selected.value.delete(name)
   else if (selected.value.size < 50) selected.value.add(name)
 }
