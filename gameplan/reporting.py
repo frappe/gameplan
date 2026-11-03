@@ -4,7 +4,7 @@ from datetime import timedelta
 import frappe
 from frappe.query_builder import Criterion
 from frappe.query_builder.functions import Count
-from frappe.utils import now_datetime
+from frappe.utils import cint, now_datetime
 
 import gameplan
 from gameplan.community_bans import can_moderate_community, require_participation
@@ -202,7 +202,7 @@ def queue(community: str, status: str = "Pending", start: int = 0, sort_by: str 
 		)
 		row["discussion_title"] = discussion_titles.get(discussion, "")
 		row["report_reasons"] = report_reasons.get(row.name, [])
-	return {"items": rows, "has_more": has_more}
+	return {"items": rows, "has_more": len(rows) > 40}
 
 
 @frappe.whitelist(methods=["GET", "POST"])
