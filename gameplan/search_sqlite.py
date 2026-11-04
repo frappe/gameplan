@@ -431,16 +431,12 @@ class GameplanSearch(SQLiteSearch):
 			if not (gameplan.is_anonymous() or gameplan.is_guest()):
 				from gameplan.moderation import filter_removed_search_results
 
-				result["results"] = filter_removed_search_results(result["results"])
-				# Counts come from raw index rows, which can include removed posts.
-				matches = len(result["results"])
-				result["summary"].update(
-					total_matches=matches, returned_matches=matches, filtered_matches=matches
-				)
+				response["results"] = filter_removed_search_results(response["results"])
 			if not (gameplan.is_anonymous() or gameplan.is_guest()):
 				from gameplan.watched_word_payload import clean
 
-				result["results"] = clean(result["results"])
+				response["results"] = clean(response["results"])
+			return response
 		finally:
 			del self._requested_projects
 			del self._sort
