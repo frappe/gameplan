@@ -145,7 +145,7 @@
 </template>
 <script setup lang="ts">
 import { ref, computed, reactive, watch } from 'vue'
-import { Badge, toast, Tooltip, TextInput, useDoctype, useList, ScrollArea } from 'frappe-ui'
+import { Combobox, toast, Tooltip, TextInput, useDoctype, useList, ScrollArea } from 'frappe-ui'
 import EmptyStateBox from '@/components/EmptyStateBox.vue'
 import VisibilityDialog from '@/components/VisibilityDialog.vue'
 import UserAvatar from '@/components/UserAvatar.vue'
