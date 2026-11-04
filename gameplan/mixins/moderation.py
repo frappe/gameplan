@@ -151,17 +151,13 @@ class Moderatable:
 		polls = frappe.qb.from_(Poll).select(fn.Cast_(Poll.name, "varchar"))
 		attachments = (File.attached_to_doctype == self.doctype) & (File.attached_to_name == str(self.name))
 		if self.doctype == "GP Discussion":
-			for doctype, filters in [
-				("GP Comment", {"reference_doctype": self.doctype, "reference_name": str(self.name)}),
-				("GP Poll", {"discussion": str(self.name)}),
-			]:
-				targets.extend(
-					(doctype, str(name)) for name in frappe.get_all(doctype, filters=filters, pluck="name")
+			Comment = frappe.qb.DocType("GP Comment")
+			comment_names = (
+				frappe.qb.from_(Comment)
+				.select(fn.Cast_(Comment.name, "varchar"))
+				.where(
+					(Comment.reference_doctype == self.doctype) & (Comment.reference_name == str(self.name))
 				)
-		elif self.doctype == "GP Comment":
-			targets.extend(
-				("GP Poll", str(name))
-				for name in frappe.get_all("GP Poll", filters={"comment": str(self.name)}, pluck="name")
 			)
 			attachments |= (File.attached_to_doctype == "GP Comment") & File.attached_to_name.isin(
 				comment_names
