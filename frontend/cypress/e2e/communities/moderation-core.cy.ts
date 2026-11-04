@@ -149,7 +149,7 @@ describe('Community moderation core', () => {
         )
         reply().should('not.exist')
         cy.switchUser('secondMember')
-        cy.visit(moderationPath(ids.community!))
+        cy.visit(`${moderationPath(ids.community!)}?tab=removed`)
         cy.contains('[role="combobox"]', 'Discussions').click()
         cy.contains('[role="option"]', 'Replies').click()
         cy.contains('Spam removed').should('be.visible')
