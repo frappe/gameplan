@@ -7,7 +7,6 @@ import NotificationsSettings from './NotificationsSettings.vue'
 import ProfileSettings from './ProfileSettings.vue'
 import CustomEmojiSettings from './CustomEmojiSettings.vue'
 import PreferencesSettings from './PreferencesSettings.vue'
-import PostingLimitsSettings from './PostingLimitsSettings.vue'
 
 export interface SettingsTab extends Tab {
   // Tabs that drive global role management / invites; these only make sense for
@@ -67,14 +66,6 @@ const allTabs: SettingsTab[] = [
     group: 'Administration',
     icon: 'lucide-settings-2',
     component: GeneralSettings,
-    adminOnly: true,
-  },
-  {
-    label: 'Posting limits',
-    slug: 'posting-limits',
-    group: 'Administration',
-    icon: 'lucide-gauge',
-    component: markRaw(PostingLimitsSettings),
     adminOnly: true,
   },
   {
