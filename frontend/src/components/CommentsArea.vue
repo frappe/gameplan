@@ -113,7 +113,7 @@
           ]"
         >
           <p
-            v-if="slowStatus?.seconds && !closed"
+            v-if="slowStatus?.seconds && (!postingWait || slowWait > postingWait)"
             class="mb-2 text-base text-ink-gray-6"
             data-testid="slow-mode-status"
           >
@@ -125,23 +125,14 @@
               >Slow mode: {{ slowModeLabel(slowStatus.seconds) }} between your replies.</template
             >
           </p>
-          <div
-            v-if="closed"
-            class="flex items-center gap-2 rounded-6 bg-surface-gray-2 py-1 ps-3 pe-1 text-base text-ink-gray-6 sm:-mx-3"
-            :class="{ 'py-2': !canReopen }"
+          <p
+            v-if="postingMessage && postingWait >= slowWait"
+            class="mb-2 text-base text-ink-gray-6"
+            data-testid="posting-limit-status"
           >
-            <span class="lucide-lock size-4 shrink-0 text-ink-gray-5" aria-hidden="true" />
-            <span class="min-w-0 flex-1 truncate">This discussion is closed</span>
-            <Button
-              v-if="canReopen"
-              class="shrink-0"
-              variant="ghost"
-              label="Re-open"
-              :loading="reopening"
-              @click="emit('reopen')"
-            />
-          </div>
-          <div v-else-if="!showCommentBox" class="sm:-mx-3">
+            {{ postingMessage }}
+          </p>
+          <div v-if="!showCommentBox" class="sm:-mx-3">
             <button
               type="button"
               class="flex w-full items-center rounded-6 bg-surface-elevation-2 px-2 py-2 text-start text-base text-ink-gray-5 shadow-md hover:bg-surface-elevation-3"
@@ -271,6 +262,7 @@ import { useRouter, useRoute } from 'vue-router'
 import { useDebounceFn, useEventListener } from '@vueuse/core'
 import { useList, Button, Tooltip, call, toast, dialog } from 'frappe-ui'
 import { slowModeLabel, useSlowMode } from '@/data/slowMode'
+import { usePostingLimit } from '@/data/postingLimits'
 import CommentEditor from '@/components/editor/CommentEditor.vue'
 import Comment from './Comment.vue'
 import Activity from './Activity.vue'
@@ -369,6 +361,12 @@ const {
 } = useSlowMode(() =>
   props.doctype === 'GP Discussion' && !isAnonymousVisitor() ? String(props.name) : undefined,
 )
+
+const {
+  remaining: postingWait,
+  message: postingMessage,
+  refresh: refreshPostingLimit,
+} = usePostingLimit('reply', () => props.doctype === 'GP Discussion' && !isAnonymousVisitor())
 
 const emit = defineEmits<{
   'composer-resize': []
@@ -593,6 +591,7 @@ const postErrorText = computed(() => {
 const canSubmit = computed(
   () =>
     !slowWait.value &&
+    !postingWait.value &&
     !commentEmpty.value &&
     !hasPendingUpload(draftData.value?.content) &&
     (!pollDraft.value || isPollDraftReady(pollDraft.value)),
@@ -790,6 +789,7 @@ async function submitComment() {
   } finally {
     submittingReply.value = false
     refreshSlowMode()
+    refreshPostingLimit()
   }
 }
 

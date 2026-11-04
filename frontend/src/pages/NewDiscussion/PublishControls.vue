@@ -68,8 +68,8 @@ const {
   author,
   deleteDraft,
   canPublish,
-  pollReady,
-  uploading,
+  postingWait,
+  postingMessage,
 } = useNewDiscussionContext()
 
 const blockedReason = computed(() => {
@@ -78,6 +78,7 @@ const blockedReason = computed(() => {
   if (uploading.value) return 'Wait for the upload to finish'
   if (!pollReady.value) return 'Add a question and two options to the poll'
   if (!canPublish.value) return 'Add a title and pick a Space to publish'
+  if (postingWait.value) return postingMessage.value
   return ''
 })
 

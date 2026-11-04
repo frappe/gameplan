@@ -407,6 +407,8 @@ export interface GPDraft extends DocType {
   project?: string
   /** Team: Link (GP Team) */
   team?: string
+  /** Publication error: Small Text */
+  publication_error?: string
 }
 
 // Last updated: 2025-05-22 13:12:57.407226

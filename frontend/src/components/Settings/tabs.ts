@@ -1,20 +1,13 @@
 import { computed, defineAsyncComponent, markRaw, type Component } from 'vue'
 import { isGameplanAdmin, useSessionUser } from '@/data/users'
 import type { Tab } from './index'
-
-// Each tab's screen downloads when the tab first opens. They are large (the emoji
-// picker alone carries the whole emoji list), and every page load used to pay for them.
-function lazyTab(load: () => Promise<Component>) {
-  return markRaw(defineAsyncComponent(load))
-}
-
-const ProfileSettings = lazyTab(() => import('./ProfileSettings.vue'))
-const PreferencesSettings = lazyTab(() => import('./PreferencesSettings.vue'))
-const NotificationsSettings = lazyTab(() => import('./NotificationsSettings.vue'))
-const CommunitiesSettings = lazyTab(() => import('./CommunitiesSettings.vue'))
-const CustomEmojiSettings = lazyTab(() => import('./CustomEmojiSettings.vue'))
-const MembersSettings = lazyTab(() => import('./MembersSettings.vue'))
-const GeneralSettings = lazyTab(() => import('./GeneralSettings.vue'))
+import MembersSettings from './MembersSettings.vue'
+import CommunitiesSettings from './CommunitiesSettings.vue'
+import NotificationsSettings from './NotificationsSettings.vue'
+import ProfileSettings from './ProfileSettings.vue'
+import CustomEmojiSettings from './CustomEmojiSettings.vue'
+import PreferencesSettings from './PreferencesSettings.vue'
+import PostingLimitsSettings from './PostingLimitsSettings.vue'
 
 export interface SettingsTab extends Tab {
   // Tabs that drive global role management / invites; these only make sense for
@@ -74,6 +67,14 @@ const allTabs: SettingsTab[] = [
     group: 'Administration',
     icon: 'lucide-settings-2',
     component: GeneralSettings,
+    adminOnly: true,
+  },
+  {
+    label: 'Posting limits',
+    slug: 'posting-limits',
+    group: 'Administration',
+    icon: 'lucide-gauge',
+    component: markRaw(PostingLimitsSettings),
     adminOnly: true,
   },
   {
