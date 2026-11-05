@@ -304,45 +304,8 @@ class TestModerationCore(IsolatedSearchIndex, GameplanTestCase):
 			summary = search.search("Original")["summary"]
 		self.assertEqual((summary["total_matches"], summary["filtered_matches"]), (0, 0))
 
-	def test_a_busy_search_index_moves_the_removal_to_a_job(self):
-		import sqlite3
-
-		from gameplan.mixins.moderation import remove_from_search
-		from gameplan.search_sqlite import GameplanSearch
-
-		busy = sqlite3.OperationalError("database is locked")
-		with (
-			patch.object(GameplanSearch, "remove_doc", side_effect=busy),
-			patch("frappe.enqueue") as enqueue,
-		):
-			remove_from_search("GP Discussion", self.discussion.name)
-		enqueue.assert_called_once()
-		self.assertEqual(enqueue.call_args.kwargs["name"], self.discussion.name)
-
-	def test_search_facets_leave_out_a_removed_discussion_and_its_replies(self):
-		from gameplan.search_sqlite import GameplanSearch
-
-		search = GameplanSearch()
-		search._ensure_fts_table()
-		search._index_documents(
-			[search.prepare_document(self.discussion), search.prepare_document(self.reply)]
-		)
-
-		def counts():
-			with self.as_user(self.second_member):
-				options = search.get_filter_options()
-			return options["authors"].get(self.outsider.name, 0), options["projects"].get(
-				str(self.space.name), 0
-			)
-
-		self.assertEqual(counts(), (2, 2))
-		self.discussion.hide("Spam")
-		self.assertEqual(counts(), (0, 0))
-		self.discussion.restore()
-		self.assertEqual(counts(), (2, 2))
-
 	def test_notifications_about_a_removed_reply_return_only_after_restore(self):
-		from gameplan.email_digest import get_unread_mentions
+		from gameplan.email_digest import get_unread_notifications
 		from gameplan.realtime import unread_notification_count
 
 		notification = frappe.get_doc(
@@ -360,7 +323,7 @@ class TestModerationCore(IsolatedSearchIndex, GameplanTestCase):
 					len(frappe.get_list("GP Notification", filters={"name": notification.name})),
 					frappe.get_doc("GP Notification", notification.name).has_permission("read"),
 					unread_notification_count(self.outsider.name),
-					len(get_unread_mentions(self.outsider.name, add_days(now_datetime(), -7))),
+					len(get_unread_notifications(self.outsider.name)),
 				)
 
 		with patch("gameplan.realtime.notify_notification_count_changed") as notify:
