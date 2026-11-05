@@ -124,6 +124,9 @@
             <template v-else
               >Slow mode: {{ slowModeLabel(slowStatus.seconds) }} between your replies.</template
             >
+            <template v-if="slowStatus.ends_at">
+              Slow mode ends {{ dayjs(slowStatus.ends_at).fromNow() }}.</template
+            >
           </p>
           <p
             v-if="postingMessage && postingWait >= slowWait"
@@ -268,8 +271,8 @@ import Comment from './Comment.vue'
 import Activity from './Activity.vue'
 import Poll from './Poll.vue'
 import UserAvatar from './UserAvatar.vue'
-import { shellScrollContainer } from 'frappe-ui'
-import { onDocEvent, subscribeToDoc } from '@/socket'
+import { dayjs, shellScrollContainer } from 'frappe-ui'
+import { subscribeToDoc, useSocket, type NewActivityEvent } from '@/socket'
 import { GPActivity, GPBookmark, GPComment, GPPoll } from '@/types/doctypes'
 import type { Editor } from '@tiptap/vue-3'
 import { tags } from '@/data/tags'
