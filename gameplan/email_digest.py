@@ -78,53 +78,28 @@ def send_due_email_digests(today: str | None = None, after: str = "", budget: in
 
 
 def get_due_profiles(today: date | None = None):
-	return list(due_profiles(today or getdate(nowdate())))
+	today = today or getdate(nowdate())
+	profiles = frappe.qb.get_query(
+		"GP User Profile",
+		fields=[
+			"name",
+			"user",
+			"full_name",
+			"email_digest_frequency",
+			"email_digest_day_of_week",
+			"email_digest_last_sent_on",
+		],
+		filters=[
+			["enabled", "=", 1],
+			["email_digest_frequency", "in", list(EMAIL_DIGEST_FREQUENCY_DAYS)],
+		],
+	).run(as_dict=True)
+	from gameplan.restrictions import is_suspended
 
-
-def due_profiles(today: date, after: str = ""):
-	"""The profiles due a digest on `today`, in name order, scanned in batches."""
-	suspended = suspended_users()
-	while True:
-		batch = frappe.qb.get_query(
-			"GP User Profile",
-			fields=[
-				"name",
-				"user",
-				"full_name",
-				"email_digest_frequency",
-				"email_digest_day_of_week",
-				"email_digest_last_sent_on",
-			],
-			filters=[
-				["enabled", "=", 1],
-				["email_digest_frequency", "=", EMAIL_DIGEST_FREQUENCY],
-				["name", ">", after],
-			],
-			order_by="name asc",
-			limit=PROFILE_BATCH,
-		).run(as_dict=True)
-		if not batch:
-			return
-		for profile in batch:
-			if is_digest_due(profile, today) and profile.user not in suspended:
-				yield profile
-		after = batch[-1].name
-
-
-def suspended_users() -> set:
-	"""A suspended account has no access to the site, so it gets no content by email either.
-	Read once: asking about each of 100,000 profiles took most of the time."""
-	from gameplan.restrictions import active_condition
-
-	Restriction = frappe.qb.DocType("GP User Restriction")
-	rows = (
-		frappe.qb.from_(Restriction)
-		.select(Restriction.user, Restriction.kind)
-		.where((Restriction.community == "") & active_condition(Restriction))
-		.run(as_dict=True)
-	)
-	# A silenced account keeps reading access, and its digest.
-	return {row.user for row in rows if row.kind != "Silence"}
+	# A suspended account has no access to the site, so it gets no content by email either.
+	return [
+		profile for profile in profiles if is_digest_due(profile, today) and not is_suspended(profile.user)
+	]
 
 
 def is_digest_due(profile, today: date | None = None):
