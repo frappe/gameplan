@@ -11,7 +11,6 @@ from PIL import Image
 from gameplan import public_sitemap
 from gameplan.public_seo import discussion_path, get_public_page, space_path
 from gameplan.share_cards import image as share_image
-from gameplan.share_cards import supports, text_font
 from gameplan.tests.base import GameplanTestCase
 from gameplan.tests.fixtures import (
 	create_comment,
@@ -58,6 +57,48 @@ class TestPublicSEO(GameplanTestCase):
 		self.assertNotIn(self.member.name, head + body)
 		self.assertNotIn(self.second_member.name, head + body)
 		self.assertNotIn("Secret", head + body)
+
+	def test_share_image_requires_current_public_access_even_after_caching(self):
+		with public_access(), self.as_request("/api/method/gameplan.share_cards.image", user="Guest"):
+			response = share_image(str(self.post.name))
+			self.assertEqual(response.mimetype, "image/png")
+			self.assertEqual(response.headers["Cache-Control"], "private, no-store")
+			self.assertEqual(Image.open(BytesIO(response.data)).size, (1200, 630))
+			with self.assertRaises(frappe.DoesNotExistError):
+				share_image(str(self.hidden.name))
+		self.post.hide("Hidden discussion")
+		with public_access(), self.as_request("/api/method/gameplan.share_cards.image", user="Guest"):
+			with self.assertRaises(frappe.DoesNotExistError):
+				share_image(str(self.post.name))
+
+	def test_share_image_is_disabled_with_public_access(self):
+		with public_access(False), self.as_request("/api/method/gameplan.share_cards.image", user="Guest"):
+			with self.assertRaises(frappe.DoesNotExistError):
+				share_image(str(self.post.name))
+
+	def test_share_image_changes_when_public_content_changes(self):
+		before = self.page(discussion_path(self.post)).image_url
+		with public_access(), self.as_request("/api/method/gameplan.share_cards.image", user="Guest"):
+			first = share_image(str(self.post.name)).data
+		frappe.db.set_value("GP Discussion", self.post.name, "content", "<p>New public content</p>")
+		after = self.page(discussion_path(self.post)).image_url
+		with public_access(), self.as_request("/api/method/gameplan.share_cards.image", user="Guest"):
+			second = share_image(str(self.post.name)).data
+		self.assertNotEqual(before, after)
+		self.assertNotEqual(first, second)
+
+	def test_share_image_applies_censor_rules_before_rendering(self):
+		from gameplan.watched_words import add
+
+		frappe.db.set_value("GP Discussion", self.post.name, "title", f"secret title {self.post.name}")
+		add(self.community.name, "Censor", "secret")
+		with (
+			public_access(),
+			self.as_request("/api/method/gameplan.share_cards.image", user="Guest"),
+			patch("gameplan.share_cards.render_card", return_value=b"image") as render,
+		):
+			share_image(str(self.post.name))
+			self.assertNotIn("secret", render.call_args.kwargs["title"].lower())
 
 	def test_moderated_content_stays_out_of_public_html_and_sitemaps(self):
 		self.comment.hide("Hidden reply")
