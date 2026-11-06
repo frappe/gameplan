@@ -539,7 +539,7 @@ class GPDiscussion(Moderatable, HasActivity, HasAttachments, HasMentions, HasRea
 			)
 		)
 		participants.update(
-			frappe.db.get_all("GP Poll", filters={"discussion": self.name}, pluck="owner", distinct=True)
+			frappe.db.get_all("GP Poll", filters={"discussion": str(self.name)}, pluck="owner", distinct=True)
 		)
 		participants.add(self.owner)
 		self.participants_count = len(participants)
