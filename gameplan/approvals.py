@@ -8,7 +8,6 @@ from gameplan.approval_files import published_content
 from gameplan.approval_policy import needs_approval, publishing_submission
 from gameplan.community_bans import can_moderate_community, require_participation
 from gameplan.mixins.archivable import check_if_space_is_archived
-from gameplan.paging import page_start
 from gameplan.permissions import can_moderate_space, moderatable_project_names
 from gameplan.reporting import checked_note
 
