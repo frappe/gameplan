@@ -39,6 +39,11 @@ CONTENT_PREVIEW_LENGTH = 300
 # Fields the search page can filter on. Any other key is refused.
 SEARCH_FILTER_FIELDS = frozenset({"owner", "project", "team", "doctype", "tags"})
 LONG_FILTER_LIST = 500
+# Filter counts cover the newest rows a member can see, and are kept for a few minutes.
+FACET_SAMPLE_ROWS = 200_000
+FACET_CACHE_SECONDS = 300
+# A filter list longer than this is not usable, and the browser has to download all of it.
+FACET_MAX_OPTIONS = 1000
 MARK_START = "\x02"
 MARK_END = "\x03"
 FILTER_OPTIONS_CACHE_KEY = "gameplan:search_filter_options"
@@ -646,15 +651,31 @@ class GameplanSearch(SQLiteSearch):
 			frappe.cache.set_value(key, options, expires_in_sec=FILTER_OPTIONS_CACHE_TTL)
 		return options
 
-	def _index_documents(self, documents):
-		super()._index_documents(documents)
-		clear_filter_options_cache()
+		cache_key = f"gameplan:search_facets:{frappe.session.user}"
+		if self._facet_cache_enabled() and (cached := frappe.cache.get_value(cache_key)):
+			return cached
 
-	def remove_doc(self, doctype, docname):
-		super().remove_doc(doctype, docname)
-		clear_filter_options_cache()
-
-	def _count_filter_options(self, accessible_projects):
+		# Rows of removed discussions and their replies can outlive the removal in the index:
+		# replies stay indexed so a restore can reuse them. Index rows store names as numbers
+		# or text depending on the doctype, so compare them as text. Both lists go in as JSON,
+		# because SQLite refuses more than 32,766 bound values.
+		removed_list = "(SELECT value FROM json_each(?))"
+		scope = (
+			"CAST(project AS TEXT) IN (SELECT value FROM json_each(?)) AND NOT ("
+			f"(doctype IS 'GP Discussion' AND CAST(name AS TEXT) IN {removed_list}) OR "
+			f"(reference_doctype IS 'GP Discussion' AND CAST(reference_name AS TEXT) IN {removed_list}))"
+		)
+		removed = frappe.as_json(self._removed_discussions(accessible_projects))
+		params = [frappe.as_json([str(project) for project in accessible_projects]), removed, removed]
+		# One pass over the newest rows the member can see. Counting every row took minutes
+		# on millions of posts and ran on each visit to the search page.
+		sample = f"""
+			SELECT owner, CAST(project AS TEXT) AS project, team, doctype, tags
+			FROM search_fts
+			WHERE {scope}
+			ORDER BY rowid DESC
+			LIMIT {FACET_SAMPLE_ROWS}
+		"""
 		conn = self._get_connection(read_only=True)
 		try:
 			rows = conn.execute(sample, params).fetchall()
@@ -688,10 +709,6 @@ class GameplanSearch(SQLiteSearch):
 	def _facet_cache_enabled(self):
 		# Tests change the index and read the counts straight away.
 		return not frappe.in_test
-
-
-def clear_filter_options_cache():
-	frappe.cache.delete_keys(FILTER_OPTIONS_CACHE_KEY)
 
 
 def content_fingerprint(title, content):
