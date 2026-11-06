@@ -67,6 +67,21 @@ def notify_notification_counts_refresh(users):
 		notify_notification_count_changed(user, force_refresh=True)
 
 
+def notify_notification_changed(user: str, notification=None):
+	"""Tell one user that a notification of theirs was written, merged or read.
+
+	Each user's own count is one query, so thousands of users get one broadcast instead."""
+	users = {user for user in users if user}
+	if len(users) > BROADCAST_ABOVE:
+		message = {"count": None, "force_refresh": True}
+		realtime.publish_realtime(
+			NOTIFICATION_COUNT_CHANGED, message=message, room=realtime.get_website_room(), after_commit=True
+		)
+		return
+	for user in users:
+		notify_notification_count_changed(user, force_refresh=True)
+
+
 def notify_notification_count_changed(user: str, *, force_refresh=False):
 	"""Tell one user that their unread notification count moved, and what it now is.
 

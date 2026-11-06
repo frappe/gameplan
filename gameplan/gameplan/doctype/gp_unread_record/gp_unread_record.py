@@ -70,7 +70,6 @@ class GPUnreadRecord(Document):
 			author=author,
 			comment=str(comment) if comment else None,
 		)
-		project_members = GPUnreadRecord._get_project_members(discussion_doc.project, discussion_doc)
 
 	@staticmethod
 	def _audience_size(project):
