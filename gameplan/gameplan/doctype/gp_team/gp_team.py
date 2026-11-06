@@ -218,6 +218,19 @@ class GPTeam(HasVisibility, Archivable, Document):
 		"""Appoint or remove a moderator from existing Community members."""
 		set_community_moderator(self.name, user, is_moderator)
 
+		is_moderator = int(bool(cint(is_moderator)))
+		if is_moderator and self.is_banned_member(user):
+			frappe.throw("Lift the community ban before appointing this user")
+		# Update the one member row: saving the Community would rewrite every member.
+		frappe.db.set_value("GP Member", member.name, "is_moderator", is_moderator)
+		frappe.db.set_value(
+			"GP Team",
+			self.name,
+			{"modified": frappe.utils.now(), "modified_by": frappe.session.user},
+			update_modified=False,
+		)
+		frappe.clear_document_cache("GP Team", self.name)
+
 	def is_banned_member(self, user):
 		from gameplan.community_bans import is_banned
 
