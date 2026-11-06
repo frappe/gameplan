@@ -17,6 +17,7 @@ import { useUser, users } from './data/users'
 import { isSessionUser, session } from './data/session'
 import { initSocket } from './socket'
 import { installErrorReporting } from './utils/errorReporting'
+import { retryOnConflict } from './utils/retryOnConflict'
 import { clearCachesOnUserSwitch, setupOfflineSupport } from './offline'
 import { setupOfflineDownloads } from './data/offlineDownloads'
 import CleanupFailure from './components/CleanupFailure.vue'
@@ -63,7 +64,9 @@ if (import.meta.env.DEV) {
 // Runs once boot values are on `window` (inline script in prod, the dev
 // context call above in dev) so frappe-ui gets its full config in one place.
 function setupApp() {
-  setConfig('resourceFetcher', frappeRequest)
+  // UnsplashImageBrowser.vue still uses the v1 resources Options API.
+  app.use(FrappeUI, { resources: true })
+  setConfig('resourceFetcher', retryOnConflict(frappeRequest))
   setConfig('defaultListUrl', 'gameplan.extends.client.get_list')
   setConfig('systemTimezone', window.system_timezone || null)
   // frappe-ui reads the browser timezone through Intl on every dayjsLocal() call when
