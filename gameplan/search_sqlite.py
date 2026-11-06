@@ -38,11 +38,7 @@ DEFAULT_SORT_BY = "last_post_at desc"
 CONTENT_PREVIEW_LENGTH = 300
 # Fields the search page can filter on. Any other key is refused.
 SEARCH_FILTER_FIELDS = frozenset({"owner", "project", "team", "doctype", "tags"})
-# Filter counts cover the newest rows a member can see, and are kept for a few minutes.
-FACET_SAMPLE_ROWS = 200_000
-FACET_CACHE_SECONDS = 300
-# A filter list longer than this is not usable, and the browser has to download all of it.
-FACET_MAX_OPTIONS = 1000
+LONG_FILTER_LIST = 500
 MARK_START = "\x02"
 MARK_END = "\x03"
 FILTER_OPTIONS_CACHE_KEY = "gameplan:search_filter_options"
@@ -602,6 +598,11 @@ class GameplanSearch(SQLiteSearch):
 			elif len(values) == 2 and values[0] == "LIKE":
 				conditions.append("(" + " OR ".join([f"{field} LIKE ?"] * len(values[1])) + ")")
 				params.extend(f"%{value}%" for value in values[1])
+			elif len(values) > LONG_FILTER_LIST:
+				# SQLite refuses more than 32,766 bound values and a member of 20,000
+				# Spaces sends 40,000 project ids, so a long list goes in as one JSON value.
+				conditions.append(f"{field} IN (SELECT value FROM json_each(?))")
+				params.append(frappe.as_json(values))
 			else:
 				placeholders = ",".join(["?"] * len(values))
 				conditions.append(f"{field} IN ({placeholders})")
