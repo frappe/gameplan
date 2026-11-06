@@ -31,8 +31,10 @@ export type DocRoomEvents = {
  */
 export type GameplanSocketEvents = {
   'gameplan:unread_counts_changed': void
-  /** `count` is the recipient's unread notification count after the change. */
-  'gameplan:notification_count_changed': { count: number; force_refresh?: boolean }
+  /** Broadcast to everyone when a large audience has news; each tab reloads after a random delay. */
+  'gameplan:unread_counts_stale': void
+  /** `count` is the recipient's unread notification count after the change; null in a broadcast. */
+  'gameplan:notification_count_changed': { count: number | null; force_refresh?: boolean }
   'gameplan:notification_changed': {
     count: number
     notification: NotificationChange | null
@@ -41,6 +43,17 @@ export type GameplanSocketEvents = {
 }
 
 type SocketEventName = keyof GameplanSocketEvents
+
+// The runtime twin of GameplanSocketEvents: `satisfies` makes TypeScript reject a name that
+// isn't in the type, and every key in the type must appear here or nothing dispatches it.
+const GAMEPLAN_SOCKET_EVENTS = [
+  'gameplan:unread_counts_changed',
+  'gameplan:unread_counts_stale',
+  'gameplan:notification_count_changed',
+  'gameplan:notification_changed',
+  'gameplan:users_changed',
+  'gameplan:restrictions_changed',
+] as const satisfies readonly SocketEventName[]
 
 let socket: Socket | null = null
 
