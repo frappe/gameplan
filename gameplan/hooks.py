@@ -277,7 +277,14 @@ scheduler_events = {
 		"gameplan.posting_limits.prune",
 	],
 	"hourly": ["gameplan.gameplan.doctype.gp_invitation.gp_invitation.expire_invitations"],
-	"daily": ["gameplan.demo.demo.generate_data_daily", "gameplan.email_digest.send_due_email_digests"],
+	"daily": [
+		"gameplan.demo.demo.generate_data_daily",
+		"gameplan.email_digest.send_due_email_digests",
+		"gameplan.trust_levels.promote_trusted",
+	],
+	# Every five minutes, not hourly: the mail is still hourly inside a user's active hours,
+	# but the closing mail has to go out as the hours end (notifications/delivery.py).
+	"cron": {"*/5 * * * *": ["gameplan.notifications.delivery.send_batches"]},
 }
 
 # scheduler_events = {
