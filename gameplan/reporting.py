@@ -4,7 +4,7 @@ from datetime import timedelta
 import frappe
 from frappe.query_builder import Criterion
 from frappe.query_builder.functions import Count
-from frappe.utils import cint, now_datetime
+from frappe.utils import now_datetime
 
 import gameplan
 from gameplan.community_bans import can_moderate_community, require_participation
