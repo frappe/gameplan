@@ -137,7 +137,16 @@ export interface GPNotification extends DocType {
   /** To User: Link (User) */
   to_user: string
   /** Type: Select */
-  type: 'Mention' | 'Reaction' | 'Rich Quote'
+  type:
+    | 'Mention'
+    | 'Reaction'
+    | 'Rich Quote'
+    | 'Comment'
+    | 'New Discussion'
+    | 'Added'
+    | 'Moved'
+    | 'Poll Vote'
+    | 'Trust Level'
   /** Message: Text Editor */
   message?: string
   /** Read: Check */

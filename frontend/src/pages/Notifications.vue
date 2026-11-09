@@ -184,6 +184,21 @@ import { getSpace } from '@/data/spaces'
 import { useLoadFailure } from '@/data/loadFailure'
 import { isOnline } from '@/data/online'
 import { refuseOffline } from '@/data/offline/requests'
+import NotificationFilters from '@/components/NotificationFilters.vue'
+import NotificationListRow from '@/components/NotificationListRow.vue'
+import {
+  hasActiveNotificationFilters,
+  notificationDateBounds,
+  notificationFilters,
+  notificationListFilters,
+} from '@/data/notificationFilters'
+import {
+  type NotificationRow,
+  notificationLocation,
+  onRemoteNotificationChange,
+  rememberNotificationRows,
+  unreadNotifications,
+} from '@/data/notifications'
 import { useSessionUser } from '@/data/users'
 import type { GPNotification } from '@/types/doctypes'
 import { errorText, fullTimestamp, plainInstant, relativeTimestamp } from '@/utils'
@@ -346,6 +361,7 @@ function notificationTargetTitle(notification: NotificationRow) {
   if (notification.poll) return pollTitles.value.get(String(notification.poll))
   if (notification.discussion) return discussionTitles.value.get(String(notification.discussion))
   if (notification.task) return taskTitles.value.get(String(notification.task))
+  if (notification.type === 'Trust Level') return notificationLocation(notification) || null
   return null
 }
 
