@@ -147,6 +147,7 @@ export interface GPNotification extends DocType {
     | 'Moved'
     | 'Poll Vote'
     | 'Trust Level'
+     | 'Moderation'
   /** Message: Text Editor */
   message?: string
   /** Read: Check */
@@ -205,6 +206,15 @@ export interface GPDiscussion extends DocType {
   tags: GPTagLink[]
   /** Pin Scope: Select */
   pin_scope?: 'Category' | 'Space'
+  /** Hidden At: Datetime */
+  hidden_at?: string
+  auto_hidden?: 0 | 1
+  /** Spam Removed At: Datetime */
+  spam_removed_at?: string
+  /** Slow Mode Seconds: Int */
+  slow_mode_seconds?: number
+  /** Slow mode until: Datetime */
+  slow_mode_until?: string
 }
 
 // Last updated: 2026-05-01 22:51:01.454329
@@ -334,6 +344,7 @@ export interface GPComment extends DocType {
   highlighted_by?: string
   /** Highlighted At: Datetime */
   highlighted_at?: string
+  auto_hidden?: 0 | 1
   /** Tags: Table (GP Tag Link) */
   tags: GPTagLink[]
 }

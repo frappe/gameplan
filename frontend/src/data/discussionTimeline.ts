@@ -17,6 +17,11 @@ export const COMMENT_FIELDS: Fields<GPComment> = [
   'modified',
   'edited_at',
   'deleted_at',
+  'hidden_at',
+  'auto_hidden',
+  'spam_removed_at',
+  'reference_doctype',
+  'reference_name',
 ]
 
 export const ACTIVITY_FIELDS: Fields<GPActivity> = ['name', 'user', 'action', 'data', 'creation']

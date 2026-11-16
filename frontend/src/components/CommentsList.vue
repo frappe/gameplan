@@ -171,9 +171,23 @@ const newMessagesFrom = ref(props.newCommentsFrom)
 const highlightedItem = ref(null)
 const newCommentEditor = ref(null)
 
-// Typed as the full doctype: Comment.vue takes this list, and a narrower Pick is not
-// assignable to it.
-const comments = useList<GPComment>({
+const comments = useList<
+  Pick<
+    GPComment,
+    | 'name'
+    | 'content'
+    | 'owner'
+    | 'creation'
+    | 'modified'
+    | 'edited_at'
+    | 'deleted_at'
+    | 'hidden_at'
+    | 'auto_hidden'
+    | 'spam_removed_at'
+    | 'reference_doctype'
+    | 'reference_name'
+  >
+>({
   doctype: 'GP Comment',
   cacheKey: ['Comments', props.doctype, props.name],
   fields: [
@@ -185,6 +199,7 @@ const comments = useList<GPComment>({
     'edited_at',
     'deleted_at',
     'hidden_at',
+    'auto_hidden',
     'spam_removed_at',
     'reference_doctype',
     'reference_name',
