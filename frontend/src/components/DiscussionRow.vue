@@ -57,6 +57,18 @@
             <div class="shrink-0 whitespace-nowrap text-sm text-ink-gray-5 text-end">
               {{ relativeTimestamp(timestamp.at) }}
             </div>
+            <template #content>
+              <div v-if="(discussion.comments_count ?? 0) + 1 === discussion.unread">
+                New unread post
+              </div>
+              <div v-else-if="(discussion.comments_count ?? 0) > 0" class="p-0.5">
+                <div>{{ discussion.unread }} unread</div>
+                <div class="text-ink-gray-3 mt-0.5">
+                  {{ discussion.comments_count }}
+                  {{ discussion.comments_count == 1 ? 'comment' : 'comments' }}
+                </div>
+              </div>
+            </template>
           </Tooltip>
           <div class="mt-1.5 flex items-center justify-end space-x-3">
             <Tooltip text="Ongoing poll" v-if="discussion.ongoing_polls?.length">

@@ -257,7 +257,13 @@
               </ListRow>
             </List>
 
-            <div class="p-3" v-if="phase === 'rows' && people.hasNextPage">
+            <ErrorMessage class="mt-2" :message="extractServerMessage(people.error)" />
+            <EmptyStateBox v-if="isEmpty" class="mt-2">
+              <span class="lucide-users mb-1 size-7 text-ink-gray-4" aria-hidden="true" />
+              {{ search ? 'No members match your search' : 'No members yet' }}
+            </EmptyStateBox>
+
+            <div class="p-3" v-if="people.hasNextPage">
               <Button @click="people.next" :loading="people.loading"> Load more </Button>
             </div>
           </div>
@@ -292,6 +298,7 @@ import {
   type PeopleSortField,
 } from '@/data/people'
 import { revalidateOnReconnect } from '@/data/offline/resources'
+import { extractServerMessage } from '@/utils'
 import OfflineContentFallback from '@/components/OfflineContentFallback.vue'
 import EmptyStateBox from '@/components/EmptyStateBox.vue'
 import ListRowSkeleton from '@/components/ListRowSkeleton.vue'

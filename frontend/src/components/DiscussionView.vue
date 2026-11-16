@@ -204,10 +204,41 @@
               @change="onPostEditorChange"
             />
             <ErrorMessage
-              v-if="editingPost && postDiscardError"
+              v-if="editingPost"
               class="mt-2"
-              :message="errorText(postDiscardError, 'Could not discard your draft. Try again.')"
+              :message="extractServerMessage(postDiscardError)"
             />
+          </div>
+          <div v-if="highlightedReply && !editingPost" class="mt-6">
+            <div
+              ref="highlightCard"
+              class="cursor-pointer rounded-6 border border-outline-gray-2 bg-surface-gray-2/40 px-4 py-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-outline-gray-3 sm:px-5 sm:py-5"
+              role="button"
+              tabindex="0"
+              @click="commentsArea?.scrollToCommentById(highlightedReply.name)"
+              @keydown.enter.prevent="commentsArea?.scrollToCommentById(highlightedReply.name)"
+              @keydown.space.prevent="commentsArea?.scrollToCommentById(highlightedReply.name)"
+            >
+              <div class="flex items-center gap-3">
+                <span class="flex items-center gap-1.5 text-base-semibold text-ink-gray-9">
+                  <span class="lucide-badge-check h-4 w-4" />
+                  Accepted answer
+                </span>
+                <span class="ml-auto truncate text-sm text-ink-gray-5">
+                  by {{ $user(highlightedReply.highlighted_by).full_name }} &middot;
+                  {{ dayjsLocal(highlightedReply.highlighted_at).fromNow() }}
+                </span>
+              </div>
+              <div class="mt-4 flex items-center gap-2">
+                <UserAvatarWithHover size="sm" :user="highlightedReply.owner" />
+                <span class="text-sm-medium text-ink-gray-7">
+                  {{ $user(highlightedReply.owner).full_name }}
+                </span>
+              </div>
+              <div class="prose-v3 mt-3 max-w-none text-ink-gray-7">
+                <p class="!my-0 line-clamp-3">{{ highlightedReply.content }}</p>
+              </div>
+            </div>
           </div>
           <div class="mt-3" v-show="!editingPost">
             <Reactions
@@ -1082,9 +1113,113 @@ function moderateDiscussion(spam = false) {
 
 const showReport = ref(false)
 
-function highlightComment(comment: string) {
-  discussion.highlightComment.submit({ comment })
-}
+const actions = computed(() => [
+  {
+    label: 'Report',
+    icon: 'lucide-flag',
+    onClick: () => {
+      showReport.value = true
+    },
+    condition: () => canReport(discussion.doc, space.value),
+  },
+  {
+    label: 'Slow mode',
+    icon: 'lucide-timer',
+    onClick: () => (showSlowMode.value = true),
+    condition: () => canModerateSpace(space.value, useSessionUser()),
+  },
+  {
+    label: 'Moderation history',
+    icon: 'lucide-history',
+    onClick: () =>
+      router.push({
+        name: 'CommunityModeration',
+        params: { communityId: space.value?.team },
+        query: { tab: 'history', kind: 'discussion', target: String(discussion.doc?.name) },
+      }),
+    condition: () => canModerateSpace(space.value, useSessionUser()),
+  },
+  {
+    label:
+      discussion.doc?.hidden_at || discussion.doc?.spam_removed_at
+        ? 'Restore discussion'
+        : 'Hide discussion',
+    icon: 'lucide-eye-off',
+    onClick: () => moderateDiscussion(),
+    condition: () => canModerateSpace(space.value, useSessionUser()),
+  },
+  {
+    label: 'Delete spam',
+    icon: 'lucide-trash',
+    onClick: () => moderateDiscussion(true),
+    condition: () =>
+      canModerateSpace(space.value, useSessionUser()) && !discussion.doc?.spam_removed_at,
+  },
+  {
+    label: 'Edit',
+    icon: 'lucide-edit',
+    onClick: startEditingPost,
+    condition: () => canEditDiscussion.value,
+    hideInHeader: true,
+  },
+  {
+    label: 'Revisions',
+    icon: 'lucide-rotate-ccw',
+    onClick: () => (showRevisionsDialog.value = true),
+    hideInHeader: true,
+  },
+  {
+    label: 'References',
+    icon: 'lucide-corner-down-right',
+    onClick: () => (showBacklinksDialog.value = true),
+  },
+  {
+    label: 'Copy link',
+    icon: 'lucide-link',
+    onClick: copyLink,
+  },
+  {
+    label: 'Mark as unread',
+    icon: 'lucide-mail',
+    onClick: () => {
+      discussion.markAsUnread
+        .submit()
+        .then(() => {
+          if (discussion.doc?.project) {
+            refreshUnreadCountForProjects([discussion.doc.project])
+          }
+        })
+        .catch(() => {})
+    },
+  },
+  {
+    label: 'Bookmark',
+    icon: 'lucide-bookmark',
+    onClick: () => {
+      discussion.addBookmark
+        .submit()
+        .catch((error) => captureError(error, { action: 'add-bookmark', discussion: props.postId }))
+    },
+    condition: () => !discussion.doc?.is_bookmarked,
+  },
+  {
+    label: 'Pin discussion...',
+    icon: 'lucide-arrow-up-left',
+    condition: () => canMoveOrPinDiscussion.value && !discussion.doc?.pinned_at,
+    onClick: () => {
+      pinDialog.show = true
+    },
+  },
+  {
+    label: 'Unpin discussion...',
+    icon: 'lucide-arrow-down-left',
+    condition: () => canMoveOrPinDiscussion.value && !!discussion.doc?.pinned_at,
+    onClick: () => {
+      const pinScope = discussion.doc?.pin_scope
+      const scopeText =
+        pinScope === 'Category'
+          ? `This discussion is pinned across the ${communityTitle.value} community.`
+          : `This discussion is pinned in ${space.value?.title} only.`
 
 function unhighlightComment(comment: string) {
   discussion.unhighlightComment.submit({ comment })
@@ -1189,18 +1324,44 @@ const actionGroups = computed<DiscussionAction[][]>(() => [
       icon: discussion.doc?.is_bookmarked ? 'lucide-bookmark-minus' : 'lucide-bookmark',
       onClick: toggleBookmark,
     },
-    discussion.doc?.pinned_at
-      ? {
-          label: 'Unpin discussion…',
-          icon: 'lucide-arrow-down-left',
-          onClick: confirmUnpin,
-          condition: () => canMoveOrPinDiscussion.value,
-        }
-      : {
-          label: 'Pin discussion…',
-          icon: 'lucide-arrow-up-left',
-          onClick: () => (pinDialog.show = true),
-          condition: () => canMoveOrPinDiscussion.value,
+  },
+  {
+    label: 'Remove Bookmark',
+    icon: 'lucide-bookmark',
+    onClick: () => {
+      discussion.removeBookmark
+        .submit()
+        .catch((error) =>
+          captureError(error, { action: 'remove-bookmark', discussion: props.postId }),
+        )
+    },
+    condition: () => Boolean(discussion.doc?.is_bookmarked),
+  },
+  {
+    label: 'Move to...',
+    icon: 'lucide-log-out',
+    condition: () => canMoveOrPinDiscussion.value,
+    onClick: () => {
+      discussionMoveDialog.show = true
+    },
+  },
+  {
+    label: 'Delete',
+    icon: 'lucide-trash',
+    condition: () => canDeleteContent(discussion.doc, space.value, useSessionUser()),
+    onClick: () => {
+      dialog.danger({
+        title: 'Delete',
+        message: 'Are you sure you want to delete this post? This is irreversible!',
+        onConfirm: async () => {
+          await discussion.delete.submit()
+          router.replace({
+            name: 'Space',
+            params: {
+              communityId: route.params.communityId,
+              spaceId: route.params.spaceId,
+            },
+          })
         },
   ],
   [

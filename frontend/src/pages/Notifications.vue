@@ -227,6 +227,32 @@ const notificationFields: (keyof NotificationRow)[] = [
   'team',
 ]
 
+const filtersChangedSinceLoad = ref(false)
+watch(notificationFilters, () => (filtersChangedSinceLoad.value = true), { deep: true })
+
+const FILTERS_FROM = 5
+const readNotificationCount = useCall<number, { doctype: string; filters: string }>({
+  url: '/api/v2/method/frappe.client.get_count',
+  params: {
+    doctype: 'GP Notification',
+    filters: JSON.stringify({ to_user: sessionUser.name, read: 1 }),
+  },
+  cacheKey: ['Read Notification Count', sessionUser.name],
+})
+function hasEnoughForFilters(count: number | null | undefined) {
+  return hasActiveNotificationFilters.value || (count ?? FILTERS_FROM) >= FILTERS_FROM
+}
+const showFilters = computed(() =>
+  hasEnoughForFilters(
+    activeTab.value === 'Unread' ? unreadNotifications.data : readNotificationCount.data,
+  ),
+)
+const reserveFilters = computed(
+  () =>
+    hasEnoughForFilters(unreadNotifications.data) ||
+    hasEnoughForFilters(readNotificationCount.data),
+)
+
 const unreadNotificationList = useNotificationList(0, 'Unread Notifications')
 const readNotificationList = useNotificationList(1, 'Read Notifications')
 
