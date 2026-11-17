@@ -178,6 +178,21 @@
                 </template>
               </MultiSelect>
 
+              <!-- Document Type Filter -->
+              <MultiSelect
+                variant="outline"
+                :options="doctypesFilterOptions"
+                :model-value="activeFilters.doctype || []"
+                @update:model-value="(values) => updateFilter('doctype', values)"
+                placeholder="Type"
+              >
+                <template #item-suffix="{ item }">
+                  <span v-if="(item.count ?? 0) > 0" class="text-xs text-ink-gray-5">{{
+                    item.count
+                  }}</span>
+                </template>
+              </MultiSelect>
+
               <!-- Tags Filter -->
               <MultiSelect
                 variant="outline"
@@ -235,19 +250,10 @@
                     {{ visibleSearchResults.length === 1 ? 'match' : 'matches' }} ({{
                       searchResponse.summary.duration
                     }}s)
-                    <template v-if="activeFilterCount">
+                    <span v-if="activeFilterCount">
                       •
                       {{ activeFilterCount === 1 ? '1 filter' : `${activeFilterCount} filters` }}
-                    </template>
-                    <template v-if="activeFilterCount || sortBy">
-                      <Button
-                        class="ms-1"
-                        variant="ghost"
-                        size="xs"
-                        label="Reset"
-                        @click="clearFilters"
-                      />
-                    </template>
+                    </span>
                   </p>
                   <p v-if="searchResponse.summary.corrected_query" class="text-ink-gray-6">
                     <span class="text-ink-gray-5">Searched for:</span>
