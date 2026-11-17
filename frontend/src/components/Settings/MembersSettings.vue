@@ -154,6 +154,12 @@ const roleOptions = [
   { label: 'Guest', value: 'Gameplan Guest', icon: 'lucide-user-lock' },
 ]
 
+const roleChangeEffects: Record<string, string> = {
+  'Gameplan Admin': 'They will be able to manage communities, spaces and people.',
+  'Gameplan Member': 'They will be able to join communities and post, but not manage them.',
+  'Gameplan Guest': 'They will only see the spaces they are added to.',
+}
+
 const search = ref('')
 const sortField = ref<SortField>('name')
 const sortDirection = ref<SortDirection>('asc')

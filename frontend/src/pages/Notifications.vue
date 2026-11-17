@@ -26,7 +26,7 @@
     </template>
 
     <LoadError
-      v-else-if="activeList.error && !notifications?.length"
+      v-else-if="activeList.error && !notifications?.length && !loadFailure"
       class="mx-4 sm:mx-3"
       :message="errorText(activeList.error, 'Could not load notifications.')"
       @retry="activeList.reload()"
@@ -174,6 +174,7 @@ import { List, ListRow, ListCell } from 'frappe-ui/list'
 import EmptyStateBox from '@/components/EmptyStateBox.vue'
 import LoadError from '@/components/LoadError.vue'
 import ListRowSkeleton from '@/components/ListRowSkeleton.vue'
+import LoadError from '@/components/LoadError.vue'
 import OfflineContentFallback from '@/components/OfflineContentFallback.vue'
 import ReactionFaceIcon from '@/components/ReactionFaceIcon.vue'
 import ReactorAvatars from '@/components/ReactorAvatars.vue'
@@ -186,6 +187,7 @@ import { isOnline } from '@/data/online'
 import { refuseOffline } from '@/data/offline/requests'
 import NotificationFilters from '@/components/NotificationFilters.vue'
 import NotificationListRow from '@/components/NotificationListRow.vue'
+import { dayLabel, errorText } from '@/utils'
 import {
   hasActiveNotificationFilters,
   notificationDateBounds,

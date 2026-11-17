@@ -93,6 +93,7 @@ function mergeUserInfo(user: UserInfo) {
     setCommunityOrder(user.community_order)
     loadPinnedSpaces(user.pinned_spaces, user.user_profile)
     loadQuickReactionSlots(user.quick_reaction_emojis, user.user_profile)
+    loadNotificationPreferences(user)
     loadSidebarPreferences(user)
   }
 }
