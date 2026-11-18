@@ -30,7 +30,7 @@ let usersByName = reactive<Record<string, UserInfo>>({})
 
 export interface UserInfo {
   /** The person's first favourite badge, while badges are on. */
-  favorite_badge?: import('./badges').FavoriteBadge | null
+  favorite_badges?: import('./badges').FavoriteBadge[]
   banned_communities?: string[]
   community_restrictions?: { community: string; reason: string; expires_at?: string }[]
   name: string
