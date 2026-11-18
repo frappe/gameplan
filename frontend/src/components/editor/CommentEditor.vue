@@ -59,7 +59,7 @@ const props = withDefaults(
     // comment owner — stamped on quotes created from this comment's selection
     author?: string
     canAttachPoll?: boolean
-    // A failed submit, shown just above Discard and Submit so it sits by the button pressed.
+    // A failed submit, shown beside Discard and Submit so it sits by the button pressed.
     error?: string | null
   }>(),
   { value: '', placeholder: null, editable: true, toolbarExpanded: false },
@@ -199,9 +199,7 @@ function canInsertCodeBlock(editor: Editor) {
     </template>
     <template v-if="editable" #bottom="{ editor: e }">
       <!-- The slot yields null until the editor mounts, and every control here
-      needs one. Same guard as the #top slot above. The error gets its own line,
-      right-aligned over Discard and Submit, so a long sentence cannot squeeze the toolbar. -->
-      <ErrorMessage v-if="e && error" class="mt-2 text-end" :message="error" />
+      needs one. Same guard as the #top slot above. -->
       <div v-if="e" class="mt-2 flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
         <ScrollArea orientation="horizontal" class="min-w-0">
           <div class="flex items-center gap-1">
@@ -301,7 +299,15 @@ function canInsertCodeBlock(editor: Editor) {
             </template>
           </div>
         </ScrollArea>
-        <div class="flex items-center justify-end gap-2">
+        <!-- The error sits in the gap beside Discard and Submit, in two lines at most that
+        together match the buttons' height, so showing it moves nothing. -->
+        <div class="flex flex-1 items-center justify-end gap-2">
+          <ErrorMessage
+            v-if="error"
+            class="line-clamp-2 min-w-0 flex-1 text-right !text-xs !leading-[14px]"
+            :title="String(error)"
+            :message="error"
+          />
           <Button class="shrink-0" v-bind="discardButtonProps || {}"> Discard </Button>
           <Button
             class="shrink-0"
