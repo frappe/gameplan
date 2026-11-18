@@ -9,6 +9,9 @@ import TextEditorMentionComponent from '@/components/TextEditorMentionComponent.
 import MentionList, { type MentionItem } from '@/components/editor/MentionList.vue'
 import { searchUsers } from '@/data/users'
 import { tags as tagList } from '@/data/tags'
+import { siteSettings } from '@/data/siteSettings'
+import { loadDiscussionPreview } from '@/data/discussionPreviews'
+import { discussionHref, parseDiscussionUrl } from '@/utils/discussionLinks'
 
 // @-mention items: gameplan users plus an "Everyone" entry. The mention node stores
 // `id`/`label`; the suggestion command maps value→id, so we provide all three.
@@ -110,7 +113,7 @@ export function suggestionConfig(suggestions = true) {
       items: null,
       nodeView: TextEditorMentionComponent as Component,
     },
-    tag: { items: suggestions ? tagItems : null },
+    tag: { items: suggestions && siteSettings.tags_enabled ? tagItems : null },
   }
 }
 

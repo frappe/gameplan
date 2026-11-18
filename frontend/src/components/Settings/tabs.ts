@@ -1,7 +1,6 @@
 import { computed, defineAsyncComponent, markRaw, type Component } from 'vue'
 import { isGameplanAdmin, useSessionUser } from '@/data/users'
 import type { Tab } from './index'
-import MembersSettings from './MembersSettings.vue'
 import CommunitiesSettings from './CommunitiesSettings.vue'
 import NotificationsSettings from './NotificationsSettings.vue'
 import ProfileSettings from './ProfileSettings.vue'
@@ -66,14 +65,6 @@ const allTabs: SettingsTab[] = [
     group: 'Administration',
     icon: 'lucide-settings-2',
     component: GeneralSettings,
-    adminOnly: true,
-  },
-  {
-    label: 'Users',
-    slug: 'users',
-    group: 'Administration',
-    icon: 'lucide-users',
-    component: MembersSettings,
     adminOnly: true,
   },
 ]

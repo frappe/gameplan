@@ -13,7 +13,7 @@
               size="md"
               icon="lucide-user-plus"
               label="Invite"
-              @click="showInviteDialog = true"
+              @click="$router.push({ name: 'AdminSettings', query: { tab: 'users' } })"
             />
           </template>
         </PageHeaderMobile>
@@ -46,10 +46,11 @@
                 v-if="isAdmin"
                 class="hidden sm:inline-flex"
                 variant="solid"
-                icon-left="lucide-user-plus"
-                label="Invite"
-                @click="showInviteDialog = true"
-              />
+                icon-left="lucide-user-plus-2"
+                @click="$router.push({ name: 'AdminSettings', query: { tab: 'users' } })"
+              >
+                Invite
+              </Button>
             </div>
           </div>
           <div class="sm:hidden mt-4">
@@ -286,7 +287,6 @@ import {
   usePageMeta,
 } from 'frappe-ui'
 import { List, ListCell, ListHeader, ListHeaderCellSort, ListRow } from 'frappe-ui/list'
-import { showSettingsDialog } from '@/components/Settings'
 import { isGameplanAdmin, loadMemberCount, memberCount, useUser } from '@/data/users'
 import {
   people,
