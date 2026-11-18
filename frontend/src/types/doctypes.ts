@@ -147,6 +147,7 @@ export interface GPNotification extends DocType {
     | 'Moved'
     | 'Poll Vote'
     | 'Trust Level'
+    | 'Badge'
     | 'Moderation'
   /** Message: Text Editor */
   message?: string

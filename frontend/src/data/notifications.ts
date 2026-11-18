@@ -105,6 +105,7 @@ export function notificationRoute(
   notification: Omit<NotificationRow, 'read' | 'last_event_at' | 'message' | 'event_count'>,
 ): RouteLocationRaw | null {
   if (notification.type === 'Trust Level') return { name: 'MySubmissions' }
+  if (notification.type === 'Badge') return { name: 'Badges' }
   if (notification.discussion) {
     return {
       name: 'Discussion',
@@ -152,6 +153,7 @@ export function notificationIcon(notification: { type?: string }) {
   if (notification.type === 'Poll Vote') return 'lucide-bar-chart-2'
   if (notification.type === 'Trust Level') return 'lucide-award'
   if (notification.type === 'Moderation') return 'lucide-shield'
+  if (notification.type === 'Badge') return 'lucide-medal'
   return 'lucide-at-sign'
 }
 
