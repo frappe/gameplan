@@ -16,10 +16,9 @@ from gameplan.permissions import apply_accessible_project_filter, visible_discus
 from gameplan.utils import html_to_text_preview
 from gameplan.watched_word_matching import censor
 
-# The digest is weekly only while we tune what it shows. It covers the 7 days before the send
-# day, so a reader catches up on that week and nothing older.
-EMAIL_DIGEST_FREQUENCY = "Weekly"
-DIGEST_PERIOD_DAYS = 7
+EMAIL_DIGEST_FREQUENCY_DAYS = {
+	"Weekly": 7,
+}
 EMAIL_DIGEST_DAYS_OF_WEEK = {
 	"Monday": 0,
 	"Tuesday": 1,
