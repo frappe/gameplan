@@ -1,17 +1,20 @@
 <template>
   <Button icon-left="lucide-settings-2" @click="show">Trust level settings</Button>
-  <Dialog v-model:open="open" title="Trust levels" :dismissible="!saving" size="2xl">
-    <Checkbox
-      v-model="enabled"
-      label="Use trust levels"
-      :disabled="loading || saving"
-      data-testid="trust-levels-switch"
-    />
-    <p class="mt-2 text-p-sm text-ink-gray-6">
-      Members move from New to Basic, Member and Regular on their own, as they visit, read and take
-      part. Leader is set by hand. Turning levels on works out everyone's level in the background.
-    </p>
-    <div v-for="group in SETTING_GROUPS" :key="group.title" class="mt-5">
+  <Dialog v-model:open="open" title="Trust levels" :dismissible="!saving" size="6xl">
+    <!-- Every requirement stays on screen without scrolling, down to a 1024 × 600 window. -->
+    <div class="trust-level-settings">
+      <Checkbox
+        v-model="enabled"
+        label="Use trust levels"
+        :disabled="loading || saving"
+        data-testid="trust-levels-switch"
+      />
+      <p class="mt-2 text-p-sm text-ink-gray-6">
+        Members earn Basic, Contributor and Regular as they visit and take part. Leader is set by hand.
+        Turning levels on works out everyone's level in the background.
+      </p>
+    </div>
+    <div v-for="group in SETTING_GROUPS" :key="group.title" class="mt-3">
       <p class="text-base font-medium text-ink-gray-8">{{ group.title }} needs</p>
       <div
         class="mt-1.5 grid items-end gap-x-3 gap-y-2 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-6"
