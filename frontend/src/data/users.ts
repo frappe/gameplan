@@ -286,7 +286,11 @@ export function useUserSearch(params: () => UserSearchParams | null, wait = 250)
     (start) => {
       const value = params()
       if (!value) return Promise.resolve([])
-      return searchUsers({ ...value, start }).catch((error) => {
+      if (isAnonymousVisitor() && start > 0) return Promise.resolve([])
+      const rows = isAnonymousVisitor()
+        ? searchPublicAuthors(value.query || '')
+        : searchUsers({ ...value, start })
+      return rows.catch((error) => {
         console.error('Could not search users', error)
         throw error
       })
@@ -393,20 +397,31 @@ async function fetchPublicProfiles() {
   if (pendingHandles.size) publicProfileTimer ??= window.setTimeout(fetchPublicProfiles, 0)
 }
 
+function applyPublicProfiles(profiles: PublicProfile[]) {
+  return profiles.map((profile) => {
+    requestedHandles.add(profile.handle)
+    return Object.assign(usersByName[profile.handle] ?? useUser(profile.handle), {
+      full_name: profile.full_name,
+      user_image: profile.image || '',
+      image_background_color: profile.image_background_color || '',
+      is_image_background_removed: profile.is_image_background_removed || 0,
+      user_profile: profile.handle,
+      enabled: 1,
+      isPlaceholder: false,
+    })
+  })
+}
+
+async function searchPublicAuthors(query: string) {
+  const profiles = await call<PublicProfile[]>('gameplan.public_search.authors', { query })
+  return applyPublicProfiles(profiles)
+}
+
 async function fetchPublicProfileBatch(handles: string[]) {
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const profiles = await call<PublicProfile[]>('gameplan.api.get_public_user_info', { handles })
-      for (const profile of profiles) {
-        Object.assign(usersByName[profile.handle] ?? useUser(profile.handle), {
-          full_name: profile.full_name,
-          user_image: profile.image || '',
-          image_background_color: profile.image_background_color || '',
-          is_image_background_removed: profile.is_image_background_removed || 0,
-          user_profile: profile.handle,
-          isPlaceholder: false,
-        })
-      }
+      applyPublicProfiles(profiles)
       return
     } catch (error) {
       if (attempt === 2) {

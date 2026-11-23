@@ -73,7 +73,6 @@
             <div class="flex w-max gap-2 items-center *:shrink-0">
               <!-- Authors Filter -->
               <MultiSelect
-                v-if="!publicVisitor"
                 :options="authorOptions"
                 v-model:query="filterQueries.owner"
                 :filterable="false"
@@ -181,7 +180,6 @@
 
               <!-- Tags Filter -->
               <MultiSelect
-                v-if="!publicVisitor"
                 variant="outline"
                 :options="tagOptions"
                 v-model:query="filterQueries.tags"
