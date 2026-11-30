@@ -59,8 +59,8 @@
           </DefineFilterFooter>
 
           <!-- Filter Panel -->
-          <ScrollArea orientation="horizontal" class="-mx-3" viewport-class="px-3 pt-2">
-            <div class="flex gap-2 items-center">
+          <ScrollArea orientation="horizontal" class="-mx-3" viewport-class="px-3 pt-2 pb-1">
+            <div class="flex w-max gap-2 items-center *:shrink-0">
               <!-- Authors Filter -->
               <MultiSelect
                 :options="authorOptions"
@@ -208,7 +208,7 @@
           </ScrollArea>
 
           <!-- Search Summary -->
-          <div v-if="!search.error" class="mt-2 text-sm flex items-center justify-between min-h-6">
+          <div v-if="!search.error" class="mt-1 text-sm flex items-center justify-between min-h-6">
             <div>
               <template v-if="newSearch && query.length > 3">
                 <p class="text-ink-gray-6">Press enter to search</p>
