@@ -93,7 +93,7 @@
       </div>
     </div>
     <div class="hidden w-[20rem] shrink-0 border-l sm:block">
-      <div class="grid grid-cols-2 items-center gap-y-6 p-6 text-base text-ink-gray-6">
+      <div class="grid grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-4 gap-y-6 p-6 text-base text-ink-gray-6">
         <div>Assignee</div>
         <div>
           <Combobox
