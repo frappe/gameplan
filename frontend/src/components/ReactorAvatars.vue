@@ -8,7 +8,7 @@
     >
       <UserAvatarWithHover size="md" :user="users[0]" />
     </span>
-    <span class="-ml-3 flex">
+    <span class="-ms-3 flex">
       <UserAvatarWithHover size="md" :user="users[1]" />
     </span>
   </div>

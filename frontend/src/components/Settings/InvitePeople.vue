@@ -73,7 +73,7 @@
       <div class="flex items-center justify-end gap-2">
         <ErrorMessage
           v-if="inviteByEmail.error"
-          class="mr-auto"
+          class="me-auto"
           role="alert"
           :message="errorText(inviteByEmail.error, 'Could not send the invitations. Try again.')"
         />

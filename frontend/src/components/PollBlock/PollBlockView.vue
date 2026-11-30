@@ -57,7 +57,7 @@
           :disabled="draft.anonymous"
           @update:model-value="update({ multiple_answers: Boolean($event) })"
         />
-        <Button class="ml-auto" @click="deleteNode()">Remove poll</Button>
+        <Button class="ms-auto" @click="deleteNode()">Remove poll</Button>
       </div>
     </div>
   </NodeViewWrapper>

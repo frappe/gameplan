@@ -79,7 +79,7 @@
                     </div>
                     <template #suffix>
                       <span
-                        class="lucide-chevron-down ml-2 h-4 w-4 text-ink-gray-4 transition-transform"
+                        class="lucide-chevron-down ms-2 h-4 w-4 text-ink-gray-4 transition-transform"
                         :class="{ 'rotate-180': open }"
                       />
                     </template>
@@ -154,8 +154,8 @@
               <p class="text-ink-gray-6">Press enter to search</p>
             </template>
             <template v-else-if="search.loading">
-              <!-- pl-1 undoes LoadingText's -ml-1 on its spinner, so it lines up with the text. -->
-              <LoadingText class="!text-sm pl-1" text="Searching…" />
+              <!-- ps-1 undoes LoadingText's -ms-1 on its spinner, so it lines up with the text. -->
+              <LoadingText class="!text-sm ps-1" text="Searching…" />
             </template>
             <template v-else-if="searchResponse?.summary">
               <div class="space-y-1">
@@ -168,7 +168,7 @@
                     •
                     {{ activeFilterCount === 1 ? '1 filter' : `${activeFilterCount} filters` }}
                     <Button
-                      class="ml-1"
+                      class="ms-1"
                       variant="ghost"
                       size="xs"
                       label="Clear filters"
@@ -178,7 +178,7 @@
                 </p>
                 <p v-if="searchResponse.summary.corrected_query" class="text-ink-gray-6">
                   <span class="text-ink-gray-5">Searched for:</span>
-                  <span class="ml-1 font-medium text-primary">
+                  <span class="ms-1 font-medium text-primary">
                     {{ searchResponse.summary.corrected_query }}
                   </span>
                 </p>
@@ -244,7 +244,7 @@
                       {{ item.reference_title || $user(item.author).full_name }}
                     </div>
                     <Tooltip :text="fullTimestamp(siteDatetime(item.modified))">
-                      <div class="ml-auto shrink-0 whitespace-nowrap text-sm text-ink-gray-5">
+                      <div class="ms-auto shrink-0 whitespace-nowrap text-sm text-ink-gray-5">
                         {{ relativeTimestamp(siteDatetime(item.modified)) }}
                       </div>
                     </Tooltip>
