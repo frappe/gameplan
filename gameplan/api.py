@@ -7,7 +7,7 @@ import json
 import frappe
 from frappe import _
 from frappe.query_builder.functions import Count
-from frappe.utils import cint, split_emails, validate_email_address
+from frappe.utils import cint, cstr, split_emails, validate_email_address
 
 import gameplan
 from gameplan.gameplan.doctype.gp_invitation.gp_invitation import get_invitation, grant_access
@@ -374,8 +374,11 @@ def onboarding(community: str, space: str, icon: str, emails: list[str] | str, i
 
 
 @frappe.whitelist()
-def search_sqlite(query: str, filters: dict | str | None = None):
-	"""Full-text search discussions and comments. `filters` is an optional dict."""
+def search_sqlite(
+	query: str | None = None, filters: dict | str | None = None, sort_by: str | None = None
+):
+	"""Full-text search discussions and comments. `filters` is an optional dict.
+	`sort_by` is a discussion sort such as `last_post_at desc`; leave it empty for relevance."""
 	from gameplan.search_sqlite import GameplanSearch
 
 	search = GameplanSearch()
@@ -386,7 +389,7 @@ def search_sqlite(query: str, filters: dict | str | None = None):
 
 		filters = json.loads(filters)
 
-	result = search.search(query, filters=filters)
+	result = search.search(cstr(query), filters=filters, sort_by=sort_by)
 	return result
 
 
