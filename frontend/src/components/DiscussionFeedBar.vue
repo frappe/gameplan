@@ -4,7 +4,7 @@
   <div class="mb-3 flex items-center justify-between gap-2">
     <TabButtons class="feed-tabs" :options="feedTabs" v-model="currentFeed" size="sm">
       <template #suffix="{ button }">
-        <span v-if="countFor(button.value)" class="ml-1 text-xs text-ink-gray-5">
+        <span v-if="countFor(button.value)" class="ms-1 text-xs text-ink-gray-5">
           {{ countFor(button.value) }}
         </span>
       </template>

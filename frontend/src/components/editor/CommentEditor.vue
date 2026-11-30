@@ -198,7 +198,7 @@ function canInsertCodeBlock(editor: Editor) {
       <!-- The slot yields null until the editor mounts, and every control here
       needs one. Same guard as the #top slot above. The error gets its own line,
       right-aligned over Discard and Submit, so a long sentence cannot squeeze the toolbar. -->
-      <ErrorMessage v-if="e && error" class="mt-2 text-right" :message="error" />
+      <ErrorMessage v-if="e && error" class="mt-2 text-end" :message="error" />
       <div v-if="e" class="mt-2 flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
         <ScrollArea orientation="horizontal" class="min-w-0">
           <div class="flex items-center gap-1">

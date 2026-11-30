@@ -6,7 +6,7 @@
       </Dialog.Title>
       <div class="relative">
         <div class="relative">
-          <div class="absolute inset-y-0 left-0 flex items-center ps-4.5">
+          <div class="absolute inset-y-0 start-0 flex items-center ps-4.5">
             <span class="lucide-search h-4 w-4 text-ink-gray-6" />
           </div>
           <input
