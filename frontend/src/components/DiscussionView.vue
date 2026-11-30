@@ -26,7 +26,7 @@
       </span>
     </PageHeader>
     <div class="discussion-container">
-      <div v-if="discussion.loading">
+      <div v-if="discussion.loading && !discussion.doc">
         <div
           class="sticky -top-px z-[1] flex w-full items-center bg-surface-base pb-2 pt-2 sm:top-0 sm:pt-14"
         >
@@ -210,6 +210,27 @@
               :read-only-mode="readOnlyMode"
             />
           </div>
+          <button
+            v-if="highlightedReply && !editingPost"
+            type="button"
+            class="mt-6 block w-full rounded-6 border border-outline-gray-2 px-4 py-4 text-start transition-colors hover:bg-surface-gray-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-outline-gray-3 sm:px-5"
+            @click="commentsArea?.scrollToCommentById(highlightedReply.name)"
+          >
+            <span class="flex min-w-0 items-center gap-1.5 text-base text-ink-gray-5">
+              <span class="lucide-badge-check size-4 shrink-0 text-ink-gray-8" />
+              <span class="shrink-0 text-base-medium text-ink-gray-8">Accepted answer</span>
+              <span>&middot;</span>
+              <span class="truncate text-ink-gray-6">
+                {{ $user(highlightedReply.owner).full_name }}
+              </span>
+            </span>
+            <span
+              v-if="highlightedReply.content"
+              class="mt-2 line-clamp-3 text-p-base text-ink-gray-7"
+            >
+              {{ highlightedReply.content }}
+            </span>
+          </button>
         </div>
         <CommentsArea
           doctype="GP Discussion"
@@ -222,7 +243,12 @@
           :reopening="discussion.reopenDiscussion.loading"
           @reopen="reopenDiscussion"
           :hide-new-comment="editingPost"
-          :activity-version="discussion.doc.modified"
+          :activity-version="activityVersion"
+          :can-highlight-comments="canHighlightComments"
+          :highlighted-reply="highlightedReply?.name"
+          @highlight-comment="highlightComment"
+          @unhighlight-comment="unhighlightComment"
+          @new-activity="onNewActivity"
           ref="commentsArea"
           @composer-resize="scheduleScrollToTopPlacement"
         />
@@ -415,7 +441,12 @@ import { provideRichQuotes } from '@/components/RichQuoteExtension/useRichQuotes
 import QuoteBacklinksPopover from '@/components/RichQuoteExtension/QuoteBacklinksPopover.vue'
 import { refreshUnreadCountForProjects } from '@/data/unreadCount'
 import { useSessionUser } from '@/data/users'
-import { canDeleteContent, canEditContent, canMoveOrPinContent } from '@/utils/permissions'
+import {
+  canDeleteContent,
+  canEditContent,
+  canHighlightComment,
+  canMoveOrPinContent,
+} from '@/utils/permissions'
 import { captureError } from '@/utils/errorReporting'
 import type { GPPoll } from '@/types/doctypes'
 import {
@@ -941,6 +972,23 @@ const canEditDiscussion = computed(() =>
 const canMoveOrPinDiscussion = computed(() =>
   canMoveOrPinContent(discussion.doc, space.value, useSessionUser()),
 )
+const canHighlightComments = computed(() => canHighlightComment(discussion.doc, useSessionUser()))
+const highlightedReply = computed(() => discussion.doc?.highlighted_reply ?? null)
+const activityVersion = computed(
+  () => `${discussion.doc?.modified}|${highlightedReply.value?.highlighted_at ?? ''}`,
+)
+
+function highlightComment(comment: string) {
+  discussion.highlightComment.submit({ comment })
+}
+
+function unhighlightComment(comment: string) {
+  discussion.unhighlightComment.submit({ comment })
+}
+
+function onNewActivity(action: string) {
+  if (action === 'Comment Highlighted' || action === 'Comment Unhighlighted') discussion.reload()
+}
 
 function toggleBookmark() {
   const bookmarked = Boolean(discussion.doc?.is_bookmarked)
