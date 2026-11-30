@@ -11,9 +11,10 @@ from gameplan.utils import extract_mentions, extract_rich_quote_authors
 
 class HasMentions:
 	def notify_mentions(self):
+		"""Notify the people this post mentions or quotes, and return them."""
 		mentions_field = getattr(self, "mentions_field", None)
 		if not mentions_field:
-			return
+			return set()
 
 		mentions = extract_mentions(self.get(mentions_field))
 		notified_users = set()
@@ -26,6 +27,7 @@ class HasMentions:
 			self._notify_user(mention.email, is_everyone=False)
 			notified_users.add(mention.email)
 		self._notify_rich_quote_authors(mentions_field, notified_users)
+		return notified_users
 
 	def _notify_rich_quote_authors(self, mentions_field, notified_users):
 		authors = extract_rich_quote_authors(self.get(mentions_field))
@@ -33,6 +35,7 @@ class HasMentions:
 			if author in notified_users:
 				continue
 			self._notify_user(author, is_everyone=False, notification_type="Rich Quote")
+			notified_users.add(author)
 
 	def _notify_everyone_mention(self):
 		"""Notify every active user who can actually open this post.

@@ -129,6 +129,23 @@
                   @click="updatePost"
                 />
               </template>
+              <Tooltip
+                v-if="!readOnlyMode && !editingPost"
+                :text="
+                  discussion.doc.is_following
+                    ? 'Following: you get a notification for new replies'
+                    : 'Follow to get a notification for new replies'
+                "
+              >
+                <Button
+                  variant="ghost"
+                  :icon="discussion.doc.is_following ? 'lucide-bell-ring' : 'lucide-bell'"
+                  :label="discussion.doc.is_following ? 'Unfollow discussion' : 'Follow discussion'"
+                  :aria-pressed="discussion.doc.is_following"
+                  :loading="discussion.setFollowing.loading"
+                  @click="toggleFollowing"
+                />
+              </Tooltip>
               <Dropdown
                 v-if="!readOnlyMode"
                 align="end"
@@ -999,6 +1016,16 @@ function toggleBookmark() {
       discussion: props.postId,
     }),
   )
+}
+
+function toggleFollowing() {
+  const following = !discussion.doc?.is_following
+  discussion.setFollowing
+    .submit({ following })
+    .then((result) => {
+      if (discussion.doc && result) discussion.doc.is_following = result.is_following
+    })
+    .catch(() => toast.error('Could not update following'))
 }
 
 function markAsUnread() {

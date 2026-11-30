@@ -88,6 +88,7 @@ def get_user_info(user: str | None = None):
 			"email_digest_frequency",
 			"email_digest_day_of_week",
 			"email_digest_last_sent_on",
+			"follow_discussions",
 		],
 		filters={"user": ["in", [u.name for u in users]]},
 	)
@@ -116,6 +117,7 @@ def get_user_info(user: str | None = None):
 				user.email_digest_frequency = user_profile.email_digest_frequency
 				user.email_digest_day_of_week = user_profile.email_digest_day_of_week
 				user.email_digest_last_sent_on = user_profile.email_digest_last_sent_on
+				user.follow_discussions = user_profile.follow_discussions
 		user.role = role_map.get(user.name)
 
 		# Add discussion and comment counts
@@ -341,8 +343,18 @@ def mark_all_notifications_as_read():
 	notify_notification_count_changed(frappe.session.user)
 
 
+NEW_PROFILE_DEFAULTS_KEY = "gameplan_new_profile_defaults"
+
+
 @frappe.whitelist(methods=["POST"])
-def onboarding(community: str, space: str, icon: str, emails: list[str] | str, is_private: bool = 0):
+def onboarding(
+	community: str,
+	space: str,
+	icon: str,
+	emails: list[str] | str,
+	is_private: bool = 0,
+	email_digest: bool = False,
+):
 	"""Create the first Community and Space on a new site and invite `emails` (list)."""
 	# Onboarding sets up a brand-new site. After that, communities and invitations go
 	# through their own screens and checks.
@@ -364,6 +376,13 @@ def onboarding(community: str, space: str, icon: str, emails: list[str] | str, i
 	project = frappe.get_doc(
 		doctype="GP Project", title=space, icon=icon, team=team.name, is_private=is_private
 	).insert()
+
+	# A new site starts people on following what they join, and on the daily digest if the
+	# creator chose it. Profiles made from here on take these. Sites set up before this
+	# existed have no default, so their people keep both off.
+	profile_defaults = {"follow_discussions": 1, "email_digest_frequency": "Daily" if email_digest else "Off"}
+	frappe.db.set_default(NEW_PROFILE_DEFAULTS_KEY, frappe.as_json(profile_defaults))
+	frappe.db.set_value("GP User Profile", {"user": frappe.session.user}, profile_defaults)
 
 	# The signup creator invites their first teammates. The creator may not be an admin
 	# yet, so this skips invite_by_email's admin check. The guard above limits it to a new

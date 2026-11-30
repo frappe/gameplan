@@ -13,6 +13,7 @@ from gameplan.mixins.attachments import HasAttachments
 from gameplan.mixins.mentions import HasMentions
 from gameplan.mixins.reactions import HasReactions
 from gameplan.mixins.tags import HasTags
+from gameplan.discussion_follow import follow_on_participation, notify_followers
 from gameplan.permissions import comment_query_conditions, content_has_permission
 from gameplan.poll_blocks import has_a_poll_that_stays, insert_poll, sync_poll_block
 from gameplan.utils import get_document_revisions, remove_empty_trailing_paragraphs
@@ -132,7 +133,11 @@ class GPComment(HasAttachments, HasMentions, HasReactions, HasTags, Document):
 			self.edited_at = frappe.utils.now()
 
 	def on_update(self):
-		self.notify_mentions()
+		mentioned = self.notify_mentions()
+		# Only on insert: `flags.in_insert` stays set through on_update, and an edit is not news.
+		if self.flags.in_insert and self.reference_doctype == "GP Discussion":
+			follow_on_participation(self.owner, self.reference_name)
+			notify_followers(self, mentioned)
 		self.attach_files_in_content()
 		self.sync_poll()
 
