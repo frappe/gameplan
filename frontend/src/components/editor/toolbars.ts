@@ -25,6 +25,7 @@ import {
   type MenuItem,
 } from 'frappe-ui/editor'
 import { CollapsibleSection } from './collapsible'
+import { InsertFootnote } from './footnotes'
 import { InsertPoll } from '@/components/PollBlock/poll-menu'
 
 // The predefined items ship their own default icons from frappe-ui, so this is
@@ -59,6 +60,7 @@ export const gameplanToolbar: MenuItem[] = [
   InlineCode,
   HorizontalRule,
   CollapsibleSection,
+  InsertFootnote,
   Separator,
   InsertTable,
   Separator,
