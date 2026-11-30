@@ -45,7 +45,7 @@ export interface GPTask extends DocType {
   comments_count?: number
 }
 
-// Last updated: 2026-11-13 12:00:00.000000
+// Last updated: 2026-12-01 12:00:00.000000
 export interface GPUserProfile extends DocType {
   /** User: Link (User) */
   user: string
@@ -88,7 +88,7 @@ export interface GPUserProfile extends DocType {
   /** Hide Inactive Spaces: Check */
   hide_inactive_spaces: 0 | 1
   /** Email Digest Frequency: Select */
-  email_digest_frequency?: 'Off' | 'Weekly'
+  email_digest_frequency?: 'Off' | 'Daily' | 'Weekly'
   /** Email Digest Day of Week: Select */
   email_digest_day_of_week?:
     | 'Monday'
@@ -100,6 +100,8 @@ export interface GPUserProfile extends DocType {
     | 'Sunday'
   /** Email Digest Last Sent On: Date */
   email_digest_last_sent_on?: string
+  /** Follow Discussions: Check - Follow a discussion when you start it or reply to it */
+  follow_discussions?: 0 | 1
 }
 
 // Last updated: 2024-02-06 12:18:02.871772
@@ -139,7 +141,7 @@ export interface GPNotification extends DocType {
   /** To User: Link (User) */
   to_user: string
   /** Type: Select */
-  type: 'Mention' | 'Reaction' | 'Rich Quote' | 'Trust Level' | 'Badge'
+  type: 'Mention' | 'Reaction' | 'Rich Quote' | 'Trust Level' | 'Badge' | 'Comment'
   /** Message: Text Editor */
   message?: string
   /** Read: Check */

@@ -13,9 +13,10 @@ EVERYONE_CHUNK = 500
 
 class HasMentions:
 	def notify_mentions(self):
+		"""Notify the people this post mentions or quotes, and return them."""
 		mentions_field = getattr(self, "mentions_field", None)
 		if not mentions_field:
-			return
+			return set()
 
 		mentions = extract_mentions(self.get(mentions_field))
 		authors = extract_rich_quote_authors(self.get(mentions_field))
@@ -33,6 +34,7 @@ class HasMentions:
 			self._notify_user(user, is_everyone=False)
 			notified_users.add(user)
 		self._notify_rich_quote_authors(authors, notified_users, users)
+		return notified_users
 
 	def _notify_rich_quote_authors(self, authors, notified_users, users):
 		for author in authors:
@@ -40,6 +42,7 @@ class HasMentions:
 			if author in notified_users:
 				continue
 			self._notify_user(author, is_everyone=False, notification_type="Rich Quote")
+			notified_users.add(author)
 
 	def _notify_everyone_mention(self):
 		"""Notify the people who joined this post's space; a background job finds them and writes the rows."""

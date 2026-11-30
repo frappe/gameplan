@@ -7,6 +7,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cstr
 
+from gameplan.discussion_follow import follow_on_participation, notify_followers
 from gameplan.gameplan.doctype.gp_unread_record.gp_unread_record import GPUnreadRecord
 from gameplan.mixins.archivable import check_if_space_is_archived
 from gameplan.mixins.attachments import HasAttachments
@@ -163,7 +164,11 @@ class GPComment(Moderatable, HasAttachments, HasMentions, HasReactions, HasTags,
 			self.edited_at = frappe.utils.now()
 
 	def on_update(self):
-		self.notify_mentions()
+		mentioned = self.notify_mentions()
+		# Only on insert: `flags.in_insert` stays set through on_update, and an edit is not news.
+		if self.flags.in_insert and self.reference_doctype == "GP Discussion":
+			follow_on_participation(self.owner, self.reference_name)
+			notify_followers(self, mentioned)
 		self.attach_files_in_content()
 		self.sync_poll()
 

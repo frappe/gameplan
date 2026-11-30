@@ -4,22 +4,24 @@
 from datetime import date, datetime, time, timedelta
 from time import monotonic
 from urllib.parse import quote
+from zoneinfo import ZoneInfo
 
 import frappe
 from frappe import _
 from frappe.query_builder import Order
 from frappe.query_builder.functions import Count
 from frappe.utils import add_to_date, get_datetime, get_url, getdate, now_datetime, nowdate
+from frappe.utils.data import get_system_timezone
 from frappe.utils.verified_command import get_signed_params, verify_request
 
 from gameplan.permissions import apply_accessible_project_filter, visible_discussion_criterion
 from gameplan.utils import html_to_text_preview
 from gameplan.watched_word_matching import censor
 
-# The digest is weekly only while we tune what it shows. It covers the 7 days before the send
-# day, so a reader catches up on that week and nothing older.
-EMAIL_DIGEST_FREQUENCY = "Weekly"
-DIGEST_PERIOD_DAYS = 7
+# A digest covers the days before it is sent, so a reader catches up on that stretch and nothing
+# older. The daily digest goes out once the reader's local clock passes DAILY_DIGEST_HOUR.
+DIGEST_PERIOD_DAYS = {"Daily": 1, "Weekly": 7}
+DAILY_DIGEST_HOUR = 9
 EMAIL_DIGEST_DAYS_OF_WEEK = {
 	"Monday": 0,
 	"Tuesday": 1,
@@ -32,7 +34,7 @@ EMAIL_DIGEST_DAYS_OF_WEEK = {
 DEFAULT_EMAIL_DIGEST_DAY_OF_WEEK = "Monday"
 MAX_DIGEST_ITEMS = 10
 # Notifications that ask for the reader's attention; reactions do not
-MENTION_NOTIFICATION_TYPES = ("Mention", "Rich Quote")
+MENTION_NOTIFICATION_TYPES = ("Mention", "Rich Quote", "Comment")
 # A post or reply takes more effort than a reaction, so it counts as this many reactions when ranking.
 REPLY_WEIGHT = 3
 # A post needs this many reactions before the digest calls it the most popular of the week.
@@ -42,7 +44,7 @@ DIGEST_PREFERENCES_REDIRECT = "/g/notifications?settings=notifications"
 GAMEPLAN_LOGO_PATH = "/assets/gameplan/gameplan_logo_256.png"
 
 
-# The daily scheduler job stops after 300 s. Sending to 95,000 profiles takes about an hour, so
+# The hourly scheduler job stops after 300 s. Sending to 95,000 profiles takes about an hour, so
 # the job works in slices and continues in a job on the long queue (1,500 s).
 DIGEST_TIME_BUDGET = 240
 CONTINUATION_TIME_BUDGET = 1_200
@@ -55,8 +57,9 @@ def clock():
 
 
 def send_due_email_digests(today: str | None = None, after: str = "", budget: int = DIGEST_TIME_BUDGET):
-	"""Send the digests due today. Progress is saved as it goes, so a stopped job loses little and
-	the continuation resumes `after` the last profile it handled."""
+	"""Runs hourly. A weekly digest goes out on the first run of its day, a daily one on the
+	first run after DAILY_DIGEST_HOUR in the reader's timezone. Progress is saved as it goes, so a
+	stopped job loses little and the continuation resumes `after` the last profile it handled."""
 	today = getdate(today) if today else getdate(nowdate())
 	deadline = clock() + budget
 	last, sent = after, 0
@@ -71,7 +74,7 @@ def send_due_email_digests(today: str | None = None, after: str = "", budget: in
 				budget=CONTINUATION_TIME_BUDGET,
 			)
 			return
-		send_digest_for_profile(profile, today)
+		send_digest_for_profile(profile, digest_day(profile, today))
 		last, sent = profile.name, sent + 1
 		if sent % COMMIT_EVERY == 0:
 			frappe.db.commit()
@@ -94,10 +97,11 @@ def due_profiles(today: date, after: str = ""):
 				"email_digest_frequency",
 				"email_digest_day_of_week",
 				"email_digest_last_sent_on",
+				"user.time_zone",
 			],
 			filters=[
 				["enabled", "=", 1],
-				["email_digest_frequency", "=", EMAIL_DIGEST_FREQUENCY],
+				["email_digest_frequency", "in", list(DIGEST_PERIOD_DAYS)],
 				["name", ">", after],
 			],
 			order_by="name asc",
@@ -128,18 +132,32 @@ def suspended_users() -> set:
 
 
 def is_digest_due(profile, today: date | None = None):
-	if profile.email_digest_frequency != EMAIL_DIGEST_FREQUENCY:
+	if profile.email_digest_frequency not in DIGEST_PERIOD_DAYS:
 		return False
 
 	today = today or getdate(nowdate())
-	if not is_digest_scheduled_for_today(profile, today):
+	if profile.email_digest_frequency == "Daily":
+		local_now = local_datetime(profile)
+		if local_now.hour < DAILY_DIGEST_HOUR:
+			return False
+		today = local_now.date()
+	elif not is_digest_scheduled_for_today(profile, today):
 		return False
 
 	last_sent_on = getdate(profile.email_digest_last_sent_on) if profile.email_digest_last_sent_on else None
 	if not last_sent_on:
 		return True
 
-	return (today - last_sent_on).days >= DIGEST_PERIOD_DAYS
+	return (today - last_sent_on).days >= DIGEST_PERIOD_DAYS[profile.email_digest_frequency]
+
+
+def digest_day(profile, today: date) -> date:
+	"""The day a digest sent now belongs to: the reader's local date for a daily digest."""
+	return local_datetime(profile).date() if profile.email_digest_frequency == "Daily" else today
+
+
+def local_datetime(profile) -> datetime:
+	return datetime.now(ZoneInfo(profile.time_zone or get_system_timezone()))
 
 
 def is_digest_scheduled_for_today(profile, today: date):
@@ -154,22 +172,22 @@ def get_digest_day_of_week(profile):
 	return DEFAULT_EMAIL_DIGEST_DAY_OF_WEEK
 
 
-def get_digest_period_start(today: date) -> datetime:
+def get_digest_period_start(today: date, frequency: str = "Weekly") -> datetime:
 	"""Start of the week a digest sent on `today` covers.
 
 	It starts at midnight, so a post made on the last send day before the digest went out can
 	show up in two digests. Repeating an item is better than missing one."""
-	return datetime.combine(today - timedelta(days=DIGEST_PERIOD_DAYS), time.min)
+	return datetime.combine(today - timedelta(days=DIGEST_PERIOD_DAYS[frequency]), time.min)
 
 
 def send_digest_for_profile(profile, today: date | None = None):
 	today = today or getdate(nowdate())
-	digest = build_digest(profile.user, get_digest_period_start(today))
+	digest = build_digest(profile.user, get_digest_period_start(today, profile.email_digest_frequency))
 
 	if has_digest_items(digest):
 		frappe.sendmail(
 			recipients=[profile.user],
-			subject=get_digest_subject(),
+			subject=get_digest_subject(profile.email_digest_frequency),
 			template="email_digest",
 			args=get_digest_email_context(profile, digest),
 		)
@@ -207,15 +225,15 @@ def has_digest_items(digest):
 	return bool(digest["notifications"] or digest["highlight"] or digest["discussions"])
 
 
-def get_digest_subject():
-	return f"Your {EMAIL_DIGEST_FREQUENCY} Gameplan digest"
+def get_digest_subject(frequency: str):
+	return f"Your {frequency} Gameplan digest"
 
 
 def get_digest_email_context(profile, digest):
 	avatar_map = get_user_avatar_map(get_digest_item_users(digest))
 	highlight = digest["highlight"]
 	return {
-		"frequency": EMAIL_DIGEST_FREQUENCY,
+		"frequency": profile.email_digest_frequency,
 		"logo_url": get_url(GAMEPLAN_LOGO_PATH),
 		"site_url": get_url(),
 		"open_gameplan_url": get_signed_digest_url(profile.user, "/g"),

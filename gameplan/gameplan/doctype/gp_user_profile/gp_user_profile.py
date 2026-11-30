@@ -232,6 +232,8 @@ def has_permission(doc, ptype="read", user=None):
 def create_user_profile(doc, method=None):
 	if not frappe.db.exists("GP User Profile", {"user": doc.name}):
 		profile = frappe.get_doc(doctype="GP User Profile", user=doc.name)
+		# Set at onboarding (gameplan.api.onboarding); sites set up before that have none.
+		profile.update(frappe.parse_json(frappe.db.get_default("gameplan_new_profile_defaults") or "{}"))
 		profile.flags.ignore_profile_ownership = True
 		profile.insert(ignore_permissions=True)
 		# get_session_user_profile can create the profile during a GET request, which is not committed.

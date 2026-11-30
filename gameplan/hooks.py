@@ -319,10 +319,12 @@ scheduler_events = {
 		"gameplan.posting_limits.prune",
 		"gameplan.badges.engine.process_queue",
 	],
-	"hourly": ["gameplan.gameplan.doctype.gp_invitation.gp_invitation.expire_invitations"],
+	"hourly": [
+		"gameplan.gameplan.doctype.gp_invitation.gp_invitation.expire_invitations",
+		"gameplan.email_digest.send_due_email_digests",
+	],
 	"daily": [
 		"gameplan.demo.demo.generate_data_daily",
-		"gameplan.email_digest.send_due_email_digests",
 		"gameplan.trust_levels.nightly",
 		"gameplan.badges.engine.nightly",
 	],
