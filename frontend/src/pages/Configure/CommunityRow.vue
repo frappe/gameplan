@@ -1,79 +1,107 @@
 <template>
-  <div :class="rowClass">
-    <div class="flex min-w-0 items-center gap-2">
-      <CommunityImageUploader :community="community" class="shrink-0" />
+  <!-- Phones draw a second line of details under the name, so the row grows to fit;
+       desktop keeps its one-line 40px. -->
+  <ListRow class="max-md:h-auto max-md:py-3 md:h-10">
+    <ListCell class="gap-2 max-md:gap-3">
+      <CommunityImageUploader v-if="canManage" :community="community" class="shrink-0" />
+      <CommunityImage
+        v-else
+        :community="community"
+        class="size-6 shrink-0 rounded-[5px] bg-surface-gray-1"
+      />
 
       <div class="min-w-0">
-        <div class="flex min-w-0 items-center gap-1.5">
-          <div class="truncate text-base-medium text-ink-gray-7">
-            {{ community.title }}
-          </div>
-          <Badge v-if="community.archived_at" class="shrink-0">Archived</Badge>
+        <div class="truncate text-base-medium text-ink-gray-7">
+          {{ community.title }}
         </div>
-        <div class="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-base text-ink-gray-5 md:hidden">
-          <Button
-            size="xs"
-            variant="ghost"
-            :label="spacesLabel"
-            icon-right="lucide-arrow-up-right text-ink-gray-5"
-            :route="{ name: 'CommunitySpaces', params: { communityId: community.name } }"
-          />
-          <Button
-            size="xs"
-            variant="ghost"
-            :label="membersLabel"
-            icon-right="lucide-arrow-up-right text-ink-gray-5"
-            :route="{ name: 'CommunityMembers', params: { communityId: community.name } }"
-          />
-          <span class="inline-flex items-center gap-1">
-            <span :class="[visibilityIcon(community.is_private), 'size-3.5']" />
-            {{ visibilityLabel(community.is_private) }}
-          </span>
+        <!-- Phones fold the Spaces / Members columns into one line under the name; the
+             two counts are still the way into those views, as plain text links. -->
+        <div class="mt-0.5 truncate text-sm text-ink-gray-5 md:hidden">
+          <button
+            type="button"
+            class="hover:text-ink-gray-7"
+            @click="emit('view-spaces', community.name)"
+          >
+            {{ spacesLabel }}
+          </button>
+          <span aria-hidden="true"> · </span>
+          <button
+            type="button"
+            class="hover:text-ink-gray-7"
+            @click="emit('view-members', community.name)"
+          >
+            {{ membersLabel }}
+          </button>
+          <span aria-hidden="true"> · </span>
+          <span>{{ visibilityLabel(community.is_private) }}</span>
         </div>
       </div>
-    </div>
+    </ListCell>
 
-    <div class="hidden md:block">
+    <ListCell class="max-md:hidden">
       <Button
         size="xs"
         variant="ghost"
         :label="spacesLabel"
         icon-right="lucide-arrow-up-right text-ink-gray-5"
-        :route="{ name: 'CommunitySpaces', params: { communityId: community.name } }"
+        @click="emit('view-spaces', community.name)"
       />
-    </div>
-    <div class="hidden md:block">
+    </ListCell>
+    <ListCell class="max-md:hidden">
       <Button
         size="xs"
         variant="ghost"
         :label="membersLabel"
         icon-right="lucide-arrow-up-right text-ink-gray-5"
-        :route="{ name: 'CommunityMembers', params: { communityId: community.name } }"
+        @click="emit('view-members', community.name)"
       />
-    </div>
-    <div class="hidden justify-end md:flex">
-      <CommunityOptions :community="community" />
-    </div>
-  </div>
+    </ListCell>
+    <ListCell class="justify-end gap-1">
+      <MembershipButton v-if="showMembershipButton" :community="community" size="sm" />
+      <CommunityOptions
+        v-if="canManage"
+        :community="community"
+        @view-spaces="emit('view-spaces', community.name)"
+        @view-members="emit('view-members', community.name)"
+        @merged="emit('merged', $event)"
+      />
+    </ListCell>
+  </ListRow>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Badge, Button } from 'frappe-ui'
-import type { Community } from '@/data/communities'
-import { visibilityIcon, visibilityLabel } from '@/utils/visibility'
+import { Button } from 'frappe-ui'
+import { ListCell, ListRow } from 'frappe-ui/list'
+import CommunityImage from '@/components/CommunityImage.vue'
+import { isCommunityJoined, type Community } from '@/data/communities'
+import { useSessionUser } from '@/data/users'
+import { canManageCommunity } from '@/utils/permissions'
+import { visibilityLabel } from '@/utils/visibility'
 import CommunityImageUploader from './CommunityImageUploader.vue'
 import CommunityOptions from './CommunityOptions.vue'
+import MembershipButton from './MembershipButton.vue'
 
 const props = defineProps<{
   community: Community
   spacesCount: number
 }>()
 
-const rowClass = [
-  'grid grid-cols-[minmax(0,1fr)] items-center h-10',
-  'md:grid-cols-[minmax(12rem,6fr)_minmax(6rem,1.2fr)_minmax(6rem,1.2fr)_3rem] md:gap-12',
-]
+const emit = defineEmits<{
+  (event: 'view-spaces', communityId: string): void
+  (event: 'view-members', communityId: string): void
+  (event: 'merged', communityId: string): void
+}>()
+
+const sessionUser = useSessionUser()
+
+const canManage = computed(() => canManageCommunity(props.community, sessionUser))
+// An archived community is read-only, and a private one you are not in never reaches
+// this list, so the only Join offered is for a public community.
+const showMembershipButton = computed(() => {
+  if (sessionUser.isGuest || props.community.archived_at) return false
+  return isCommunityJoined(props.community) || !props.community.is_private
+})
 
 const spacesLabel = computed(() => formatCount(props.spacesCount, 'space'))
 const membersLabel = computed(() => formatCount(props.community.members?.length || 0, 'member'))

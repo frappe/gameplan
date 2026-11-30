@@ -29,6 +29,8 @@ add_to_apps_screen = [
 # web_include_css = "/assets/gameplan/css/gameplan.css"
 # web_include_js = "/assets/gameplan/js/gameplan.js"
 
+email_css = ["/assets/gameplan/css/email_digest.css"]
+
 # include custom scss in every website theme (without file extension ".scss")
 # website_theme_scss = "gameplan/public/scss/website"
 
@@ -47,9 +49,9 @@ add_to_apps_screen = [
 
 # Fixtures
 
-fixtures = [
-	{"dt": "Role", "filters": [["role_name", "like", "Gameplan %"]]},
-]
+# The Gameplan roles are *not* fixtures. Fixture sync deletes and re-inserts every row on
+# each migrate, which fires Role.on_update and re-evaluates every user holding the role.
+# gameplan.roles.sync_roles creates the roles instead, and only when they are missing.
 
 # Home Pages
 # ----------
@@ -96,6 +98,11 @@ sqlite_search = ["gameplan.search_sqlite.GameplanSearch"]
 before_install = "gameplan.install.before_install"
 after_install = "gameplan.install.after_install"
 
+# Creates any Gameplan role that went missing. A no-op on a healthy site — it never writes
+# to a Role that already exists, so migrate cannot trip Role.on_update. See gameplan/roles.py.
+# sync_agent_instructions keeps the MCP agent guide current. See gameplan/mcp.py.
+after_migrate = ["gameplan.roles.sync_roles", "gameplan.mcp.sync_agent_instructions"]
+
 # Uninstallation
 # ------------
 
@@ -118,8 +125,18 @@ permission_query_conditions = {
 	"GP Discussion": "gameplan.gameplan.doctype.gp_discussion.gp_discussion.get_permission_query_conditions",
 	"GP Task": "gameplan.gameplan.doctype.gp_task.gp_task.get_permission_query_conditions",
 	"GP Comment": "gameplan.gameplan.doctype.gp_comment.gp_comment.get_permission_query_conditions",
+	"GP Poll": "gameplan.gameplan.doctype.gp_poll.gp_poll.get_permission_query_conditions",
 	"GP Page": "gameplan.gameplan.doctype.gp_page.gp_page.get_permission_query_conditions",
 	"GP Draft": "gameplan.permissions.draft_query_conditions",
+	"GP Bookmark": "gameplan.permissions.bookmark_query_conditions",
+	# Per-user state — see gameplan/per_user_state.py for why if_owner cannot express this.
+	"GP Notification": "gameplan.per_user_state.notification_query_conditions",
+	"GP Project Visit": "gameplan.per_user_state.project_visit_query_conditions",
+	"GP Discussion Visit": "gameplan.per_user_state.discussion_visit_query_conditions",
+	"GP Pinned Project": "gameplan.per_user_state.pinned_project_query_conditions",
+	"GP Followed Project": "gameplan.per_user_state.followed_project_query_conditions",
+	"GP Activity": "gameplan.permissions.activity_query_conditions",
+	"GP Guest Access": "gameplan.permissions.guest_access_query_conditions",
 }
 
 has_permission = {
@@ -128,8 +145,17 @@ has_permission = {
 	"GP Discussion": "gameplan.gameplan.doctype.gp_discussion.gp_discussion.has_permission",
 	"GP Task": "gameplan.gameplan.doctype.gp_task.gp_task.has_permission",
 	"GP Comment": "gameplan.gameplan.doctype.gp_comment.gp_comment.has_permission",
+	"GP Poll": "gameplan.gameplan.doctype.gp_poll.gp_poll.has_permission",
 	"GP Page": "gameplan.gameplan.doctype.gp_page.gp_page.has_permission",
 	"GP User Profile": "gameplan.gameplan.doctype.gp_user_profile.gp_user_profile.has_permission",
+	"GP Bookmark": "gameplan.permissions.bookmark_has_permission",
+	"GP Notification": "gameplan.per_user_state.notification_has_permission",
+	"GP Project Visit": "gameplan.per_user_state.project_visit_has_permission",
+	"GP Discussion Visit": "gameplan.per_user_state.discussion_visit_has_permission",
+	"GP Pinned Project": "gameplan.per_user_state.pinned_project_has_permission",
+	"GP Followed Project": "gameplan.per_user_state.followed_project_has_permission",
+	"GP Activity": "gameplan.permissions.activity_has_permission",
+	"GP Guest Access": "gameplan.permissions.guest_access_has_permission",
 }
 
 # DocType Class
@@ -164,8 +190,9 @@ on_login = "gameplan.www.g.on_login"
 # ---------------
 
 scheduler_events = {
+	"all": ["gameplan.gameplan.doctype.gp_draft.gp_draft.publish_due_drafts"],
 	"hourly": ["gameplan.gameplan.doctype.gp_invitation.gp_invitation.expire_invitations"],
-	"daily": ["gameplan.demo.demo.generate_data_daily"],
+	"daily": ["gameplan.demo.demo.generate_data_daily", "gameplan.email_digest.send_due_email_digests"],
 }
 
 # scheduler_events = {

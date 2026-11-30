@@ -80,7 +80,7 @@ function setCommunityAdmin(isAdmin: boolean) {
   dialog.confirm({
     title: isAdmin ? 'Make community admin' : 'Remove community admin',
     message: isAdmin
-      ? `${user.value.full_name} will be able to manage members and settings for this community.`
+      ? `${user.value.full_name} will be able to manage users and settings for this community.`
       : `${user.value.full_name} will no longer be able to manage this community.`,
     confirmLabel: isAdmin ? 'Make Admin' : 'Remove Admin',
     onConfirm: async () => {

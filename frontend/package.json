@@ -8,7 +8,8 @@
     "build": "vite build",
     "serve": "vite preview",
     "test-local": "cypress open --e2e --browser chrome",
-    "test": "cypress run"
+    "test": "cypress run",
+    "coverage:merge": "rm -rf .nyc_merged && mkdir -p .nyc_merged && cp coverage/baseline.json .nyc_merged/baseline.json && cp .nyc_output/out.json .nyc_merged/out.json && nyc report --nycrc-path \"$PWD/.nycrc.json\" --temp-dir \"$PWD/.nyc_merged\" --cwd \"${COVERAGE_ROOT:-$PWD}\" --report-dir \"$PWD/coverage\""
   },
   "dependencies": {
     "@floating-ui/vue": "^1.1.6",
@@ -19,11 +20,12 @@
     "@tiptap/vue-3": "^3.26.0",
     "@vueuse/core": "^10.1.2",
     "feather-icons": "^4.28.0",
-    "frappe-ui": "1.0.0-beta.15",
+    "frappe-ui": "1.2.0",
     "fuzzysort": "^2.0.4",
     "gemoji": "^7.1.0",
     "htmldiff-js": "^1.0.5",
     "idb-keyval": "^6.2.1",
+    "marked": "^15.0.12",
     "motion-v": "^1.10.2",
     "reka-ui": "^2.0.2",
     "socket.io-client": "^4.7.2",
@@ -32,23 +34,30 @@
     "vue-virtual-scroller": "2.0.0-beta.8"
   },
   "devDependencies": {
+    "@cypress/code-coverage": "^3.14.7",
+    "@playwright/test": "^1.65.0",
     "@tailwindcss/container-queries": "^0.1.1",
     "@types/node": "^20.19.4",
     "@vitejs/plugin-vue": "^6.0.5",
     "@vitejs/plugin-vue-jsx": "^5.1.5",
+    "@xstate/graph": "^3.0.4",
     "autoprefixer": "^10.4.2",
     "cypress": "14.5.1",
     "mocha-junit-reporter": "^2.2.1",
+    "nyc": "^18.0.0",
     "postcss": "^8.4.5",
     "prettier": "^3.3.3",
     "prettier-plugin-tailwindcss": "^0.6.8",
     "rollup-plugin-visualizer": "^5.8.2",
     "tailwindcss": "^3.4.15",
     "typescript": "^5.8.3",
-    "vite": "^8.0.1"
+    "vite": "^8.0.1",
+    "vite-plugin-istanbul": "^9.0.1",
+    "xstate": "^5.33.4"
   },
   "resolutions": {
     "@tiptap/core": "3.26.0",
+    "@tiptap/markdown": "3.26.0",
     "@tiptap/pm": "3.26.0",
     "@tiptap/vue-3": "3.26.0"
   }

@@ -5,10 +5,8 @@
 from posixpath import splitext
 
 import frappe
-import psycopg2
 from bs4 import BeautifulSoup
 from frappe.utils import update_progress_bar
-from psycopg2.extras import DictCursor
 
 from .emojis import get_emoji
 
@@ -66,12 +64,9 @@ def migrate_posts():
 				modified=topic.modified,
 				owner=user,
 				modified_by=user,
-				reactions=reactions,
 			)
 			doc.db_insert()
-			for d in doc.get_all_children():
-				d.parent = doc.name
-				d.db_insert()
+			insert_reactions(doc, reactions)
 
 			# images
 			process_images_in_html(doc, "content")
@@ -96,12 +91,9 @@ def migrate_posts():
 					modified=comment.modified,
 					owner=user,
 					modified_by=user,
-					reactions=reactions,
 				)
 				comment_doc.db_insert()
-				for d in comment_doc.get_all_children():
-					d.parent = comment_doc.name
-					d.db_insert()
+				insert_reactions(comment_doc, reactions)
 				process_images_in_html(comment_doc, "content")
 
 			# visits
@@ -135,7 +127,9 @@ def migrate_posts():
 			log_discourse_map(doc, "topics", topic.id)
 		except Exception:
 			frappe.db.rollback(save_point=savepoint)
-			print(frappe.get_traceback())
+			# Inside a function, not at import. The importer is run by hand, so the
+			# operator reads the traceback in the console.
+			print(frappe.get_traceback())  # nosemgrep: frappe-print-statement-in-init-files
 			break
 		else:
 			frappe.db.release_savepoint(savepoint)
@@ -180,7 +174,7 @@ def save_image(src, filename=None, doc=None):
 
 		_, extn = splitext(full_path)
 		hash = frappe.generate_hash(length=5)
-		filename = f'{filename or ""}-{hash}{extn}'.replace(" ", "-").replace("%20", "-")
+		filename = f"{filename or ''}-{hash}{extn}".replace(" ", "-").replace("%20", "-")
 		filename = filename.split("?", 1)[0]
 		return frappe.get_doc(
 			doctype="File",
@@ -204,6 +198,13 @@ def get_project(category_id):
 		{"reference_doctype": "GP Project", "discourse_table": "categories", "discourse_id": category_id},
 		"reference_name",
 	)
+
+
+def insert_reactions(doc, reactions):
+	for reaction in reactions:
+		frappe.get_doc(
+			doctype="GP Reaction", reference_doctype=doc.doctype, reference_name=doc.name, **reaction
+		).db_insert()
 
 
 def get_reactions(post_id):
@@ -316,6 +317,11 @@ def run_query(query, values=None):
 	global conn, cursor
 
 	if not conn:
+		# Only this one-off importer needs the driver, so Gameplan does not depend on it.
+		# The marketplace check rejects a top-level import of an undeclared package.
+		import psycopg2
+		from psycopg2.extras import DictCursor
+
 		conn = psycopg2.connect(CONNECTION_STRING)
 		cursor = conn.cursor(cursor_factory=DictCursor)
 

@@ -1,6 +1,5 @@
 import {
   CommentKit,
-  SlashCommands,
   TaskList,
   TaskItem,
   Iframe,
@@ -8,8 +7,12 @@ import {
   TextStyle,
   Color,
   Highlight,
+  TextAlign,
 } from 'frappe-ui/editor'
 import { gameplanHeadingLevels, suggestionConfig, richQuoteExtensions } from './config'
+import { collapsibleExtensions, slashCommandsWithCollapsible } from './collapsible'
+import { CustomEmojiExtension } from './customEmojiExtension'
+import { PollBlockExtension } from '@/components/PollBlock/poll-block-extension'
 import type { RichQuoteController } from '@/components/RichQuoteExtension/useRichQuotes'
 
 /**
@@ -34,7 +37,7 @@ export function commentExtensions(
   return [
     CommentKit.configure({
       heading: { levels: [...gameplanHeadingLevels] },
-      table: {},
+      table: { cellMinWidth: 25 },
       ...suggestionConfig(true),
     }),
     // TaskItem requires TaskList; Iframe ships the `openIframeDialog` command and
@@ -51,7 +54,16 @@ export function commentExtensions(
     TextStyle,
     Color,
     Highlight,
-    SlashCommands.configure({}),
+    // Discussion bodies are composed with RichTextKit, which can center or
+    // right-align headings and paragraphs. Without TextAlign here, the post body
+    // renders them left-aligned and the next edit saves the alignment away.
+    TextAlign,
+    CustomEmojiExtension,
+    PollBlockExtension,
+    // Collapsible sections load here too, so a section written in a discussion
+    // body still renders and edits when that body is reopened in CommentEditor.
+    ...collapsibleExtensions(),
+    slashCommandsWithCollapsible(),
     ...richQuoteExtensions(opts.controller, opts.sourceId),
   ]
 }

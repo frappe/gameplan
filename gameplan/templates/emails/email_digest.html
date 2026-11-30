@@ -1,0 +1,103 @@
+{% macro digest_item(item, divided=false, avatar_class="", title_class="") %}
+<table class="gp-email-digest__item" role="presentation" cellpadding="0" cellspacing="0">
+	<tr>
+		<td class="gp-email-digest__avatar-cell {{ avatar_class }}">
+			<span class="gp-email-digest__avatar-content">
+			{% if item.avatar.url %}
+			<img
+				alt="{{ item.avatar.label | e }}"
+				class="gp-email-digest__avatar-image"
+				height="36"
+				src="{{ item.avatar.url | e }}"
+				width="36"
+			>
+			{% else %}
+			<span class="gp-email-digest__avatar-fallback">{{ item.avatar.initials | e }}</span>
+			{% endif %}
+			</span>
+		</td>
+		<td class="gp-email-digest__content-cell{% if divided %} gp-email-digest__content-cell--divided{% endif %}">
+			{% if item.url %}
+			<a class="gp-email-digest__content-link" href="{{ item.url | e }}">
+			{% else %}
+			<div class="gp-email-digest__content">
+			{% endif %}
+				<div class="gp-email-digest__item-title {{ title_class }}">
+					{% if item.unread_label %}
+					<span class="gp-email-digest__unread-label">{{ item.unread_label | e }}</span>
+					{% endif %}
+					{{ item.title | e }}
+				</div>
+				{% if item.description %}
+				<div class="gp-email-digest__description">{{ item.description | e }}</div>
+				{% endif %}
+				{% if item.metadata %}
+				<div class="gp-email-digest__metadata">{{ item.metadata | e }}</div>
+				{% endif %}
+			{% if item.url %}
+			</a>
+			{% else %}
+			</div>
+			{% endif %}
+		</td>
+	</tr>
+</table>
+{% endmacro %}
+
+<div class="gp-email-digest">
+	<div class="gp-email-digest__brand">
+		{% if logo_url %}
+		<img
+			alt=""
+			class="gp-email-digest__brand-logo"
+			height="24"
+			src="{{ logo_url | e }}"
+			width="24"
+		>
+		{% endif %}
+		<span class="gp-email-digest__brand-name">Gameplan</span>
+	</div>
+	<div class="gp-email-digest__card">
+		<h2 class="gp-email-digest__title">Your {{ frequency | lower | e }} digest</h2>
+		<div class="gp-email-digest__site-url">{{ site_url | e }}</div>
+
+		{% if highlight %}
+		<div class="gp-email-digest__section">
+			<h3 class="gp-email-digest__section-title gp-email-digest__section-title--muted">Most popular this week</h3>
+			{{ digest_item(highlight, avatar_class="gp-email-digest__avatar-cell--top", title_class="gp-email-digest__highlight-title") }}
+		</div>
+		{% endif %}
+
+		{% if notifications %}
+		<div class="gp-email-digest__section">
+			<h3 class="gp-email-digest__section-title gp-email-digest__section-title--muted">Mentions and quotes</h3>
+			{% for item in notifications %}
+			{{ digest_item(item, divided=not loop.first) }}
+			{% endfor %}
+		</div>
+		{% endif %}
+
+		{% if discussions %}
+		<div class="gp-email-digest__section">
+			<h3 class="gp-email-digest__section-title gp-email-digest__section-title--muted">New this week</h3>
+			{% for item in discussions %}
+			{{ digest_item(item, divided=not loop.first, title_class="gp-email-digest__discussion-title") }}
+			{% endfor %}
+		</div>
+		{% endif %}
+
+		{% if open_gameplan_url %}
+		<div class="gp-email-digest__cta-wrap">
+			<a class="gp-email-digest__cta" href="{{ open_gameplan_url | e }}">Open Gameplan</a>
+		</div>
+		{% endif %}
+
+		<div class="gp-email-digest__footer">
+			<div>You are receiving this because email digests are enabled in Gameplan.</div>
+			<div>Sent from {{ site_url | e }}</div>
+			{% if preferences_url %}
+			<a class="gp-email-digest__footer-link" href="{{ preferences_url | e }}">Manage preferences</a>
+			{% endif %}
+		</div>
+	</div>
+</div>

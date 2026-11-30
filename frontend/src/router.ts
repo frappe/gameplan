@@ -1,6 +1,7 @@
 import {
   createRouter,
   createWebHistory,
+  loadRouteLocation,
   type RouteLocationNormalized,
   type RouteLocationRaw,
   type RouteRecordRaw,
@@ -8,13 +9,24 @@ import {
 import { until } from '@vueuse/core'
 import { call } from 'frappe-ui'
 import { session } from './data/session'
-import { isGameplanAdmin, users, useSessionUser } from './data/users'
+import { users, usersReady } from './data/users'
 import { communities, getCommunity } from './data/communities'
 import { spaces, getSpace } from './data/spaces'
 import type { Space } from './data/spaces'
 import { communityState } from './data/communityState'
-import { canManageCommunity, getManageableCommunities } from './utils/permissions'
-import { getScrollContainer, scrollTo } from './utils/scrollContainer'
+import { isFeedType, type FeedType } from './data/discussionFeeds'
+import { currentShowAllDiscussions } from './data/sidebarPreferences'
+import { tasksAndPagesEnabled } from './data/tasksAndPages'
+import { settingsBackgroundPath } from './components/Settings'
+import {
+  isLeavingOverlay,
+  isSettingsRoute,
+  leaveOverlayFor,
+  recordOverlayBase,
+  resolveOverlayBase,
+} from './components/Settings/overlayHistory'
+import { shellScrollContainer } from 'frappe-ui'
+import { navigationTarget } from './utils/navigationTarget'
 
 declare const __FRONTEND_ROUTE__: string
 
@@ -35,7 +47,6 @@ type ProjectContentDoc = {
   slug?: string
 }
 
-const discussionFeeds = ['recent', 'unread', 'participating']
 const projectContentDocRequests = new Map<string, Promise<ProjectContentDoc | null>>()
 
 // Redirect-style guards still need a component record so Vue Router matches them consistently.
@@ -52,25 +63,11 @@ function optionalRouteParam(value: RouteParamValue | undefined): string | undefi
   return resolvedValue || undefined
 }
 
-async function ensureConfigureAccess(to: RouteLocationNormalized) {
-  await ensureCommunityDataLoaded()
-
-  if (isGameplanAdmin()) {
-    return
-  }
-
-  const communityId = optionalRouteParam(to.params.communityId)
-  if (!communityId) {
-    if (getManageableCommunities(communities.data || [], useSessionUser()).length) {
-      return
-    }
-
-    return getHomeRoute()
-  }
-
-  if (!canManageCommunity(getCommunity(communityId), useSessionUser())) {
-    return getHomeRoute()
-  }
+/** A space's Pages and Tasks lists open only while GP Settings switches them on. */
+function requireTasksAndPages(to: RouteLocationNormalized): RouteLocationRaw | undefined {
+  if (tasksAndPagesEnabled.value) return
+  const { communityId, spaceId } = to.params
+  return { name: 'SpaceDiscussions', params: { communityId, spaceId }, replace: true }
 }
 
 function redirectOldSpacesRoute(to: RouteLocationNormalized): RouteLocationRaw {
@@ -78,10 +75,45 @@ function redirectOldSpacesRoute(to: RouteLocationNormalized): RouteLocationRaw {
   const communityId = Array.isArray(queryTeamId) ? queryTeamId[0] : queryTeamId
 
   if (typeof communityId === 'string' && communityId) {
-    return { name: 'CommunitySpaces', params: { communityId }, query: {} }
+    return { name: 'Discussions', params: { communityId }, query: {} }
   }
 
-  return { name: 'Spaces', query: {} }
+  return getHomeRoute()
+}
+
+/**
+ * `/:teamId` is the legacy single-segment community URL. It matches anything, so a stale
+ * link such as `/g/teams` (the app lived at `/teams` before it moved to `/g`) used to be
+ * read as a community id and land on the 404 page. Only redirect when the community really
+ * exists; send everything else home.
+ */
+async function redirectLegacyTeamRoute(to: RouteLocationNormalized): Promise<RouteLocationRaw> {
+  await ensureCommunityDataLoaded()
+
+  const communityId = routeParam(to.params.teamId)
+  if (!communityId || !getCommunity(communityId)) {
+    return getHomeRoute()
+  }
+
+  return { name: 'Discussions', params: { communityId } }
+}
+
+/**
+ * With the All Discussions preference off, `/discussions` stays a compatibility entry
+ * point that opens the same feed in the current community.
+ */
+async function redirectToCommunityFeed(feedType: FeedType): Promise<RouteLocationRaw> {
+  await ensureCommunityDataLoaded()
+
+  if (!communityState.id) {
+    return getHomeRoute()
+  }
+
+  if (feedType === 'recent') {
+    return { name: 'Discussions', params: { communityId: communityState.id } }
+  }
+
+  return { name: 'DiscussionsTab', params: { communityId: communityState.id, feedType } }
 }
 
 const routes: RouteRecordRaw[] = [
@@ -98,6 +130,7 @@ const routes: RouteRecordRaw[] = [
     path: '/home',
     name: 'Home',
     component: () => import('@/pages/MobileHome.vue'),
+    meta: { prefetch: true },
     async beforeEnter() {
       await ensureCommunityDataLoaded()
 
@@ -136,7 +169,7 @@ const routes: RouteRecordRaw[] = [
     path: '/community/:communityId/discussions',
     component: () => import('@/pages/Discussions.vue'),
     props: true,
-    meta: { communityScope: true },
+    meta: { communityScope: true, prefetch: true },
   },
   {
     name: 'DiscussionsTab',
@@ -151,7 +184,7 @@ const routes: RouteRecordRaw[] = [
         return { name: 'Bookmarks' }
       }
 
-      if (discussionFeeds.includes(feedType)) {
+      if (isFeedType(feedType)) {
         return
       }
 
@@ -163,43 +196,33 @@ const routes: RouteRecordRaw[] = [
     },
   },
   {
+    name: 'AllDiscussions',
     path: '/discussions',
-    component: RouteGuard,
+    component: () => import('@/pages/AllDiscussions.vue'),
+    meta: { prefetch: true },
     async beforeEnter() {
-      await ensureCommunityDataLoaded()
-
-      // `/discussions` stays as a compatibility entry point, but there is no global feed anymore.
-      if (!communityState.id) {
-        return getHomeRoute()
-      }
-
-      return {
-        name: 'Discussions',
-        params: { communityId: communityState.id },
-      }
+      if (currentShowAllDiscussions.value) return
+      return redirectToCommunityFeed('recent')
     },
   },
   {
+    name: 'AllDiscussionsTab',
     path: '/discussions/:feedType',
-    component: RouteGuard,
+    component: () => import('@/pages/AllDiscussions.vue'),
+    props: true,
     async beforeEnter(to) {
-      await ensureCommunityDataLoaded()
-
       const feedType = routeParam(to.params.feedType)
       if (feedType === 'bookmarks') {
         return { name: 'Bookmarks' }
       }
 
-      if (!communityState.id) {
-        return getHomeRoute()
+      const validFeedType = isFeedType(feedType) ? feedType : 'recent'
+      if (!currentShowAllDiscussions.value) {
+        return redirectToCommunityFeed(validFeedType)
       }
 
-      return {
-        name: 'DiscussionsTab',
-        params: {
-          communityId: communityState.id,
-          feedType: discussionFeeds.includes(feedType) ? feedType : 'recent',
-        },
+      if (validFeedType === 'recent') {
+        return { name: 'AllDiscussions', replace: true }
       }
     },
   },
@@ -207,11 +230,13 @@ const routes: RouteRecordRaw[] = [
     name: 'Bookmarks',
     path: '/bookmarks',
     component: () => import('@/pages/Bookmarks.vue'),
+    meta: { prefetch: true },
   },
   {
     name: 'Drafts',
     path: '/drafts',
     component: () => import('@/pages/Drafts.vue'),
+    meta: { prefetch: true },
   },
   {
     name: 'MyTasks',
@@ -234,16 +259,19 @@ const routes: RouteRecordRaw[] = [
     path: '/page/:pageId/:slug?',
     component: () => import('@/pages/Page.vue'),
     props: true,
+    meta: { hideMobileNav: true },
   },
   {
     path: '/people',
     name: 'People',
     component: () => import('@/pages/People.vue'),
+    meta: { prefetch: true },
   },
   {
     path: '/search',
     name: 'Search',
     component: () => import('@/pages/Search.vue'),
+    meta: { prefetch: true },
   },
   {
     path: '/onboarding',
@@ -263,9 +291,17 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/pages/NoCommunities.vue'),
   },
   {
+    // gameplan.api.accept_invitation sends dead invitation links here.
+    path: '/invitation-invalid',
+    name: 'InvitationInvalid',
+    component: () => import('@/pages/InvitationInvalid.vue'),
+    meta: { public: true },
+  },
+  {
     path: '/404',
     name: 'NotFound',
     component: () => import('@/pages/NotFound.vue'),
+    meta: { communitySidebar: true },
   },
   {
     path: '/list',
@@ -277,52 +313,49 @@ const routes: RouteRecordRaw[] = [
     redirect: redirectOldSpacesRoute,
   },
   {
-    path: '/configure',
-    name: 'Spaces',
-    component: () => import('@/pages/Configure/Configure.vue'),
-    // `/configure` is an admin-only global housekeeping page; non-admins never reach it.
-    beforeEnter: ensureConfigureAccess,
-  },
-  {
-    path: '/configure/:communityId',
-    name: 'CommunitySpaces',
-    component: () => import('@/pages/Configure/Configure.vue'),
-    beforeEnter: ensureConfigureAccess,
-  },
-  {
-    path: '/configure/:communityId/members',
-    name: 'CommunityMembers',
-    component: () => import('@/pages/Configure/Configure.vue'),
-    beforeEnter: ensureConfigureAccess,
-  },
-  {
     name: 'Space',
     path: '/community/:communityId/space/:spaceId',
     component: () => import('@/pages/Space.vue'),
     redirect: { name: 'SpaceDiscussions' },
     props: true,
-    meta: { communityScope: true },
+    meta: { communityScope: true, prefetch: true },
     children: [
       {
         name: 'SpaceDiscussions',
         path: 'discussions',
         component: () => import('@/pages/SpaceDiscussions.vue'),
         props: true,
-        meta: { communityScope: true },
+        meta: { communityScope: true, prefetch: true },
       },
+      {
+        name: 'SpaceDiscussionsTab',
+        path: 'discussions/:feedType',
+        component: () => import('@/pages/SpaceDiscussions.vue'),
+        props: true,
+        meta: { communityScope: true },
+        beforeEnter(to) {
+          if (isFeedType(routeParam(to.params.feedType))) return
+          const { communityId, spaceId } = to.params
+          return { name: 'SpaceDiscussions', params: { communityId, spaceId }, replace: true }
+        },
+      },
+      // Pages and Tasks are deprecated. Their tabs show only while GP Settings switches
+      // them on. Otherwise these lists, and old links to them, land on the space's
+      // discussions. A single page or task still opens at its own URL either way.
       {
         name: 'SpacePages',
         path: 'pages',
         component: () => import('@/pages/SpacePages.vue'),
         props: true,
         meta: { communityScope: true },
+        beforeEnter: requireTasksAndPages,
       },
       {
         name: 'SpacePage',
         path: 'pages/:pageId/:slug?',
         component: () => import('@/pages/Page.vue'),
         props: true,
-        meta: { hideHeader: true, communityScope: true },
+        meta: { hideHeader: true, communityScope: true, hideMobileNav: true },
       },
       {
         name: 'SpaceTasks',
@@ -330,6 +363,7 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/pages/SpaceTasks.vue'),
         props: true,
         meta: { communityScope: true },
+        beforeEnter: requireTasksAndPages,
       },
       {
         name: 'SpaceTask',
@@ -345,18 +379,19 @@ const routes: RouteRecordRaw[] = [
     path: '/community/:communityId/space/:spaceId/discussion/:postId/:slug?',
     component: () => import('@/pages/SpaceDiscussion.vue'),
     props: true,
-    meta: { communityScope: true },
+    meta: { communityScope: true, hideMobileNav: true, prefetch: 'last' },
   },
   {
     name: 'NewDiscussion',
     path: '/community/:communityId/new-discussion',
     component: () => import('@/pages/NewDiscussion/NewDiscussion.vue'),
-    meta: { communityScope: true },
+    meta: { communityScope: true, hideMobileNav: true },
   },
   {
     name: 'LegacyNewDiscussion',
     path: '/new-discussion',
     component: () => import('@/pages/NewDiscussion/NewDiscussion.vue'),
+    meta: { hideMobileNav: true },
   },
   {
     name: 'NewSpace',
@@ -369,6 +404,7 @@ const routes: RouteRecordRaw[] = [
     path: '/people/:personId',
     name: 'PersonProfile',
     component: () => import('@/pages/PersonProfile.vue'),
+    meta: { prefetch: true },
     props: true,
     beforeEnter(to) {
       if (to.name === 'PersonProfile') {
@@ -380,11 +416,12 @@ const routes: RouteRecordRaw[] = [
         name: 'PersonProfileProfile',
         path: '',
         component: () => import('@/pages/PersonProfileProfile.vue'),
+        meta: { prefetch: true },
       },
       {
-        name: 'PersonProfileAboutMe',
+        // The About tab is now a card in the profile grid.
         path: 'about',
-        component: () => import('@/pages/PersonProfileAboutMe.vue'),
+        redirect: (to) => ({ name: 'PersonProfileProfile', params: to.params }),
       },
       {
         name: 'PersonProfilePosts',
@@ -412,11 +449,41 @@ const routes: RouteRecordRaw[] = [
     path: '/notifications',
     name: 'Notifications',
     component: () => import('@/pages/Notifications.vue'),
+    meta: { prefetch: true },
+  },
+  {
+    // On desktop settings is an overlay: the URL changes to /settings/:tab but the
+    // dialog renders above whatever page it was opened from (see
+    // settingsBackgroundPath + the beforeEach short-circuit below), and SettingsPage
+    // never mounts because App.vue swaps the router-view to the background page.
+    // On phones there is no dialog — these routes render SettingsPage as an ordinary
+    // full-screen page.
+    path: '/settings',
+    meta: { settingsOverlay: true },
+    redirect: { name: 'SettingsTab', params: { tab: 'profile' } },
+    children: [
+      {
+        // Nested route for a single community's spaces/members inside the
+        // Communities tab, so it gets its own URL and "back" returns to the
+        // communities list. `:view` defaults to spaces when omitted.
+        path: 'communities/:communityId/:view(spaces|members)?',
+        name: 'SettingsCommunity',
+        component: () => import('@/pages/SettingsPage.vue'),
+        meta: { settingsOverlay: true },
+      },
+      {
+        path: ':tab',
+        name: 'SettingsTab',
+        component: () => import('@/pages/SettingsPage.vue'),
+        meta: { settingsOverlay: true },
+      },
+    ],
   },
   {
     path: '/more',
     name: 'More',
     component: () => import('@/pages/MoreMenu.vue'),
+    meta: { prefetch: true },
   },
   // Keep old shared space links working while moving canonical URLs under `/community/:communityId/...`.
   {
@@ -566,35 +633,21 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/:teamId',
     name: 'TeamLayout',
-    redirect: { name: 'Team' },
+    redirect: (to) => ({ name: 'Team', params: { teamId: routeParam(to.params.teamId) } }),
     props: true,
     children: [
       {
         name: 'Team',
         path: '',
-        redirect: (to) => ({
-          name: 'Discussions',
-          params: { communityId: routeParam(to.params.teamId) },
-        }),
+        component: RouteGuard,
         props: true,
-        children: [
-          {
-            name: 'TeamOverview',
-            path: '',
-            redirect: (to) => ({
-              name: 'Discussions',
-              params: { communityId: routeParam(to.params.teamId) },
-            }),
-          },
-          {
-            name: 'TeamDiscussions',
-            path: 'discussions',
-            redirect: (to) => ({
-              name: 'Discussions',
-              params: { communityId: routeParam(to.params.teamId) },
-            }),
-          },
-        ],
+        beforeEnter: redirectLegacyTeamRoute,
+      },
+      {
+        name: 'TeamDiscussions',
+        path: 'discussions',
+        component: RouteGuard,
+        beforeEnter: redirectLegacyTeamRoute,
       },
       {
         name: 'ProjectLayout',
@@ -732,30 +785,52 @@ const router = createRouter({
 const scrollPositions: Record<string, number> = {}
 
 function saveAndRestoreScrollPosition(to: RouteLocationNormalized, from: RouteLocationNormalized) {
-  let scrollContainer = getScrollContainer()
+  let scrollContainer = shellScrollContainer.value
   if (scrollContainer) {
     scrollPositions[from.path] = scrollContainer.scrollTop
   }
   if (scrollPositions[to.path] !== undefined && to.path !== from.path) {
     setTimeout(() => {
-      scrollTo({ top: scrollPositions[to.path] })
+      shellScrollContainer.value?.scrollTo({ top: scrollPositions[to.path] })
     }, 0)
   }
 }
 
+router.afterEach((to, _from, failure) => {
+  navigationTarget.value = null
+  if (!failure && isSettingsRoute(to)) recordOverlayBase()
+})
+
+router.onError(() => {
+  navigationTarget.value = null
+})
+
 router.beforeEach(async (to, from) => {
+  // Set before anything below awaits, so navigation lights up the clicked item at once.
+  // The settings dialog opens over the current page, which stays the active one.
+  if (!isSettingsRoute(to)) navigationTarget.value = to
+  // The router downloads a page's code only after every guard has finished, and the
+  // guards below wait for the boot data on a cold load. Start the download now, so the
+  // two arrive together: about half a second sooner on a 3G connection.
+  loadRouteLocation(to).catch(() => {})
   saveAndRestoreScrollPosition(to, from)
+
+  if (to.meta.public) return true
 
   if (to.name === 'Login' && session.isLoggedIn) {
     return { name: 'Home' }
   }
 
   if (to.name !== 'Login' && !session.isLoggedIn) {
-    window.location.href = '/login'
+    // `href` carries the router base (/g), so login returns the guest to this page.
+    window.location.href =
+      '/login?redirect-to=' + encodeURIComponent(router.resolve(to.fullPath).href)
     return { name: 'Login' }
   }
 
-  if (!users.isFinished) {
+  // Wait only for the first load. Gating on `users.isFinished` would also block every
+  // navigation behind a background reload of the user list (see `usersReady`).
+  if (!usersReady.value) {
     try {
       await users.promise
     } catch (error) {
@@ -764,6 +839,31 @@ router.beforeEach(async (to, from) => {
   }
 
   await ensureCommunityDataLoaded()
+
+  if (isLeavingOverlay(to, from)) {
+    leaveOverlayFor(to)
+    return false
+  }
+
+  // Settings overlay: don't run the community-scope/canonical logic below, which
+  // would tear down the page the dialog is layered over. Just remember which page
+  // that is so App.vue can keep rendering it behind the dialog.
+  if (isSettingsRoute(to)) {
+    const base = resolveOverlayBase(to, from)
+    if (from.matched.length === 0) {
+      // Cold load or reload: render Home behind the dialog, even when the record names
+      // another page. A page mounted now reads /settings from useRoute() instead of its
+      // own URL, so it would stay wrong after closing. Closing mounts the real page.
+      const home = router.resolve(getHomeRoute())
+      const communityId = home.params.communityId
+      if (communityId) communityState.scope(routeParam(communityId))
+      settingsBackgroundPath.value = home.fullPath
+    } else if (base && !isSettingsRoute(from)) {
+      settingsBackgroundPath.value = base.path
+    }
+    return
+  }
+  settingsBackgroundPath.value = null
 
   let isCommunityScopedRoute = to.matched.some((route) => route.meta?.communityScope)
   if (!isCommunityScopedRoute) {
@@ -785,11 +885,9 @@ router.beforeEach(async (to, from) => {
 
   let communityId = routeParam(to.params.communityId)
 
+  // A missing space is not redirected: Space.vue and SpaceDiscussion.vue show "Space not
+  // found" in place, under the community's sidebar, once the community below checks out.
   let space = to.params.spaceId ? getSpace(routeParam(to.params.spaceId)) : null
-
-  if (to.params.spaceId && !space) {
-    return { name: 'NotFound' }
-  }
 
   if (space?.team && space.team !== communityId) {
     return redirectCurrentRouteToCommunity(to, space.team)
@@ -813,6 +911,45 @@ router.beforeEach(async (to, from) => {
 
 export default router
 
+/**
+ * Each page's code is a separate download, so the first visit to a page used to wait
+ * for it with nothing changing on screen: about 700 ms on a 3G connection. Fetch the
+ * common pages while the browser is idle, so that switching to one only has to render.
+ * Skipped when the person has asked their browser to save data.
+ */
+export function prefetchPages() {
+  const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection
+  if (connection?.saveData) return
+
+  // Routes marked `prefetch: 'last'` go after the rest: the discussion page carries the
+  // editor, about 1 MB before compression.
+  const prefetched = router.getRoutes().filter((route) => route.meta.prefetch)
+  const ordered = [
+    ...prefetched.filter((route) => route.meta.prefetch !== 'last'),
+    ...prefetched.filter((route) => route.meta.prefetch === 'last'),
+  ]
+  const loaders = ordered.flatMap((record) => {
+    return Object.values(record.components ?? {}).filter(
+      (component): component is () => Promise<unknown> => typeof component === 'function',
+    )
+  })
+
+  const whenIdle = (callback: () => void) =>
+    'requestIdleCallback' in window
+      ? window.requestIdleCallback(callback, { timeout: 3000 })
+      : window.setTimeout(callback, 200)
+
+  // One at a time, so the downloads never compete with what the current page is loading.
+  const loadNext = () => {
+    const load = loaders.shift()
+    if (!load) return
+    load()
+      .catch(() => {})
+      .finally(() => whenIdle(loadNext))
+  }
+  whenIdle(loadNext)
+}
+
 async function ensureCommunityDataLoaded() {
   await Promise.all([waitForResource(communities), waitForResource(spaces)])
 }
@@ -825,7 +962,7 @@ async function waitForResource(resource: ResourceLike) {
   await until(() => resource?.isFinished).toBe(true)
 }
 
-function getHomeRoute(): RouteLocationRaw {
+export function getHomeRoute(): RouteLocationRaw {
   if (isMobileViewport() && communityState.id) {
     return { name: 'Home' }
   }
@@ -834,8 +971,13 @@ function getHomeRoute(): RouteLocationRaw {
 }
 
 function getDesktopHomeRoute(): RouteLocationRaw {
-  // Home resolves to the active community when possible; onboarding stays only for truly empty sites.
+  // Home is All Discussions when that preference is on, else the active community's feed.
+  // Onboarding stays only for truly empty sites.
   if (communityState.id) {
+    if (currentShowAllDiscussions.value) {
+      return { name: 'AllDiscussions' }
+    }
+
     return {
       name: 'Discussions',
       params: { communityId: communityState.id },
@@ -846,12 +988,8 @@ function getDesktopHomeRoute(): RouteLocationRaw {
     return { name: 'Onboarding' }
   }
 
-  // The site has communities/spaces but the user has joined none. Admins configure
-  // them on the global manager page; everyone else sees the no-communities state.
-  if (isGameplanAdmin()) {
-    return { name: 'Spaces' }
-  }
-
+  // The site has communities/spaces but the user has joined none. Admins manage
+  // them from the NoCommunities page (which opens the Communities settings tab).
   return { name: 'NoCommunities' }
 }
 
@@ -891,13 +1029,15 @@ async function getCanonicalContentRoute(
   // URL is already canonical — skip the blocking server fetch and let the route change
   // immediately (the detail page shows its own skeleton). Restricted to in-app navigation:
   // deep links (first load, refresh, pasted or hand-edited URLs — from is START_LOCATION
-  // with no matched records) still hit the server so a deleted document 404s and a stale
-  // space/slug rewrites to canonical.
+  // with no matched records) still hit the server so a stale space/slug rewrites to
+  // canonical and a deleted document shows as not found.
   const isInAppNavigation = from.matched.length > 0
   if (isInAppNavigation && hasCanonicalLocalParams(to, descriptor)) return
 
   const doc = await getProjectContentDoc(descriptor.doctype, documentName)
-  if (!doc?.project) return { name: 'NotFound' }
+  // A discussion that is missing or out of reach renders its route anyway, and
+  // DiscussionView shows "Discussion not found" in place.
+  if (!doc?.project) return descriptor.routeName === 'Discussion' ? undefined : { name: 'NotFound' }
 
   const space = await findSpace(String(doc.project))
   if (!space?.team) return { name: 'NotFound' }
@@ -918,7 +1058,7 @@ async function getCanonicalContentRoute(
     params,
     query: to.query,
     hash: to.hash,
-    replace: true,
+    ...(isInAppNavigation ? {} : { replace: true }),
   }
 }
 

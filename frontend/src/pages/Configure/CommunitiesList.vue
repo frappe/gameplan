@@ -1,26 +1,19 @@
 <template>
-  <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-    <TabButtons :options="visibilityButtons" v-model="visibilityFilter">
-      <template #prefix="{ button }">
-        <span
-          v-if="visibilityFilterIcon(button.modelValue)"
-          :class="[visibilityFilterIcon(button.modelValue), 'size-3.5 shrink-0']"
-        />
-      </template>
-      <template #suffix="{ button }">
-        <span class="rounded-full bg-surface-gray-3 px-1.5 text-xs text-ink-gray-6">
-          {{ getVisibilityCount(button.modelValue) }}
-        </span>
-      </template>
-    </TabButtons>
-    <Switch v-if="hasArchivedCommunities" v-model="showArchived" label="Show archived" />
-  </div>
+  <CommunitiesListFilters
+    v-if="showControls"
+    v-model:search="search"
+    v-model:visibility-filter="visibilityFilter"
+  />
 
   <ConfigureEmptyState
-    v-if="!manageableCommunities.length"
+    v-if="!visibleCommunities.length"
     icon="lucide-blocks"
     title="No communities yet"
-    description="Create a community to group related spaces, members, and discussions."
+    :description="
+      showCreateCommunity
+        ? 'Create a community to group related spaces, members, and discussions.'
+        : 'A Gameplan Admin creates communities. Ask for one, or for an invite to a private community.'
+    "
   >
     <template #actions>
       <Button
@@ -34,23 +27,37 @@
     </template>
   </ConfigureEmptyState>
 
-  <ConfigureList
+  <List
     v-else-if="filteredCommunities.length"
-    header-class="hidden grid-cols-[minmax(12rem,6fr)_minmax(6rem,1.2fr)_minmax(6rem,1.2fr)_3rem] gap-12 items-center h-7 text-sm text-ink-gray-6 md:grid"
+    :columns="{
+      base: ['minmax(0,1fr)', 'auto'],
+      md: ['minmax(12rem,6fr)', 'minmax(6rem,1.2fr)', 'minmax(6rem,1.2fr)', '5.75rem'],
+    }"
+    class="list-gap-12 max-md:list-gap-2"
   >
-    <template #header>
-      <div>Community</div>
-      <div class="px-1.5">Spaces</div>
-      <div class="px-1.5">Members</div>
-      <div />
-    </template>
+    <!-- Sticky at the settings scroll-viewport top — it rests exactly where it
+         pins, so it never visibly moves. px-1.5 aligns the labels with the
+         ghost-button text in the rows below. -->
+    <ListHeader class="sticky top-0 z-10 bg-surface-elevation-1 max-md:hidden">
+      <ListHeaderCell>Community</ListHeaderCell>
+      <ListHeaderCell class="px-1.5">Spaces</ListHeaderCell>
+      <ListHeaderCell class="px-1.5">Members</ListHeaderCell>
+      <!-- Join/Leave and the options button share the last column so both hug
+           the right edge. It is 5.75rem: the 4rem membership button, the gap,
+           and the 1.5rem options button. Anything narrower spills left over the
+           members column. -->
+      <ListHeaderCell />
+    </ListHeader>
     <CommunityRow
       v-for="community in filteredCommunities"
       :key="community.name"
       :community="community"
       :spaces-count="getActiveCommunitySpacesCount(community.name)"
+      @view-spaces="emit('view-spaces', community.name)"
+      @view-members="emit('view-members', community.name)"
+      @merged="emit('community-merged', $event)"
     />
-  </ConfigureList>
+  </List>
 
   <ConfigureEmptyState
     v-else
@@ -66,71 +73,72 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { Button, Switch, TabButtons } from 'frappe-ui'
+import { computed, watch } from 'vue'
+import { Button } from 'frappe-ui'
+import { List, ListHeader, ListHeaderCell } from 'frappe-ui/list'
 import { communities, type Community } from '@/data/communities'
 import { spaces } from '@/data/spaces'
 import { useSessionUser } from '@/data/users'
-import { getManageableCommunities, isGlobalAdmin } from '@/utils/permissions'
-import { visibilityFilterIcon } from '@/utils/visibility'
+import { isGlobalAdmin } from '@/utils/permissions'
 import ConfigureEmptyState from './ConfigureEmptyState.vue'
-import ConfigureList from './ConfigureList.vue'
 import CommunityRow from './CommunityRow.vue'
+import CommunitiesListFilters from './CommunitiesListFilters.vue'
 
-type VisibilityFilter = 'All' | 'Public' | 'Private'
+type VisibilityFilter = 'All' | 'Public' | 'Private' | 'Archived'
 
-const visibilityFilter = ref<VisibilityFilter>('All')
-const showArchived = ref(false)
+// Filters are models so a parent (e.g. the Settings dialog) can hoist the
+// controls into a fixed header while this component still renders the list.
+const search = defineModel<string>('search', { default: '' })
+const visibilityFilter = defineModel<VisibilityFilter>('visibilityFilter', { default: 'All' })
 const sessionUser = useSessionUser()
+withDefaults(
+  defineProps<{
+    // When false, the parent owns the filter controls; we only render the list.
+    showControls?: boolean
+  }>(),
+  {
+    showControls: true,
+  },
+)
 const emit = defineEmits<{
   (event: 'create-community'): void
+  (event: 'view-spaces', communityId: string): void
+  (event: 'view-members', communityId: string): void
+  (event: 'community-merged', communityId: string): void
 }>()
 
-const visibilityButtons = [
-  { label: 'All', value: 'All' },
-  { label: 'Public', value: 'Public' },
-  { label: 'Private', value: 'Private' },
-]
-
 const filteredCommunities = computed(() => {
-  return visibleCommunities.value.filter((community) =>
-    matchesVisibilityFilter(community, visibilityFilter.value),
+  const term = search.value.trim().toLowerCase()
+  return visibleCommunities.value.filter(
+    (community) =>
+      matchesScope(community, visibilityFilter.value) &&
+      (!term || community.title.toLowerCase().includes(term)),
   )
 })
 
-const manageableCommunities = computed(() =>
-  getManageableCommunities(communities.data || [], sessionUser),
-)
-const visibleCommunities = computed(() =>
-  manageableCommunities.value.filter((community) => showArchived.value || !community.archived_at),
-)
+// Every community the user can read — public ones plus the private ones they belong
+// to; the backend list query scopes it. Members browse the full list to find one to
+// join, and each row only offers the actions that user can take.
+const visibleCommunities = computed(() => communities.data || [])
 const hasArchivedCommunities = computed(() =>
-  manageableCommunities.value.some((community) => community.archived_at),
+  visibleCommunities.value.some((community) => community.archived_at),
 )
 const showCreateCommunity = computed(() => isGlobalAdmin(sessionUser))
-const publicCommunityCount = computed(
-  () => visibleCommunities.value.filter((community) => !community.is_private).length,
-)
-const privateCommunityCount = computed(
-  () => visibleCommunities.value.filter((community) => community.is_private).length,
-)
 
+// If the archived scope empties out, fall back to the default scope.
 watch(hasArchivedCommunities, (value) => {
-  if (!value) {
-    showArchived.value = false
+  if (!value && visibilityFilter.value === 'Archived') {
+    visibilityFilter.value = 'All'
   }
 })
 
-function matchesVisibilityFilter(community: Community, filter: VisibilityFilter) {
+// 'All'/'Public'/'Private' only cover active communities; 'Archived' is its own scope.
+function matchesScope(community: Community, filter: VisibilityFilter) {
+  if (filter === 'Archived') return Boolean(community.archived_at)
+  if (community.archived_at) return false
   if (filter === 'Public') return !community.is_private
   if (filter === 'Private') return Boolean(community.is_private)
   return true
-}
-
-function getVisibilityCount(value: unknown) {
-  if (value === 'Public') return publicCommunityCount.value
-  if (value === 'Private') return privateCommunityCount.value
-  return visibleCommunities.value.length
 }
 
 function getActiveCommunitySpacesCount(communityId: string) {
@@ -141,6 +149,6 @@ function getActiveCommunitySpacesCount(communityId: string) {
 
 function clearFilters() {
   visibilityFilter.value = 'All'
-  showArchived.value = true
+  search.value = ''
 }
 </script>

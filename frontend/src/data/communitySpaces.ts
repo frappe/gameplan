@@ -1,7 +1,8 @@
 import { computed, reactive } from 'vue'
 import { useCall } from 'frappe-ui'
 import { communityState } from './communityState'
-import { joinedSpaces, spaces } from './spaces'
+import { isSpacePinned } from './pinnedSpaces'
+import { isLingeringArchivedSpace, joinedSpaces, spaces } from './spaces'
 import {
   currentHideInactiveSpaces,
   currentSpaceSidebarSort,
@@ -32,10 +33,16 @@ const communitySpaceList = computed(() => {
   let visibleSpaces = availableCommunitySpaceList.value
 
   if (currentHideInactiveSpaces.value && !spaceActivity.loading) {
-    visibleSpaces = visibleSpaces.filter(hasRecentActivity)
+    visibleSpaces = visibleSpaces.filter(
+      (space) => isSpacePinned(space.name) || hasRecentActivity(space),
+    )
   }
 
-  return sortSpaces(visibleSpaces, currentSpaceSidebarSort.value)
+  // Sorted with the rest, so a space archived from its own page stays in its place.
+  const lingeringArchivedSpaces = archivedCommunitySpaceList.value.filter((space) =>
+    isLingeringArchivedSpace(space.name),
+  )
+  return sortSpaces([...visibleSpaces, ...lingeringArchivedSpaces], currentSpaceSidebarSort.value)
 })
 
 const archivedCommunitySpaceList = computed(() => {
@@ -66,7 +73,9 @@ const hasHiddenInactiveSpaces = computed(() => {
   return (
     currentHideInactiveSpaces.value &&
     !spaceActivity.loading &&
-    availableCommunitySpaceList.value.some(isInactiveSpace)
+    availableCommunitySpaceList.value.some(
+      (space) => !isSpacePinned(space.name) && isInactiveSpace(space),
+    )
   )
 })
 
@@ -93,6 +102,11 @@ export const communitySpaces = reactive({
 
 function sortSpaces(spaceList: Space[], sort: SpaceSidebarSort) {
   return [...spaceList].sort((left, right) => {
+    let pinDelta = Number(isSpacePinned(right.name)) - Number(isSpacePinned(left.name))
+    if (pinDelta !== 0) {
+      return pinDelta
+    }
+
     if (sort === 'Recent activity') {
       let leftActivity = getActivityTime(left.name)
       let rightActivity = getActivityTime(right.name)

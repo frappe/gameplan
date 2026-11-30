@@ -1,68 +1,81 @@
 <template>
-  <div class="flex h-full w-56 flex-col bg-surface-sidebar">
+  <Sidebar disable-collapse width="14rem">
     <template v-if="communityState.doc">
-      <div class="flex shrink-0 items-center p-2">
-        <AppDropdown />
+      <div class="flex shrink-0 items-center p-1.5">
+        <CommunityDropdown @new-space="openNewSpaceDialog" />
       </div>
 
-      <ScrollAreaRoot class="relative flex min-h-0 flex-1 flex-col">
-        <ScrollAreaViewport class="h-full w-full overflow-y-auto px-2 pt-0.5 pb-10">
-          <div class="group/spaces">
-            <div class="flex h-7 items-center justify-between pl-2 text-base text-ink-gray-5">
-              <span>Spaces</span>
-              <div class="flex items-center">
-                <Dropdown :options="spaceSortOptions" align="end">
-                  <template #trigger="{ open }">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      icon="lucide-arrow-up-down text-ink-gray-5"
-                      label="Sort spaces"
-                      tooltip="Sort spaces"
-                      :active="open || hasCustomSpaceSidebarOptions"
-                    />
-                  </template>
-                </Dropdown>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  icon="lucide-plus text-ink-gray-5"
-                  label="New space"
-                  @click="openNewSpaceDialog"
-                />
-              </div>
+      <!--
+        The app owns the scroll region: frappe-ui's ScrollArea keeps the thin,
+        auto-hiding overlay scrollbar; padding the viewport gives the active
+        row's shadow room so overflow-hidden doesn't clip it.
+      -->
+      <ScrollArea class="min-h-0 flex-1" viewport-class="px-2 pt-0.5 pb-10">
+        <div>
+          <div class="flex h-7 items-center justify-between">
+            <SidebarLabel>Spaces</SidebarLabel>
+            <div v-if="!sessionUser.isGuest" class="flex items-center">
+              <Dropdown :options="spaceSortMenuOptions" align="end">
+                <template #trigger="{ open }">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    icon="lucide-arrow-up-down text-ink-gray-5"
+                    label="Sort spaces"
+                    tooltip="Sort spaces"
+                    :active="open || hasCustomSpaceSidebarOptions"
+                  />
+                </template>
+              </Dropdown>
+              <Button
+                variant="ghost"
+                size="sm"
+                icon="lucide-plus text-ink-gray-5"
+                label="New space"
+                @click="openNewSpaceDialog"
+              />
             </div>
+          </div>
 
-            <nav class="mt-0.5 space-y-0.5">
-              <div
-                v-for="space in spacesList"
-                :key="space.name"
-                class="group/space flex h-7 items-center rounded transition"
-                :class="
-                  isActiveSpace(space.name)
-                    ? 'bg-surface-elevation-3 text-ink-gray-8 shadow-sm'
-                    : 'text-ink-gray-6 hover:bg-surface-gray-2'
-                "
-              >
-                <AppLink
-                  :to="{ name: 'Space', params: { communityId: space.team, spaceId: space.name } }"
-                  class="flex h-full min-w-0 flex-1 items-center pl-2"
-                  activeClass=""
-                  inactiveClass=""
+          <nav class="mt-0.5 space-y-0.5">
+            <SidebarItem
+              v-for="space in spacesList"
+              :key="space.name"
+              :route="{ name: 'Space', params: { communityId: space.team, spaceId: space.name } }"
+              :active="isActiveSpace(space.name)"
+              :class="space.archived_at && 'opacity-60'"
+            >
+              <template #prefix>
+                <SpaceIcon :icon="space.icon" class="size-4" />
+              </template>
+
+              <span class="flex-1 inline-flex items-center gap-1 truncate text-sm">
+                <span
+                  v-if="space.is_private"
+                  class="lucide-lock size-3 shrink-0 text-ink-gray-5"
+                  aria-hidden="true"
+                />
+                <span class="truncate">{{ space.title }}</span>
+                <PushPin
+                  v-if="isSpacePinned(space.name)"
+                  class="size-3 shrink-0 text-ink-gray-5"
+                  aria-hidden="true"
+                />
+              </span>
+
+              <template #suffix>
+                <!--
+                    Count and options menu share one cell: the count fades out on
+                    row hover/focus while the "…" menu fades in. The group is
+                    SidebarItem's root (`group/sidebar-item`). A touch screen has no
+                    hover, so there the menu always shows, beside the count.
+                  -->
+                <div
+                  class="relative mr-1 flex h-7 w-7 shrink-0 items-center justify-end gap-1 [@media(hover:none)]:w-auto"
                 >
-                  <span class="flex w-full min-w-0 items-center">
-                    <SpaceIcon :icon="space.icon" class="size-4" />
-                    <span class="ml-2 flex-1 truncate text-sm">{{ space.title }}</span>
-                    <LucideLock
-                      v-if="space.is_private"
-                      class="ml-1 size-3 shrink-0 text-ink-gray-5"
-                    />
-                  </span>
-                </AppLink>
-                <div class="relative mr-1 flex h-7 w-7 shrink-0 items-center justify-end">
                   <span
                     v-if="getSpaceUnreadCount(space.name) > 0"
-                    class="absolute right-1 text-xs text-ink-gray-5 transition-opacity group-hover/space:opacity-0 group-focus-within/space:opacity-0"
+                    class="absolute right-1 text-xs text-ink-gray-5 transition-opacity group-hover/sidebar-item:opacity-0 group-focus-within/sidebar-item:opacity-0 [@media(hover:none)]:static [@media(hover:none)]:!opacity-100"
                   >
                     {{ getSpaceUnreadCount(space.name) }}
                   </span>
@@ -73,36 +86,58 @@
                         size="xs"
                         icon="lucide-more-horizontal text-ink-gray-5"
                         :label="`${space.title} options`"
-                        class="absolute right-0 opacity-0 group-hover/space:opacity-100 group-focus-within/space:opacity-100 -mr-0.5"
+                        class="absolute right-0 -mr-0.5 opacity-0 group-hover/sidebar-item:opacity-100 group-focus-within/sidebar-item:opacity-100 [@media(hover:none)]:static [@media(hover:none)]:opacity-100"
                         :class="open ? 'opacity-100' : ''"
                       />
                     </template>
                   </Dropdown>
                 </div>
-              </div>
+              </template>
+            </SidebarItem>
 
-              <div
-                v-if="spacesList.length === 0"
-                class="mt-1 px-2 text-xs leading-relaxed text-ink-gray-5"
+            <!-- The page's LoadError box is too tall for this column, so the sidebar
+                 says the same thing in its empty-message style. -->
+            <div
+              v-if="spacesStatus === 'failed'"
+              class="mt-1 px-2 text-xs leading-relaxed text-ink-gray-5"
+              role="alert"
+            >
+              {{ errorText(spaces.error, 'Could not load spaces.') }}
+              <Button size="sm" icon-left="lucide-rotate-ccw" class="mt-2" @click="spaces.reload()">
+                Retry
+              </Button>
+            </div>
+            <div
+              v-else-if="spacesStatus === 'ready' && spacesList.length === 0"
+              class="mt-1 px-2 text-xs leading-relaxed text-ink-gray-5"
+            >
+              {{ communitySpaces.emptyMessage }}
+              <Button
+                v-if="communitySpaces.archived.length === 0 && !communitySpaces.hasHiddenInactive"
+                size="sm"
+                icon-left="lucide-plus"
+                class="mt-2"
+                @click="openNewSpaceDialog"
               >
-                {{ communitySpaces.emptyMessage }}
-                <Button
-                  v-if="communitySpaces.archived.length === 0 && !communitySpaces.hasHiddenInactive"
-                  size="sm"
-                  icon-left="lucide-plus"
-                  class="mt-2"
-                  @click="openNewSpaceDialog"
-                >
-                  Create a space
-                </Button>
-              </div>
-            </nav>
-          </div>
-        </ScrollAreaViewport>
-        <ScrollBar />
-      </ScrollAreaRoot>
+                Create a space
+              </Button>
+            </div>
+          </nav>
+        </div>
+      </ScrollArea>
+
+      <div v-if="latestUnseenEntry" class="shrink-0 p-2">
+        <SidebarCard
+          title="What's new"
+          :description="latestUnseenEntry.title"
+          icon="lucide-sparkles"
+          dismissible
+          :action="changelogAction"
+          @dismiss="markChangelogSeen"
+        />
+      </div>
     </template>
-  </div>
+  </Sidebar>
 
   <NewSpaceDialog
     v-model="showNewSpaceDialog"
@@ -112,65 +147,42 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { useRoute } from 'vue-router'
-import { ScrollAreaRoot, ScrollAreaViewport } from 'reka-ui'
-import { Button, Dropdown } from 'frappe-ui'
-import type { DropdownOptions } from 'frappe-ui'
-import { communityState } from '@/data/communityState'
-import { communitySpaces } from '@/data/communitySpaces'
 import {
-  currentHideInactiveSpaces,
-  currentSpaceSidebarSort,
-  setHideInactiveSpaces,
-  setSpaceSidebarSort,
-  type SpaceSidebarSort,
-} from '@/data/sidebarPreferences'
-import { getSpaceUnreadCount, markAllAsRead, spaces, type Space } from '@/data/spaces'
-import AppLink from './AppLink.vue'
-import AppDropdown from './AppDropdown.vue'
+  Button,
+  Dropdown,
+  Sidebar,
+  SidebarCard,
+  SidebarItem,
+  SidebarLabel,
+  ScrollArea,
+} from 'frappe-ui'
+import { communityState } from '@/data/communityState'
+import { useActiveNavRoute } from '@/utils/navigationTarget'
+import { markChangelogSeen, openChangelog, unseenEntries } from '@/data/changelog'
+import { communitySpaces } from '@/data/communitySpaces'
+import { hasCustomSpaceSidebarOptions, spaceSortMenuOptions } from '@/data/sidebarPreferences'
+import { isSpacePinned, toggleSpacePinned } from '@/data/pinnedSpaces'
+import { getSpaceUnreadCount, markAllAsRead, spaces, spacesStatus, type Space } from '@/data/spaces'
+import { errorText } from '@/utils'
+import { useSessionUser } from '@/data/users'
+import CommunityDropdown from './CommunityDropdown.vue'
 import NewSpaceDialog from './NewSpaceDialog.vue'
-import ScrollBar from './ScrollBar.vue'
 import SpaceIcon from './SpaceIcon.vue'
-import LucideLock from '~icons/lucide/lock'
+import PushPin from './icons/PushPin.vue'
+import PushPinSlash from './icons/PushPinSlash.vue'
 
-const route = useRoute()
+const activeRoute = useActiveNavRoute()
+const sessionUser = computed(() => useSessionUser())
 
 const spacesList = computed(() => communitySpaces.list)
-const hasCustomSpaceSidebarOptions = computed(() => {
-  return currentSpaceSidebarSort.value !== 'Recent activity' || currentHideInactiveSpaces.value
-})
-
-const spaceSortOptions = computed<DropdownOptions>(() => [
-  {
-    group: 'Sort by',
-    options: spaceSortValues.map((sort) => ({
-      label: sort,
-      icon: currentSpaceSidebarSort.value === sort ? 'lucide-check' : null,
-      onClick: () => setSpaceSidebarSort(sort),
-    })),
-  },
-  {
-    group: 'Visibility',
-    options: [
-      {
-        label: 'Hide inactive spaces',
-        description: 'No activity for 2 months',
-        switch: true,
-        switchValue: currentHideInactiveSpaces.value,
-        onClick: setHideInactiveSpaces,
-      },
-    ],
-  },
-])
-
 const showNewSpaceDialog = ref(false)
-const spaceSortValues: SpaceSidebarSort[] = ['Recent activity', 'Alphabetical']
-const communitySpaceList = computed(() => {
-  return (spaces.data || []).filter((space) => {
-    return !space.archived_at && space.team === communityState.id
-  })
-})
+
+// The newest unseen "What's new" entry, until the dialog is opened or the card dismissed.
+const latestUnseenEntry = computed(() => unseenEntries.value[0])
+const changelogAction = { label: "See what's new", onClick: openChangelog }
+
 const activeSpaceId = computed(() => {
+  const route = activeRoute.value
   const routeName = route.name?.toString() || ''
   if (routeName.startsWith('Space') || routeName === 'Discussion') {
     return route.params.spaceId?.toString() || null
@@ -188,7 +200,13 @@ function openNewSpaceDialog() {
 }
 
 function spaceOptions(space: Space) {
+  let pinned = isSpacePinned(space.name)
   return [
+    {
+      label: pinned ? 'Unpin space' : 'Pin space',
+      icon: pinned ? PushPinSlash : PushPin,
+      onClick: () => toggleSpacePinned(space.name),
+    },
     {
       label: 'Mark all as read',
       icon: 'lucide-check',

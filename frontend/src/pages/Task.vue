@@ -1,10 +1,10 @@
 <template>
   <div>
-    <MobileHeader class="sm:hidden" :title="taskTitle">
-      <template #left>
-        <MobileBackButton :to="backRoute" :label="isSpaceTask ? 'Tasks' : 'My Tasks'" />
+    <PageHeaderMobile class="sm:hidden" :title="taskTitle">
+      <template #prefix>
+        <PageHeaderBackButton :fallback-route="backRoute" />
       </template>
-    </MobileHeader>
+    </PageHeaderMobile>
     <PageHeader class="hidden sm:flex">
       <SpaceBreadcrumbs
         v-if="space"
@@ -42,17 +42,25 @@
       />
     </PageHeader>
     <div>
-      <TaskDetail :taskId="taskId" />
+      <!-- Keyed so opening another task mounts a fresh view instead of reusing this one -->
+      <TaskDetail
+        :key="taskId"
+        :task-id="taskId"
+        :read-only-mode="Boolean(space?.archived_at) || $readOnlyMode"
+      />
     </div>
   </div>
 </template>
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute, type RouteLocationRaw } from 'vue-router'
-import { Breadcrumbs, usePageMeta } from 'frappe-ui'
-import MobileBackButton from '@/components/MobileBackButton.vue'
-import MobileHeader from '@/components/MobileHeader.vue'
-import PageHeader from '@/components/PageHeader.vue'
+import {
+  PageHeaderBackButton,
+  PageHeaderMobile,
+  PageHeader,
+  Breadcrumbs,
+  usePageMeta,
+} from 'frappe-ui'
 import SpaceBreadcrumbs from '@/components/SpaceBreadcrumbs.vue'
 import TaskDetail from '@/components/TaskDetail.vue'
 import { useTask } from '@/data/tasks'
@@ -68,7 +76,6 @@ const space = useSpace(() => task.doc?.project || props.spaceId)
 const route = useRoute()
 
 const taskTitle = computed(() => task.doc?.title || 'Task')
-const isSpaceTask = computed(() => Boolean(space.value || props.spaceId))
 const backRoute = computed<RouteLocationRaw>(() => {
   const spaceId = space.value?.name || props.spaceId
   const communityId = space.value?.team || props.communityId

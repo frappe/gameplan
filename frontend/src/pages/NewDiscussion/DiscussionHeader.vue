@@ -1,88 +1,90 @@
 <template>
-  <MobileHeader class="sm:hidden" :title="mobileTitle">
-    <template #left>
-      <MobileBackButton :to="{ name: 'Drafts' }" />
+  <PageHeaderMobile class="sm:hidden" :title="mobileTitle">
+    <template #prefix>
+      <PageHeaderBackButton :fallback-route="backRoute" />
     </template>
-    <template #right>
-      <div class="flex items-center gap-1">
-        <button
-          v-if="sessionUser.name == author.name"
-          type="button"
-          class="inline-flex size-8 shrink-0 items-center justify-center rounded text-ink-gray-7 transition hover:bg-surface-gray-2 active:bg-surface-gray-3"
-          aria-label="Delete draft"
-          title="Delete draft"
-          @click.prevent.stop="deleteDraft"
-        >
-          <span class="lucide-trash-2 size-4" aria-hidden="true" />
-        </button>
-        <Tooltip text="You cannot publish this draft" :disabled="sessionUser.name == author.name">
-          <Button
-            variant="solid"
-            size="md"
-            :loading="publishing"
-            @click="publish"
-            :disabled="sessionUser.name != author.name"
-          >
-            Publish
-          </Button>
-        </Tooltip>
-      </div>
+    <template #suffix>
+      <PublishControls v-if="sessionUser.name == author?.name" size="sm" />
     </template>
-  </MobileHeader>
+  </PageHeaderMobile>
 
   <PageHeader class="hidden sm:flex">
-    <Breadcrumbs
-      class="h-7"
-      :items="[
-        { label: 'Drafts', route: { name: 'Drafts' } },
-        {
-          label: isPersisted ? draftData.title : 'New Discussion',
-          route: discussionRoute,
-        },
-      ]"
-    />
+    <div class="flex min-w-0 items-center gap-2">
+      <Breadcrumbs
+        class="h-7"
+        :items="[
+          { label: 'Drafts', route: { name: 'Drafts' } },
+          {
+            label: draftLabel,
+            route: discussionRoute,
+          },
+        ]"
+      />
+      <Badge v-if="scheduledAt" :title="`Scheduled for ${scheduledAtLabel}`">
+        <template #prefix>
+          <span class="lucide-calendar-clock size-3.5" aria-hidden="true" />
+        </template>
+        {{ scheduledAtLabel }}
+      </Badge>
+    </div>
     <div class="flex shrink-0 items-center space-x-2">
       <DiscussionSpaceSelector />
-
-      <button
-        v-if="sessionUser.name == author.name"
-        type="button"
-        class="inline-flex size-8 shrink-0 items-center justify-center rounded text-ink-gray-7 transition hover:bg-surface-gray-2 active:bg-surface-gray-3"
-        aria-label="Delete draft"
-        title="Delete draft"
-        @click.prevent.stop="deleteDraft"
-      >
-        <span class="lucide-trash-2 size-4" aria-hidden="true" />
-      </button>
-      <Tooltip text="You cannot publish this draft" :disabled="sessionUser.name == author.name">
-        <Button
-          variant="solid"
-          :loading="publishing"
-          @click="publish"
-          :disabled="sessionUser.name != author.name"
-        >
-          Publish
-        </Button>
-      </Tooltip>
+      <PublishControls v-if="sessionUser.name == author?.name" />
     </div>
   </PageHeader>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useRoute } from 'vue-router'
-import { Breadcrumbs, Button, Tooltip } from 'frappe-ui'
-import MobileBackButton from '@/components/MobileBackButton.vue'
-import MobileHeader from '@/components/MobileHeader.vue'
-import PageHeader from '@/components/PageHeader.vue'
+import { useRoute, type RouteLocationRaw } from 'vue-router'
+import { PageHeaderBackButton, PageHeaderMobile, PageHeader, Breadcrumbs, Badge } from 'frappe-ui'
 import { useNewDiscussionContext } from './useNewDiscussion'
 import DiscussionSpaceSelector from './DiscussionSpaceSelector.vue'
+import PublishControls from './PublishControls.vue'
 
-const { isPersisted, draftData, sessionUser, author, deleteDraft, publish, publishing } =
-  useNewDiscussionContext()
+const {
+  isPersisted,
+  isDraftLoading,
+  draftLoadFailed,
+  draftData,
+  scheduledAt,
+  scheduledAtLabel,
+  sessionUser,
+  author,
+} = useNewDiscussionContext()
 
 const route = useRoute()
-const mobileTitle = computed(() => (isPersisted.value ? 'Draft' : 'New Discussion'))
+const mobileTitle = computed(() => (isPersisted.value ? 'Draft' : 'New discussion'))
+
+// A draft opened by name has no title until it loads, and may never have one: the crumb
+// says so rather than leave "Drafts /" dangling.
+const draftLabel = computed(() => {
+  if (!isPersisted.value) return 'New discussion'
+  if (isDraftLoading.value) return 'Loading…'
+  if (draftLoadFailed.value) return 'Draft'
+  return draftData.value?.title?.trim() || 'Untitled draft'
+})
+
+// Cold-load fallback only: with any in-app history the back button walks it instead.
+// A composer opened straight from a link belongs to a space, so send the user there.
+// Drafts is the last resort, for a draft that has not picked a space yet.
+const backRoute = computed<RouteLocationRaw>(() => {
+  const communityId = routeParam(route.params.communityId)
+  const spaceId = routeParam(route.query.spaceId) || draftData.value?.project
+
+  if (communityId && spaceId) {
+    return { name: 'SpaceDiscussions', params: { communityId, spaceId } }
+  }
+  if (communityId) {
+    return { name: 'Discussions', params: { communityId } }
+  }
+  return { name: 'Drafts' }
+})
+
+function routeParam(value: unknown): string | undefined {
+  const resolved = Array.isArray(value) ? value[0] : value
+  return typeof resolved === 'string' && resolved ? resolved : undefined
+}
 
 const discussionRoute = computed(() => {
   if (!route.params.communityId) {

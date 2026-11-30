@@ -4,6 +4,7 @@ import re
 import time
 
 import frappe
+from frappe import _
 from frappe.search.sqlite_search import (
 	MIN_RECENCY_BOOST,
 	RECENCY_DECAY_RATE,
@@ -19,6 +20,9 @@ from frappe.utils import cstr
 from gameplan.permissions import project_access_criterion
 
 INDEX_BUILD_FLAG = "discussions_index_in_progress"
+
+# Fields the search page can filter on. Any other key is refused.
+SEARCH_FILTER_FIELDS = frozenset({"owner", "project", "team", "doctype", "tags"})
 
 
 class GameplanSearch(SQLiteSearch):
@@ -131,6 +135,22 @@ class GameplanSearch(SQLiteSearch):
 		Return permission filters based on accessible projects.
 		"""
 		accessible_projects = self._get_accessible_projects()
+		# Frappe's SQLiteSearch overwrites a user filter when a permission filter uses
+		# the same field. An upstream intersection API still needs opening; until then,
+		# fold the selected spaces into Gameplan's permission filter so it only narrows.
+		requested_projects = getattr(self, "_requested_projects", None)
+		if requested_projects is not None:
+			requested_projects = {
+				cstr(project)
+				for project in (
+					requested_projects
+					if isinstance(requested_projects, list | tuple | set)
+					else [requested_projects]
+				)
+			}
+			accessible_projects = [
+				project for project in accessible_projects if cstr(project) in requested_projects
+			]
 
 		if not accessible_projects:
 			# No accessible projects - return impossible condition
@@ -278,15 +298,50 @@ class GameplanSearch(SQLiteSearch):
 		"""
 		Enhanced search method that handles tag filtering using LIKE operations.
 		"""
-		# Convert tag filters to LIKE filters for the parent search
-		if filters and "tags" in filters:
-			tag_filters = filters.pop("tags")
-			if tag_filters and isinstance(tag_filters, list) and len(tag_filters) > 0:
-				# Convert to LIKE filter format for space-separated tag matching
-				filters["tags"] = ["LIKE", tag_filters]
+		if filters and not isinstance(filters, dict):
+			frappe.throw(_("Search filters must be an object"), frappe.ValidationError)
+		filters = filters.copy() if filters else {}
+		unknown = set(filters) - SEARCH_FILTER_FIELDS
+		if unknown:
+			frappe.throw(
+				_("Cannot filter search by {0}").format(", ".join(sorted(map(str, unknown)))),
+				frappe.ValidationError,
+			)
+		self._requested_projects = filters.get("project")
+		try:
+			# Convert tag filters to LIKE filters for the parent search
+			if "tags" in filters:
+				tag_filters = filters.pop("tags")
+				if tag_filters and isinstance(tag_filters, list) and len(tag_filters) > 0:
+					# Convert to LIKE filter format for space-separated tag matching
+					filters["tags"] = ["LIKE", tag_filters]
 
-		# Call parent search with the converted filters
-		return super().search(query, title_only, filters)
+			# Call parent search with the converted filters
+			result = super().search(query, title_only, filters)
+		finally:
+			del self._requested_projects
+		self._add_reference_titles(result.get("results", []))
+		return result
+
+	def _add_reference_titles(self, results):
+		"""Set `reference_title` on comment results: the title of the post the comment is on."""
+		names_by_doctype = {}
+		for row in results:
+			if row.get("doctype") == "GP Comment" and row.get("reference_doctype"):
+				names_by_doctype.setdefault(row["reference_doctype"], set()).add(row["reference_name"])
+
+		titles = {}
+		for doctype, names in names_by_doctype.items():
+			# Results are already limited to spaces the user can see, so their parents are too.
+			for name, title in frappe.get_all(
+				doctype, filters={"name": ("in", list(names))}, fields=["name", "title"], as_list=True
+			):
+				titles[(doctype, cstr(name))] = title
+
+		for row in results:
+			key = (row.get("reference_doctype"), cstr(row.get("reference_name")))
+			if key in titles:
+				row["reference_title"] = titles[key]
 
 	def get_filter_options(self):
 		"""
@@ -318,7 +373,6 @@ class GameplanSearch(SQLiteSearch):
                 WHERE project IN ({})
                 GROUP BY owner
                 ORDER BY count DESC
-                LIMIT 20
             """.format(",".join(["?"] * len(accessible_projects)))
 			authors = conn.execute(authors_query, accessible_projects).fetchall()
 
@@ -402,7 +456,57 @@ class GameplanSearchIndexMissingError(SQLiteSearchIndexMissingError):
 	pass
 
 
-def build_index():
-	"""Build search index in the current process."""
+def enqueue_comment_reindex_on_move(doc):
+	"""Queue `reindex_comments` for `doc` when this save moved it to another space.
+
+	Call from `on_update`. A new document has no comments yet, so inserts are skipped."""
+	if not doc.get_doc_before_save() or not doc.has_value_changed("project"):
+		return
+
+	frappe.enqueue(
+		"gameplan.search_sqlite.reindex_comments",
+		reference_doctype=doc.doctype,
+		reference_name=doc.name,
+		enqueue_after_commit=True,
+		now=frappe.in_test,
+	)
+
+
+def reindex_comments(reference_doctype, reference_name):
+	"""Re-index every comment on a document. A comment's space and community come from
+	its parent, so they go stale in the index when the parent moves to another space."""
 	search = GameplanSearch()
+	if not (search.is_search_enabled() and search.index_exists()):
+		return
+
+	comments = frappe.get_all(
+		"GP Comment",
+		filters={
+			"reference_doctype": reference_doctype,
+			"reference_name": reference_name,
+			"deleted_at": ("is", "not set"),
+		},
+		pluck="name",
+	)
+	for name in comments:
+		search.index_doc("GP Comment", name)
+
+
+def rebuild_index():
+	"""Rebuild the search index from scratch in the current process.
+
+	Dropping the file first is what makes this a *re*build. ``SQLiteSearch.build_index``
+	only issues ``DELETE FROM search_fts`` on the fresh-file path — the ``DELETE`` is
+	guarded by ``temp_db_path``, which is set only when ``index_exists()`` is false — so
+	calling it over an existing index upserts the current database on top of whatever
+	the index already held. Every row for a document that has since been deleted
+	survives, which is how an index ends up with orders of magnitude more rows than the
+	site has documents.
+
+	Callers are the flows that have just replaced the entire corpus (demo reseed, UI
+	test scenario reset), so a stale row is never merely out of date — it points at a
+	document that no longer exists.
+	"""
+	search = GameplanSearch()
+	search.drop_index()
 	search.build_index()

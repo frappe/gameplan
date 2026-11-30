@@ -1,48 +1,56 @@
 <template>
-  <div class="fixed inset-0 flex flex-col overflow-hidden touch-none">
-    <div id="pageHeaderTarget" class="standalone:pt-[env(safe-area-inset-top)]" />
+  <MobileShell>
+    <ReadOnlyBanner v-if="readOnlyMode" />
+    <slot />
 
-    <div
-      id="scrollContainer"
-      class="flex-1 overflow-y-auto overscroll-auto bg-surface-base [-webkit-overflow-scrolling:touch]"
-    >
-      <ReadOnlyBanner v-if="readOnlyMode" />
-      <slot />
-    </div>
-
-    <div
-      v-if="!isNewCommentOpen"
-      class="shrink-0 border-t border-outline-gray-2 bg-surface-elevation-2 standalone:pb-4"
-    >
-      <div class="grid grid-cols-4">
-        <button
-          v-for="tab in tabs"
-          :key="tab.name"
-          type="button"
-          :aria-label="tab.name"
-          class="flex min-h-14 flex-col items-center justify-center gap-1 py-2 transition active:scale-95"
-          @click="onTabClick(tab)"
-        >
-          <UserAvatar
-            v-if="tab.name === 'You' && sessionUser.name"
-            :user="sessionUser.name"
-            class="size-6"
-            :class="tab.isActive ? 'ring-2 ring-outline-gray-4' : ''"
-          />
-          <span
-            v-else
-            :class="[tab.icon, 'size-6', tab.isActive ? 'text-ink-gray-8' : 'text-ink-gray-5']"
-          />
-          <span
-            class="text-xs-medium"
-            :class="tab.isActive ? 'text-ink-gray-8' : 'text-ink-gray-5'"
-          >
-            {{ tab.name }}
-          </span>
-        </button>
-      </div>
-    </div>
-  </div>
+    <template #nav>
+      <MobileNav v-if="!hideMobileNav">
+        <MobileNavItem
+          label="Home"
+          icon="lucide-home"
+          :route="{ name: 'Home' }"
+          :active="isHomeRoute"
+        />
+        <MobileNavItem
+          label="Notifications"
+          icon="lucide-bell"
+          :route="{ name: 'Notifications' }"
+          :active="activeRoute.name === 'Notifications'"
+        />
+        <MobileNavItem
+          label="Search"
+          icon="lucide-search"
+          :route="{ name: 'Search' }"
+          :active="activeRoute.name === 'Search'"
+        />
+        <MobileNavItem label="You" :route="{ name: 'More' }" :active="isMoreRoute">
+          <template #default="{ active }">
+            <span class="relative flex">
+              <UserAvatar
+                v-if="sessionUser.name"
+                :user="sessionUser.name"
+                class="size-6"
+                :class="active ? 'ring-2 ring-outline-gray-4' : ''"
+              />
+              <span
+                v-else
+                class="lucide-menu size-6"
+                :class="active ? 'text-ink-gray-8' : 'text-ink-gray-5'"
+                aria-hidden="true"
+              />
+              <!-- The bar-coloured padding cuts the dot out of the avatar, as on the desktop rail. -->
+              <span
+                v-if="hasUnseenEntries"
+                class="absolute -right-1 -top-1 rounded-full bg-surface-elevation-2 p-0.5"
+              >
+                <UnseenDot />
+              </span>
+            </span>
+          </template>
+        </MobileNavItem>
+      </MobileNav>
+    </template>
+  </MobileShell>
 </template>
 
 <script setup lang="ts">
@@ -51,66 +59,51 @@ defineOptions({
 })
 
 import { computed } from 'vue'
-import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
-import { isNewCommentOpen } from '@/data/newComment'
+import { useRoute, useRouter } from 'vue-router'
+import { MobileShell, MobileNav, MobileNavItem } from 'frappe-ui'
 import { useSessionUser } from '@/data/users'
-import { scrollTo } from '@/utils/scrollContainer'
 import ReadOnlyBanner from './ReadOnlyBanner.vue'
 import UserAvatar from './UserAvatar.vue'
+import UnseenDot from './Changelog/UnseenDot.vue'
+import { hasUnseenEntries } from '@/data/changelog'
 import { readOnlyMode } from '@/data/readOnlyMode'
-
-interface MobileTab {
-  name: 'Home' | 'Notifications' | 'Search' | 'You'
-  icon: string
-  route: RouteLocationRaw
-  isActive: boolean
-}
+import { useActiveNavRoute } from '@/utils/navigationTarget'
 
 const route = useRoute()
 const router = useRouter()
 const sessionUser = useSessionUser()
+// The tab bar lights up the tapped tab at once; `route` is where the page actually is.
+const activeRoute = useActiveNavRoute()
 
-const onCommunityRoute = computed(() => route.matched.some((record) => record.meta?.communityScope))
-const isHomeRoute = computed(() => {
-  return route.name === 'Home' || onCommunityRoute.value
+// The app mounts before the first navigation settles, so on a reload `route` is still
+// the empty start location and its meta says nothing. Read the meta off the URL being
+// loaded until then, or the nav shows for a moment on a page that hides it.
+const hideMobileNav = computed(() => {
+  const current = route.matched.length ? route : router.resolve(router.options.history.location)
+  return Boolean(current.meta.hideMobileNav)
 })
 
-const tabs = computed<MobileTab[]>(() => [
-  {
-    name: 'Home',
-    icon: 'lucide-home',
-    route: { name: 'Home' },
-    isActive: isHomeRoute.value,
-  },
-  {
-    name: 'Notifications',
-    icon: 'lucide-bell',
-    route: { name: 'Notifications' },
-    isActive: route.name === 'Notifications',
-  },
-  {
-    name: 'Search',
-    icon: 'lucide-search',
-    route: { name: 'Search' },
-    isActive: route.name === 'Search',
-  },
-  {
-    name: 'You',
-    icon: 'lucide-menu',
-    route: { name: 'More' },
-    isActive: isMoreRoute(),
-  },
-])
+const onCommunityRoute = computed(() =>
+  activeRoute.value.matched.some((record) => record.meta?.communityScope),
+)
 
-function isMoreRoute() {
-  const name = route.name?.toString() || ''
+// Home stays lit across every community route and the All Discussions feed, not just the
+// Home page — tapping it still navigates home (MobileNavItem decides scroll-vs-navigate off the current route).
+const isHomeRoute = computed(() => {
+  const name = activeRoute.value.name?.toString() || ''
+  return ['Home', 'AllDiscussions', 'AllDiscussionsTab'].includes(name) || onCommunityRoute.value
+})
+
+// "You" spans the whole More section (profile, pages, tasks, bookmarks, drafts,
+// and the settings pages the More menu links to).
+const isMoreRoute = computed(() => {
+  const name = activeRoute.value.name?.toString() || ''
   return [
     'More',
     'Bookmarks',
     'People',
     'PersonProfile',
     'PersonProfileProfile',
-    'PersonProfileAboutMe',
     'PersonProfilePosts',
     'PersonProfileReplies',
     'MyPages',
@@ -118,23 +111,8 @@ function isMoreRoute() {
     'MyTasks',
     'Task',
     'Drafts',
-    'Spaces',
-    'CommunitySpaces',
-    'CommunityMembers',
+    'SettingsTab',
+    'SettingsCommunity',
   ].includes(name)
-}
-
-function onTabClick(tab: MobileTab) {
-  if (tab.name === 'Home' && route.name !== 'Home') {
-    router.push(tab.route)
-    return
-  }
-
-  if (tab.isActive) {
-    scrollTo({ top: 0, behavior: 'smooth' })
-    return
-  }
-
-  router.push(tab.route)
-}
+})
 </script>

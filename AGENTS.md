@@ -1,55 +1,107 @@
 # Gameplan
 
-Async-first discussions tool for remote teams. Frappe (Python) backend + Vue 3 / TypeScript SPA frontend.
+Async-first discussions tool for remote teams. Frappe (Python) backend + Vue 3 /
+TypeScript SPA served at `/g`.
 
-## Architecture
+Backend in `gameplan/`, frontend in `frontend/src/` (`components/`, `pages/`,
+`data/` for fetching composables, `utils/`).
 
-- **Dual app**: Frappe app serving a Vue SPA at the `/g` route via `gameplan/www/g.py` (boot data) and `gameplan/api.py` (whitelisted endpoints). Real-time via Socket.IO.
-- **Backend**: DocTypes in `gameplan/gameplan/doctype/`. MariaDB. Full-text search via SQLite FTS5 (`gameplan.search_sqlite.GameplanSearch`, wired in `hooks.py`).
-- **Frontend**: `frontend/src/` — `components/` (shared), `pages/`, `data/` (fetching composables), `utils/`. Vue Router under `/g/`. No state libraries (use `ref`/`computed`).
-- **frappe-ui**: local copy in `./frappe-ui/` (git submodule). TS types auto-generated from the doctype list in `frontend/vite.config.ts`.
+**The code is the source of truth for conventions.** It is consistent — find the
+nearest precedent and copy it. This file covers only what the code cannot tell you.
+Where a trap or policy below contradicts the precedent you found, this file wins.
 
-## Product language vs. schema
+## Naming: product vs schema
 
-UI/product language is **Community** and **Space**; the schema still uses old names. Use Community/Space in app/UI code; the doctype names stay as-is until a migration is planned.
+New code, UI copy and commit messages say **Space** and **Community**. The schema
+still carries the old names. Do not rename the doctypes.
 
-- `GP Project` = **Space** (holds discussions, tasks, pages)
-- `GP Team` = **Community** (groups spaces; "Category" in older UI)
-- Other core doctypes: `GP Discussion`, `GP Comment`, `GP Page`, `GP Task`, `GP User Profile`
+- `GP Project` = Space
+- `GP Team` = Community
 
-## Commands
+## Where the non-obvious things live
 
-Local dev site is `gameplan-demo.test` (CI uses `gameplan.test`).
+- Boot data: `gameplan/www/g.py`. Whitelisted endpoints: `gameplan/api.py`, plus
+  document methods on the doctype classes.
+- Permissions: `gameplan/permissions.py` and the `has_permission` hooks in `hooks.py`.
+- Full-text search: `gameplan/search_sqlite.py` (SQLite FTS5 in its own per-site
+  file), registered once in `hooks.py`. Async index queue drained by cron.
+- Patches sit next to their doctype in `gameplan/gameplan/doctype/<dt>/patches/`,
+  registered in `gameplan/patches.txt`. App-level `gameplan/patches/` is for
+  cross-doctype work only.
+- Shared UI states: `errorText()` and `fullTimestamp()` in `frontend/src/utils`,
+  `LoadError`, `EmptyStateBox` (icon, title, description props) and `NotFound`
+  (`pages/NotFound.vue`). A failed load shows `LoadError` with Retry, never raw
+  server text.
+- UI state screenshots: `frontend/ui-states/` walks one XState machine per flow
+  in `flows/` with Playwright and writes a PNG per state to `out/`. Run one flow
+  at a time against a throwaway dev site; each path wipes its Gameplan data.
+  `playwright.config.ts` lists the environment it needs.
 
-- `yarn dev` — Vite frontend on :8080 (unlinks local frappe-ui, uses published package)
-- `yarn dev:frappe-ui` — same, but symlinks `node_modules/frappe-ui` → `./frappe-ui/` for library work
-- `yarn build` / `bench start` (from `frappe-bench/`) — build frontend / run backend
-- Backend tests: `bench --site gameplan-demo.test run-tests --app gameplan` (or `--module <path>`, `--test <method>`).
-- E2E: `cd frontend && yarn test` (Cypress, specs in `frontend/cypress/e2e/`). **Always run Cypress against the demo site `gameplan-demo.test`, never another local site** — specs call `gameplan.test_api.clear_data`, which deletes ALL Gameplan data on whichever site the request resolves to. Requires `enable_ui_tests: 1` in that site's `site_config.json`. Before running, confirm the local `frappe serve` actually resolves `gameplan-demo.test:8000` to the demo site (host aliasing can route it to the default/dev site and wipe real data).
-- frappe-ui units: `cd frappe-ui && yarn test` (Vitest)
-- Lint: `pre-commit run --all-files` (ruff for Python — tabs, double quotes, line 110; Prettier for frontend)
+## Traps
 
-## Frontend conventions
+- **The vendored `./frappe-ui/` is not the version that runs.** The submodule is on
+  beta.28, far behind the release `frontend/package.json` pins. `yarn dev:frappe-ui` symlinks the
+  stale checkout. Read `frontend/node_modules/frappe-ui/` for current library
+  source; use `./frappe-ui/` only when doing library work.
+- **Cypress wipes the entire site**, not the records a spec created — `resetData`
+  calls `gameplan.ui_test_helpers.reset`. Point it at a disposable site, nothing else.
+- **Colour shades**: in Gameplan code use gray tokens. Amber survives in
+  `ReactionsDesktop.vue`, `ReactionsMobile.vue` and the `DiscussionRow.vue` unread
+  badge, and the "What's new" dot (`UnseenDot.vue`) is orange — the exception, not a licence to add more. frappe-ui's own components do
+  ship colour (the Rail unread badge is `theme="red"`); that is the library's call
+  and not a precedent for new Gameplan markup. Unread is drawn amber, red and gray
+  in three different places, so match the rule here, not the nearest neighbour.
+- **On a SQLite site, backend tests fail intermittently while a dev server is
+  running** — both hold the same DB file. Symptom is dozens of
+  `QueryDeadlockError: database is locked`, never an assertion failure. Stop the
+  server or re-run; do not debug it as a real failure.
 
-- `<script setup lang="ts">` + Composition API. Small component → single file; large → folder with `index.ts`.
-- Prefer `useTemplateRef` over `ref`/`querySelector` for DOM access.
-- **Data fetching**: only frappe-ui's `useList` / `useDoc` / `useCall` — never `useFetch`. Examples in `frontend/src/data/`.
-- **Styling / design / Tailwind**: follow `./frappe-ui/skills/frappe-ui/SKILL.md` (components + semantic design tokens). Gameplan rule: **gray shades only — never color shades, even for primary states.**
-- @vueuse/core is available — prefer it over custom implementations.
+## Policy
 
-## Backend conventions
+- Fix a `frappe` or `frappe-ui` bug upstream, not with a Gameplan workaround. A local
+  workaround needs a comment naming the upstream PR that removes it.
+- Verify UI work in a browser before calling it done. Screenshots belong in the PR as
+  GitHub attachments, never in the repo. The one exception is changelog media, below.
+- A change that people will notice, such as a new feature or a visible change to how
+  something works, adds a "What's new" entry in the same pull request. Bug fixes,
+  refactors and small polish do not. Add `frontend/src/changelog/<slug>.md` with
+  `title`, `version: unreleased` and `media` in the front matter, and one or two plain
+  sentences that say what people can now do and where to find it. The release workflow
+  stamps the version and date; never write them by hand. `frontend/src/data/changelog.ts`
+  documents the format.
+- Changelog media is a short clip of the real flow, recorded twice: `<slug>.mp4` for light
+  and `<slug>.dark.mp4` for dark. Frame it on a neutral gray background, zoom to the part
+  that changes, and keep each file near 2 MB (1280 wide, H.264). A raw screen recording is
+  not good enough.
+- Keep the agent guide in `gameplan/mcp.py` current. Frappe's MCP server sends it to
+  every assistant, and most members' assistants cannot look methods up (method discovery
+  is for System Users only). When a change renames, removes or changes the arguments of
+  something the guide names, or adds an action assistants should use, update the guide in
+  the same change. Give each new whitelisted method a one-line docstring.
+- Do not change `__version__` in `gameplan/__init__.py`. Every merge to `develop` is
+  released by `.github/workflows/release.yml`, which commits the next version itself.
+  Only the maintainer sets a version by hand, such as 1.0.0.
+- Ship tier: prod
 
-- Prefer `frappe.qb.get_query()` over `frappe.db.get_all()` (pass `ignore_permissions=False` when checks are needed).
-- Prefer `frappe.qb` for writing database patches as well.
-- Permissions: `has_permission` hooks in `hooks.py` (e.g. `GP Page`); community/space membership gates access.
-- Debugging: add `def execute():` to a file like `gameplan/debug.py`, run via `bench --site gameplan-demo.test execute gameplan.debug.execute`.
+## Environment
 
-## Code comments
+Site names and ports vary per bench. Resolve them, do not assume.
 
-Explain *why*, not *what*. JSDoc/TSDoc for complex functions/composables. No comments for self-explanatory code.
-
-## Codebase health
-
-- When editing code, always find opportunities to refactor code and leave it better than it was before
-- Prefer generic components and utilities if code is repeated in multiple areas
-- Prefer simpler code over complex
+- Sites: `ls sites/`. Use a site whose data is expendable, and confirm that with the
+  human if you do not already know. `"allow_tests": true` permits tests; it does not
+  promise the data is disposable, and several sites can carry it. See the Cypress
+  trap above for the blast radius.
+- Vite dev port is `8080 + (webserver_port - 8000)`, read from
+  `sites/common_site_config.json`.
+- Backend tests: `bench --site <site> run-tests --app gameplan` (also `--module`,
+  `--test`).
+- E2E: `cd frontend && yarn test`. Needs a dev server (`bench start`, or
+  `DEV_SERVER=1 bench serve`) plus `allow_tests`, `enable_ui_tests: 1` and
+  `developer_mode: 1` in `site_config.json`. `enable_ui_tests` is read through
+  `cint`, so `"true"` counts as off.
+- Lint: `pre-commit run --all-files` (ruff: tabs, double quotes, line 110).
+- Debug: add `def execute():` to `gameplan/debug.py`, run
+  `bench --site <site> execute gameplan.debug.execute`.
+- Sign in as another user: `bench browse --site <site> --user <u> --sid` (needs
+  `developer_mode`). In the app, dev builds add "Switch user" to the account menu
+  and the mobile You page (`DevUserList.vue`); needs `enable_dev_user_switcher: 1`.

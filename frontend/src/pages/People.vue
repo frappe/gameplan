@@ -2,29 +2,41 @@
   <div class="flex h-full flex-col">
     <div class="flex flex-1">
       <div class="w-full">
-        <MobileHeader class="sm:hidden" title="People">
-          <template #left>
-            <MobileBackButton :to="{ name: 'More' }" />
+        <PageHeaderMobile class="sm:hidden" title="People">
+          <template #prefix>
+            <PageHeaderBackButton :fallback-route="{ name: 'More' }" />
           </template>
-          <template #right>
+          <template #suffix>
             <Button
               v-if="isAdmin"
               variant="ghost"
               size="md"
-              icon="lucide-user-plus-2"
+              icon="lucide-user-plus"
               label="Invite"
-              @click="showSettingsDialog('Invites')"
+              @click="showInviteDialog = true"
             />
           </template>
-        </MobileHeader>
+        </PageHeaderMobile>
         <PageHeader class="hidden sm:flex">
           <Breadcrumbs :items="[{ label: 'People', route: { name: 'People' } }]" />
           <div class="h-7"></div>
         </PageHeader>
         <div class="mx-auto w-full body-container pt-6">
           <div class="flex items-center justify-between">
-            <h2 class="text-3xl-semibold text-ink-gray-7">{{ people.length }} members</h2>
+            <!-- The count waits for the list: "0 members" while loading reads as an empty site. -->
+            <h2 class="text-2xl-semibold text-ink-gray-7">
+              <template v-if="phase !== 'loading' && phase !== 'failed'">
+                {{ peopleList.length }} {{ peopleList.length === 1 ? 'member' : 'members' }}
+              </template>
+              <template v-else>Members</template>
+            </h2>
             <div class="flex items-center gap-2">
+              <Select
+                class="shrink-0 !w-fit"
+                align="end"
+                :options="peopleSortOptions"
+                v-model="sortField"
+              />
               <TextInput
                 class="hidden sm:block"
                 type="text"
@@ -36,30 +48,14 @@
                   <span class="lucide-search w-4 text-ink-gray-5" />
                 </template>
               </TextInput>
-              <Select
-                class="!w-fit"
-                :options="[
-                  { label: 'Name', value: 'full_name asc' },
-                  { label: 'Last updated', value: 'modified desc' },
-                  { label: 'Posts', value: 'posts' },
-                  { label: 'Replies', value: 'replies' },
-                  { label: 'Reactions received', value: 'reactions_received' },
-                ]"
-                v-model="orderBy"
-              >
-                <template #prefix>
-                  <span class="lucide-arrow-down-up w-4 text-ink-gray-5" />
-                </template>
-              </Select>
               <Button
                 v-if="isAdmin"
                 class="hidden sm:inline-flex"
                 variant="solid"
-                icon-left="lucide-user-plus-2"
-                @click="showSettingsDialog('Invites')"
-              >
-                Invite
-              </Button>
+                icon-left="lucide-user-plus"
+                label="Invite"
+                @click="showInviteDialog = true"
+              />
             </div>
           </div>
           <div class="sm:hidden mt-4">
@@ -75,41 +71,106 @@
               </template>
             </TextInput>
           </div>
-          <div class="mt-4 pb-16 -mx-3">
-            <div
-              class="hidden h-8 items-center px-3 text-sm text-ink-gray-5 sm:grid sm:grid-cols-[minmax(8rem,1fr)_repeat(4,5.5rem)] sm:gap-6"
+          <LoadError
+            v-if="phase === 'failed'"
+            class="mt-4"
+            :message="errorText(people.error, 'Could not load people.')"
+            @retry="people.reload()"
+          />
+          <EmptyStateBox
+            v-else-if="phase === 'empty' || phase === 'noMatch'"
+            class="mt-4"
+            :icon="phase === 'noMatch' ? 'lucide-search-x' : 'lucide-users'"
+            :title="phase === 'noMatch' ? 'No members match your search' : 'No members yet'"
+          />
+          <!-- -mx-3 lets the rows' hover surface reach past the text column. -->
+          <div v-else class="mt-4 pb-16 -mx-3">
+            <template v-if="phase === 'loading'">
+              <ListRowSkeleton
+                v-for="index in skeletonRowCount"
+                :key="index"
+                :show-separator="index < skeletonRowCount"
+                label="Loading member"
+              />
+            </template>
+            <!-- Desktop: header + numeric columns. The avatar gets its own track so
+                 the inset divider starts at the name text (grid line 2). -->
+            <List
+              v-else
+              class="max-sm:hidden list-gap-3"
+              :columns="['2.5rem', 'minmax(8rem,1fr)', '6.25rem', '6.25rem', '6.25rem', '6.25rem']"
+              divider="inset"
             >
-              <div>Member</div>
-              <div class="text-right">Posts</div>
-              <div class="text-right">Replies</div>
-              <div class="flex items-center justify-end gap-1.5">
-                <ReactionFaceIcon class="size-4 text-ink-gray-5" aria-hidden="true" />
-                <span>Received</span>
-              </div>
-              <div class="flex items-center justify-end gap-1.5">
-                <ReactionFaceIcon class="size-4 text-ink-gray-5" aria-hidden="true" />
-                <span>Given</span>
-              </div>
-            </div>
-            <template v-for="user in people" :key="user.name">
-              <router-link
-                :to="{
+              <!-- px-3 matches the interactive rows' default horizontal padding. -->
+              <ListHeader class="px-3">
+                <ListHeaderCellSort
+                  class="col-span-2"
+                  :direction="directionFor('full_name')"
+                  @click="sortPeopleBy('full_name')"
+                >
+                  Member
+                  <template #sort-indicator><span /></template>
+                </ListHeaderCellSort>
+                <ListHeaderCellSort
+                  align="end"
+                  :direction="directionFor('discussions_count')"
+                  @click="sortPeopleBy('discussions_count')"
+                >
+                  Posts
+                  <template #sort-indicator><span /></template>
+                </ListHeaderCellSort>
+                <ListHeaderCellSort
+                  align="end"
+                  :direction="directionFor('comments_count')"
+                  @click="sortPeopleBy('comments_count')"
+                >
+                  Replies
+                  <template #sort-indicator><span /></template>
+                </ListHeaderCellSort>
+                <ListHeaderCellSort
+                  align="end"
+                  :direction="directionFor('reactions_received')"
+                  @click="sortPeopleBy('reactions_received')"
+                >
+                  <template #prefix>
+                    <ReactionFaceIcon class="size-4 text-ink-gray-5" aria-hidden="true" />
+                  </template>
+                  Received
+                  <template #sort-indicator><span /></template>
+                </ListHeaderCellSort>
+                <ListHeaderCellSort
+                  align="end"
+                  :direction="directionFor('reactions_given')"
+                  @click="sortPeopleBy('reactions_given')"
+                >
+                  <template #prefix>
+                    <ReactionFaceIcon class="size-4 text-ink-gray-5" aria-hidden="true" />
+                  </template>
+                  Given
+                  <template #sort-indicator><span /></template>
+                </ListHeaderCellSort>
+              </ListHeader>
+              <ListRow
+                v-for="user in peopleList"
+                :key="user.name"
+                :route="{
                   name: 'PersonProfileProfile',
                   params: {
                     personId: user.name,
                   },
                 }"
-                class="flex sm:grid sm:grid-cols-[minmax(8rem,1fr)_repeat(4,5.5rem)] sm:gap-6 sm:items-center sm:rounded px-3 py-2 sm:h-15 sm:hover:bg-surface-gray-2 duration-150 active:bg-surface-gray-2 transition-colors"
-                exact-active-class="!bg-surface-gray-2"
+                class="h-15"
               >
-                <div class="flex w-full min-w-0 items-center">
+                <ListCell>
                   <UserAvatarWithHover :user="user.user" size="2xl" />
-                  <div class="ml-3 min-w-0 flex-1">
+                </ListCell>
+                <ListCell>
+                  <div class="min-w-0 flex-1">
                     <div class="flex items-center space-x-2">
                       <div class="text-base-medium text-ink-gray-8">
-                        {{ $user(user.user).full_name }}
+                        {{ useUser(user.user).full_name }}
                       </div>
-                      <Badge v-if="$user(user.user).isGuest">Guest</Badge>
+                      <Badge v-if="useUser(user.user).isGuest">Guest</Badge>
                     </div>
                     <div
                       v-if="user.bio"
@@ -117,164 +178,203 @@
                     >
                       {{ user.bio }}
                     </div>
+                  </div>
+                </ListCell>
+                <ListCell class="justify-end">
+                  <router-link
+                    class="text-base text-ink-gray-5 hover:text-ink-gray-8"
+                    :to="{
+                      name: 'PersonProfilePosts',
+                      params: { personId: user.name },
+                    }"
+                    @click.prevent
+                  >
+                    {{ user.discussions_count }}
+                  </router-link>
+                </ListCell>
+                <ListCell class="justify-end">
+                  <router-link
+                    class="text-base text-ink-gray-5 hover:text-ink-gray-8"
+                    :to="{
+                      name: 'PersonProfileReplies',
+                      params: { personId: user.name },
+                    }"
+                    @click.prevent
+                  >
+                    {{ user.comments_count }}
+                  </router-link>
+                </ListCell>
+                <ListCell class="justify-end text-base text-ink-gray-5">
+                  {{ user.reactions_received }}
+                </ListCell>
+                <ListCell class="justify-end text-base text-ink-gray-5">
+                  {{ user.reactions_given }}
+                </ListCell>
+              </ListRow>
+            </List>
+
+            <!-- Mobile: avatar + details, stats inline under the name. The avatar
+                 track keeps the inset divider starting at the name text. -->
+            <List
+              v-if="phase === 'rows'"
+              class="sm:hidden list-gap-3"
+              :columns="['2.5rem', 'minmax(0,1fr)']"
+              divider="inset"
+            >
+              <ListRow
+                v-for="user in peopleList"
+                :key="user.name"
+                :route="{
+                  name: 'PersonProfileProfile',
+                  params: {
+                    personId: user.name,
+                  },
+                }"
+                class="py-2"
+              >
+                <ListCell>
+                  <UserAvatarWithHover :user="user.user" size="2xl" />
+                </ListCell>
+                <ListCell>
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-center space-x-2">
+                      <div class="text-base-medium text-ink-gray-8">
+                        {{ useUser(user.user).full_name }}
+                      </div>
+                      <Badge v-if="useUser(user.user).isGuest">Guest</Badge>
+                    </div>
                     <div
-                      class="sm:hidden mt-1.5 flex items-center space-x-1 text-base text-ink-gray-5"
+                      v-if="user.bio"
+                      class="mt-1.5 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-base text-ink-gray-5"
                     >
+                      {{ user.bio }}
+                    </div>
+                    <div class="mt-1.5 flex items-center space-x-1 text-base text-ink-gray-5">
                       <span>{{ user.discussions_count }} posts</span>
                       <span class="text-ink-gray-4">&middot;</span>
                       <span>{{ user.comments_count }} replies</span>
                     </div>
                   </div>
-                </div>
-                <router-link
-                  class="hidden items-center justify-end text-base text-ink-gray-5 hover:text-ink-gray-8 sm:flex"
-                  :to="{
-                    name: 'PersonProfilePosts',
-                    params: { personId: user.name },
-                  }"
-                  @click.prevent
-                >
-                  {{ user.discussions_count }}
-                </router-link>
-                <router-link
-                  class="hidden items-center justify-end text-base text-ink-gray-5 hover:text-ink-gray-8 sm:flex"
-                  :to="{
-                    name: 'PersonProfileReplies',
-                    params: { personId: user.name },
-                  }"
-                  @click.prevent
-                >
-                  {{ user.comments_count }}
-                </router-link>
-                <span class="hidden items-center justify-end text-base text-ink-gray-5 sm:flex">
-                  {{ user.reactions_received }}
-                </span>
-                <span class="hidden items-center justify-end text-base text-ink-gray-5 sm:flex">
-                  {{ user.reactions_given }}
-                </span>
-              </router-link>
-              <div class="mx-2 border-b"></div>
-            </template>
-            <div class="p-3" v-if="$resources.profiles.hasNextPage">
-              <Button
-                @click="$resources.profiles.next()"
-                :loading="$resources.profiles.list.loading"
-              >
-                Load more
-              </Button>
+                </ListCell>
+              </ListRow>
+            </List>
+
+            <div class="p-3" v-if="phase === 'rows' && people.hasNextPage">
+              <Button @click="people.next" :loading="people.loading"> Load more </Button>
             </div>
           </div>
         </div>
       </div>
     </div>
+    <InvitePeople v-if="isAdmin" v-model:open="showInviteDialog" />
   </div>
 </template>
-<script>
-import { computed } from 'vue'
-import { Breadcrumbs, Badge, Button, Input, Select, TextInput } from 'frappe-ui'
-import MobileBackButton from '@/components/MobileBackButton.vue'
-import MobileHeader from '@/components/MobileHeader.vue'
-import PageHeader from '@/components/PageHeader.vue'
-import { showSettingsDialog } from '@/components/Settings'
-import { isGameplanAdmin } from '@/data/users'
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import {
+  PageHeaderBackButton,
+  PageHeaderMobile,
+  PageHeader,
+  Breadcrumbs,
+  Badge,
+  Button,
+  Select,
+  TextInput,
+  usePageMeta,
+} from 'frappe-ui'
+import { List, ListCell, ListHeader, ListHeaderCellSort, ListRow } from 'frappe-ui/list'
+import InvitePeople from '@/components/Settings/InvitePeople.vue'
+import { isGameplanAdmin, useSessionUser, useUser } from '@/data/users'
+import {
+  people,
+  peopleSortDirection,
+  peopleSortField,
+  peopleSortOptions,
+  sortPeopleBy,
+  type PeopleSortField,
+} from '@/data/people'
+import EmptyStateBox from '@/components/EmptyStateBox.vue'
+import ListRowSkeleton from '@/components/ListRowSkeleton.vue'
+import LoadError from '@/components/LoadError.vue'
 import UserAvatarWithHover from '@/components/UserAvatarWithHover.vue'
 import ReactionFaceIcon from '@/components/ReactionFaceIcon.vue'
+import { errorText } from '@/utils'
 
-export default {
+defineOptions({
   name: 'People',
-  props: ['person'],
-  components: {
-    Badge,
-    Button,
-    Input,
-    TextInput,
-    Select,
-    Breadcrumbs,
-    MobileBackButton,
-    MobileHeader,
-    PageHeader,
-    ReactionFaceIcon,
-  },
-  data() {
-    return {
-      search: '',
-      orderBy: 'modified desc',
-    }
-  },
-  setup() {
-    return {
-      showSettingsDialog,
-      isAdmin: computed(() => isGameplanAdmin()),
-    }
-  },
-  resources: {
-    profiles() {
-      let orderBy = this.orderBy
-      if (['posts', 'replies', 'reactions_received'].includes(orderBy)) {
-        orderBy = 'modified desc'
-      }
-      return {
-        type: 'list',
-        url: '/api/method/gameplan.gameplan.doctype.gp_user_profile.gp_user_profile.get_list',
-        cache: ['People', orderBy],
-        doctype: 'GP User Profile',
-        filters: { enabled: 1 },
-        fields: ['name', 'user', 'bio', 'modified', 'cover_image', 'cover_image_position'],
-        pageLength: 999,
-        orderBy: this.orderBy,
-        auto: true,
-      }
-    },
-  },
-  computed: {
-    people() {
-      if (!this.profiles.length) return []
-      let myProfile = this.profiles.find((p) => p.user == this.$user().name)
-      if (this.search) {
-        return this.profiles.filter((p) => {
-          return (
-            p.full_name.toLowerCase().includes(this.search.toLowerCase()) ||
-            p.email.toLowerCase().includes(this.search.toLowerCase())
-          )
-        })
-      }
+})
 
-      let list = [myProfile, ...this.profiles.filter((p) => p != myProfile)].filter(Boolean)
+const search = ref('')
+const isAdmin = computed(() => isGameplanAdmin())
+const showInviteDialog = ref(false)
+const skeletonRowCount = 3
 
-      if (this.orderBy == 'posts') {
-        list = list.sort((a, b) => b.discussions_count - a.discussions_count)
-      } else if (this.orderBy == 'replies') {
-        list = list.sort((a, b) => b.comments_count - a.comments_count)
-      } else if (this.orderBy == 'reactions_received') {
-        list = list.sort((a, b) => b.reactions_received - a.reactions_received)
-      }
-      return list
-    },
-    profiles() {
-      return (this.$resources.profiles.data || [])
-        .filter((profile) => this.$user(profile.user).isNotGuest)
-        .map((profile) => {
-          return {
-            ...profile,
-            email: this.$user(profile.user).email,
-            full_name: this.$user(profile.user).full_name,
-          }
-        })
-    },
+// Counts change between visits, and a failed load should not stick, so fetch on each visit.
+people.reload()
+
+// Guests are left out. Name and email come from the users store, the copy the rest of the
+// app shows, so search matches it.
+const profiles = computed(() => {
+  return (people.data || [])
+    .filter((profile) => useUser(profile.user).isNotGuest)
+    .map((profile) => ({
+      ...profile,
+      email: useUser(profile.user).email,
+      full_name: useUser(profile.user).full_name,
+    }))
+})
+
+const sortField = computed({
+  get: () => peopleSortField.value,
+  set: (field: PeopleSortField | '') => {
+    if (field) sortPeopleBy(field)
   },
-  methods: {
-    coverImageUrl(url) {
-      if (!url) return null
-      if (url.startsWith('https://images.unsplash.com')) {
-        return url + '&w=300&fit=crop&crop=entropy,faces,focalpoint'
-      }
-      return url
-    },
-  },
-  pageMeta() {
-    return {
-      title: 'People',
-    }
-  },
+})
+
+function directionFor(field: PeopleSortField) {
+  return peopleSortField.value === field ? peopleSortDirection.value : null
 }
+
+type Profile = (typeof profiles.value)[number]
+
+function compareProfiles(a: Profile, b: Profile) {
+  const field = peopleSortField.value
+  let result = 0
+  if (field === 'full_name' || field === 'modified') {
+    result = a[field].localeCompare(b[field])
+  } else {
+    result = a[field] - b[field]
+  }
+  return peopleSortDirection.value === 'asc' ? result : -result
+}
+
+const peopleList = computed(() => {
+  let list = profiles.value
+  if (search.value) {
+    const term = search.value.toLowerCase()
+    list = list.filter(
+      (profile) =>
+        profile.full_name.toLowerCase().includes(term) ||
+        profile.email.toLowerCase().includes(term),
+    )
+  }
+
+  list = [...list].sort(compareProfiles)
+  const myProfile = list.find((profile) => profile.user === useSessionUser().name)
+  return myProfile ? [myProfile, ...list.filter((profile) => profile !== myProfile)] : list
+})
+
+/** What the list area shows. A cached list stays on screen while it refetches. */
+const phase = computed((): 'loading' | 'failed' | 'empty' | 'noMatch' | 'rows' => {
+  if (!people.data?.length) {
+    if (people.error) return 'failed'
+    if (people.loading || !people.isFinished) return 'loading'
+  }
+  if (peopleList.value.length) return 'rows'
+  return search.value ? 'noMatch' : 'empty'
+})
+
+usePageMeta(() => ({
+  title: 'People',
+}))
 </script>

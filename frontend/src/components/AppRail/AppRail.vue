@@ -1,182 +1,134 @@
 <template>
-  <div
-    class="flex h-full w-[50px] shrink-0 flex-col items-center bg-surface-sidebar px-[11px] pb-3 pt-2.5"
-    :class="showBorder ? 'border-r' : ''"
-  >
-    <TooltipProvider :delay-duration="0">
-      <div class="flex shrink-0 items-center justify-center mb-3">
-        <button
-          type="button"
-          class="flex size-7 items-center justify-center rounded-[7px] transition"
-          :class="isRoute('Home') ? 'bg-surface-base shadow-sm' : 'hover:opacity-90'"
-          aria-label="Home"
-          @click="goHome"
+  <SidebarRail :class="showBorder ? 'border-r' : ''">
+    <!-- Cancel SidebarRail's own top padding and stand exactly one PageHeader tall (min-h-12),
+         so the divider below the logo continues the header's bottom border across the
+         rail instead of sitting a couple of pixels under it. -->
+    <div class="-mt-2.5 flex h-12 shrink-0 items-center justify-center">
+      <AppDropdown />
+    </div>
+
+    <!-- App-wide destinations sit directly under the logo, so their position never
+         shifts with how many communities you belong to. -->
+    <div class="flex w-full shrink-0 flex-col items-center gap-0.5 border-t pt-3">
+      <SidebarRailItem
+        v-for="item in shortcuts"
+        :key="item.label"
+        :label="item.label"
+        :description="item.description"
+        :icon="item.icon"
+        variant="ghost"
+        :active="item.isActive"
+        :badge="item.unreadCount"
+        :badge-style="badgeStyle"
+        @click="goTo(item)"
+      />
+    </div>
+
+    <!-- Community list: a self-scrolling region that fades content under whichever
+         edge has more to scroll. `flex-1` lets it absorb the leftover height and
+         keeps the avatar pinned to the bottom. The 50px columns bleed the list and
+         its gradients edge-to-edge into the rail's gutters, where the unread pills
+         reach, and the scroller's pt-2 leaves room for the pill above the first item. -->
+    <div
+      v-if="activeCommunities.length"
+      class="mb-3 mt-3 flex min-h-0 w-full flex-1 flex-col items-center border-t pt-2"
+    >
+      <div class="relative min-h-0 w-[50px] flex-1">
+        <div
+          v-show="showTopGradient"
+          class="pointer-events-none absolute left-0 top-0 z-10 h-4 w-[50px] bg-gradient-to-b from-surface-sidebar to-transparent"
+        />
+        <div
+          v-show="showBottomGradient"
+          class="pointer-events-none absolute bottom-0 left-0 z-10 h-4 w-[50px] bg-gradient-to-t from-surface-sidebar to-transparent"
+        />
+        <div
+          ref="communityScrollEl"
+          class="h-full w-[50px] overflow-y-auto overflow-x-hidden pb-3 pt-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
-          <GameplanLogo class="size-7 rounded-[7px]" />
-        </button>
-      </div>
-
-      <div
-        v-if="activeCommunities.length"
-        class="flex min-h-0 w-full flex-1 flex-col items-center border-t pt-3"
-      >
-        <div class="flex min-h-0 w-[50px] flex-1 flex-col items-center">
-          <div class="relative min-h-0 w-[50px] flex-1">
-            <div
-              v-if="showTopGradient"
-              class="pointer-events-none absolute left-0 top-0 z-10 h-4 w-[50px] bg-gradient-to-b from-surface-sidebar to-transparent"
-            />
-            <div
-              v-if="showBottomGradient"
-              class="pointer-events-none absolute bottom-0 left-0 z-10 h-4 w-[50px] bg-gradient-to-t from-surface-sidebar to-transparent"
-            />
-
-            <div
-              ref="communityScrollEl"
-              class="h-full w-[50px] overflow-x-hidden overflow-y-auto pb-3 pt-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          <div class="flex w-[50px] flex-col items-center gap-3">
+            <SidebarRailItem
+              v-for="community in activeCommunities"
+              :key="community.name"
+              :label="community.title"
+              :active="isActiveCommunity(community.name)"
+              :badge="getCommunityUnreadCount(community.name)"
+              :badge-style="badgeStyle"
+              @click="goToCommunity(community)"
             >
-              <div class="flex w-[50px] flex-col items-center gap-3">
-                <TooltipRoot v-for="community in activeCommunities" :key="community.name">
-                  <TooltipTrigger as-child>
-                    <button
-                      type="button"
-                      class="relative flex size-7 shrink-0 items-center justify-center text-base rounded-[7px]"
-                      :aria-label="communityAriaLabel(community)"
-                      :class="
-                        isActiveCommunity(community.name)
-                          ? 'bg-surface-gray-4'
-                          : 'bg-surface-gray-3'
-                      "
-                      @click="goToCommunity(community)"
-                    >
-                      <span
-                        v-if="isActiveCommunity(community.name)"
-                        class="absolute -left-[11px] top-1/2 h-7 w-1 -translate-y-1/2 rounded-r bg-surface-gray-8"
-                      />
-                      <CommunityImage :community="community" class="size-7 transition" />
-                      <UnreadBadge
-                        :count="getCommunityUnreadCount(community.name)"
-                        :style="currentSidebarBadgeStyle"
-                      />
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipBubble side="right">
-                    <template #content>
-                      <div class="leading-relaxed">
-                        <div class="text-base">{{ community.title }}</div>
-                        <div
-                          v-if="showTooltipUnreadCount(getCommunityUnreadCount(community.name))"
-                          class="text-p-sm text-ink-gray-5"
-                        >
-                          {{ tooltipUnreadCount(getCommunityUnreadCount(community.name)) }}
-                        </div>
-                      </div>
-                    </template>
-                  </TooltipBubble>
-                </TooltipRoot>
-              </div>
-            </div>
+              <CommunityImage :community="community" class="size-7 transition" />
+            </SidebarRailItem>
           </div>
-
-          <TooltipRoot>
-            <TooltipTrigger as-child>
-              <Button
-                variant="ghost"
-                size="sm"
-                icon="lucide-settings-2"
-                label="Customize sidebar"
-                class="mt-3"
-                @click="showCustomizeSidebar = true"
-              />
-            </TooltipTrigger>
-            <TooltipBubble side="right">
-              <template #content>
-                <div class="leading-relaxed">Customize sidebar</div>
-              </template>
-            </TooltipBubble>
-          </TooltipRoot>
         </div>
       </div>
+    </div>
 
-      <div class="mt-0.5 flex w-full flex-col items-center gap-0.5">
-        <RailIcon
-          v-for="item in mainShortcuts"
-          :key="item.label"
-          :label="item.label"
-          :icon="item.icon"
-          :is-active="item.isActive"
-          :unread-count="item.unreadCount"
-          :badge-style="currentSidebarBadgeStyle"
-          @click="goTo(item)"
-        />
-      </div>
+    <!-- With no communities the scroll region collapses; this spacer keeps the
+         avatar pinned to the bottom of the rail. -->
+    <div v-else class="flex-1" />
 
-      <div v-if="!activeCommunities.length" class="flex-1" />
-      <div class="mb-3 mt-3 flex w-full flex-col items-center gap-0.5 border-t py-3">
-        <RailIcon
-          v-for="item in personalShortcuts"
-          :key="item.label"
-          :label="item.label"
-          :icon="item.icon"
-          :is-active="item.isActive"
-          :unread-count="item.unreadCount"
-          :badge-style="currentSidebarBadgeStyle"
-          @click="goTo(item)"
-        />
-      </div>
-      <UserDropdown>
-        <template #trigger="{ open }">
-          <button
-            type="button"
-            class="flex size-7 items-center justify-center rounded-full transition focus-visible:ring-0 focus-visible:focus-ring"
-            :class="open ? '' : 'hover:opacity-90'"
+    <UserDropdown>
+      <template #trigger="{ open }">
+        <button
+          type="button"
+          class="relative flex size-7 items-center justify-center rounded-full transition focus-visible:ring-0 focus-visible:focus-ring"
+          :class="open ? '' : 'hover:opacity-90'"
+          :aria-label="hasUnseenEntries ? 'Account menu, new updates to see' : 'Account menu'"
+        >
+          <UserAvatar v-if="sessionUser.name" :user="sessionUser.name" size="md" class="size-7" />
+          <!-- The rail-coloured padding cuts the dot out of the avatar. -->
+          <span
+            v-if="hasUnseenEntries"
+            class="absolute -right-1 -top-1 rounded-full bg-surface-sidebar p-0.5"
           >
-            <UserAvatar v-if="sessionUser.name" :user="sessionUser.name" size="md" class="size-7" />
-          </button>
-        </template>
-      </UserDropdown>
-    </TooltipProvider>
+            <UnseenDot />
+          </span>
+        </button>
+      </template>
+    </UserDropdown>
+  </SidebarRail>
 
-    <CustomizeSidebarDialog v-model="showCustomizeSidebar" />
-  </div>
+  <CustomizeSidebarDialog v-model="showCustomizeSidebarDialog" />
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { TooltipProvider, TooltipRoot, TooltipTrigger } from 'reka-ui'
+import { useRouter } from 'vue-router'
 import { useEventListener, useResizeObserver } from '@vueuse/core'
-import { Button, TooltipBubble } from 'frappe-ui'
+import { SidebarRail, SidebarRailItem } from 'frappe-ui'
 import type { RouteLocationRaw } from 'vue-router'
 import { communityState } from '@/data/communityState'
+import { useActiveNavRoute } from '@/utils/navigationTarget'
+import { hasUnseenEntries } from '@/data/changelog'
+import UnseenDot from '../Changelog/UnseenDot.vue'
 import { activeCommunities } from '@/data/communities'
 import type { Community } from '@/data/communities'
+import { draftCount } from '@/data/drafts'
 import { unreadNotifications } from '@/data/notifications'
-import { currentSidebarBadgeStyle } from '@/data/sidebarPreferences'
+import { currentShowAllDiscussions, currentSidebarBadgeStyle } from '@/data/sidebarPreferences'
 import { getSpaceUnreadCount, spaces } from '@/data/spaces'
-import { isGameplanAdmin, useSessionUser } from '@/data/users'
-import { useConfigureRoute } from '@/composables/useConfigureRoute'
-import { unreadAriaLabel } from '@/utils/formatters'
+import { memberCount, useSessionUser } from '@/data/users'
+import AppDropdown from '../AppDropdown.vue'
 import CommunityImage from '../CommunityImage.vue'
-import GameplanLogo from '../GameplanLogo.vue'
 import CustomizeSidebarDialog from './CustomizeSidebarDialog.vue'
-import RailIcon from './RailIcon.vue'
-import UnreadBadge from './UnreadBadge.vue'
+import { showCustomizeSidebarDialog } from './customizeSidebar'
 import UserAvatar from '../UserAvatar.vue'
 import UserDropdown from '../UserDropdown.vue'
 
-interface RailItem {
+interface RailShortcut {
   label: string
   icon: string
   isActive: boolean
   route: RouteLocationRaw
+  /** Second tooltip line, for a count the icon can't show. */
+  description?: string
   unreadCount?: number
 }
 
-const route = useRoute()
 const router = useRouter()
+const activeRoute = useActiveNavRoute()
 const sessionUser = useSessionUser()
-const showCustomizeSidebar = ref(false)
+
 const communityScrollEl = useTemplateRef<HTMLElement>('communityScrollEl')
 const showTopGradient = ref(false)
 const showBottomGradient = ref(false)
@@ -186,49 +138,27 @@ const props = defineProps<{
   showCommunityActiveState: boolean
 }>()
 
-const isAdmin = computed(() => isGameplanAdmin(sessionUser))
+// The library takes a neutral badge style; map Gameplan's preference onto it.
+const badgeStyle = computed<'count' | 'dot'>(() =>
+  currentSidebarBadgeStyle.value === 'Dot' ? 'dot' : 'count',
+)
 
-onMounted(() => {
-  nextTick(updateCommunityScrollState)
-})
+const allDiscussionsShortcut = computed<RailShortcut>(() => ({
+  label: 'All Discussions',
+  icon: 'lucide-message-square-text',
+  isActive: isRoute('AllDiscussions', 'AllDiscussionsTab'),
+  route: { name: 'AllDiscussions' },
+  description: 'From every community you have joined',
+}))
 
-useEventListener(() => communityScrollEl.value, 'scroll', updateCommunityScrollState, {
-  passive: true,
-})
-useResizeObserver(() => communityScrollEl.value, updateCommunityScrollState)
-
-watch(activeCommunities, () => nextTick(updateCommunityScrollState), { flush: 'post' })
-
-const homeRoute = computed<RouteLocationRaw>(() => {
-  if (communityState.id) {
-    return { name: 'Discussions', params: { communityId: communityState.id } }
-  }
-  return { name: 'Home' }
-})
-
-const adminShortcuts = computed<RailItem[]>(() => {
-  const route = configureRoute.value
-  if (!route) return []
-
-  return [
-    {
-      label: 'Configure communities',
-      icon: 'lucide-building-2',
-      isActive: isRoute('Spaces', 'CommunitySpaces', 'CommunityMembers'),
-      route,
-    },
-  ]
-})
-
-const configureRoute = useConfigureRoute()
-
-const mainShortcuts = computed<RailItem[]>(() => [
+const shortcuts = computed<RailShortcut[]>(() => [
   {
     label: 'Search',
     icon: 'lucide-search',
     isActive: isRoute('Search'),
     route: { name: 'Search' },
   },
+  ...(currentShowAllDiscussions.value ? [allDiscussionsShortcut.value] : []),
   {
     label: 'People',
     icon: 'lucide-users-2',
@@ -236,16 +166,12 @@ const mainShortcuts = computed<RailItem[]>(() => [
       'People',
       'PersonProfile',
       'PersonProfileProfile',
-      'PersonProfileAboutMe',
       'PersonProfilePosts',
       'PersonProfileReplies',
     ),
     route: { name: 'People' },
+    description: countLabel(memberCount.value, 'member'),
   },
-  ...adminShortcuts.value,
-])
-
-const personalShortcuts = computed<RailItem[]>(() => [
   {
     label: 'Notifications',
     icon: 'lucide-bell',
@@ -258,10 +184,17 @@ const personalShortcuts = computed<RailItem[]>(() => [
     icon: 'lucide-pencil-line',
     isActive: isRoute('Drafts'),
     route: { name: 'Drafts' },
+    description: countLabel(draftCount.value, 'draft'),
   },
 ])
 
-function goTo(item: RailItem) {
+/** "3 drafts", "1 draft", or nothing at all when there is no count worth showing. */
+function countLabel(count: number, noun: string) {
+  if (!count) return undefined
+  return `${count} ${noun}${count === 1 ? '' : 's'}`
+}
+
+function goTo(item: RailShortcut) {
   router.push(item.route)
 }
 
@@ -272,20 +205,6 @@ function goToCommunity(community: Community) {
 
 function isActiveCommunity(communityName: string) {
   return props.showCommunityActiveState && communityName === communityState.id
-}
-
-function updateCommunityScrollState() {
-  const el = communityScrollEl.value
-  if (!el) {
-    showTopGradient.value = false
-    showBottomGradient.value = false
-    return
-  }
-
-  const maxScrollTop = el.scrollHeight - el.clientHeight
-  const hasOverflow = maxScrollTop > 1
-  showTopGradient.value = hasOverflow && el.scrollTop > 1
-  showBottomGradient.value = hasOverflow && el.scrollTop < maxScrollTop - 1
 }
 
 // Sum unread counts per community once per spaces/unread change, instead of
@@ -303,23 +222,27 @@ function getCommunityUnreadCount(communityId: string) {
   return unreadByCommunity.value[communityId] ?? 0
 }
 
-function communityAriaLabel(community: Community) {
-  return unreadAriaLabel(community.title, getCommunityUnreadCount(community.name))
-}
-
-function showTooltipUnreadCount(unreadCount: number) {
-  return currentSidebarBadgeStyle.value === 'Dot' && unreadCount > 0
-}
-
-function tooltipUnreadCount(unreadCount: number) {
-  return `${unreadCount} unread`
-}
-
-function goHome() {
-  router.push(homeRoute.value)
-}
-
 function isRoute(...names: string[]) {
-  return names.includes(route.name?.toString() || '')
+  return names.includes(activeRoute.value.name?.toString() || '')
 }
+
+// Fade the community list under whichever edge still has content to scroll.
+function updateCommunityScrollState() {
+  const el = communityScrollEl.value
+  if (!el) {
+    showTopGradient.value = false
+    showBottomGradient.value = false
+    return
+  }
+
+  const maxScrollTop = el.scrollHeight - el.clientHeight
+  const hasOverflow = maxScrollTop > 1
+  showTopGradient.value = hasOverflow && el.scrollTop > 1
+  showBottomGradient.value = hasOverflow && el.scrollTop < maxScrollTop - 1
+}
+
+onMounted(() => nextTick(updateCommunityScrollState))
+useEventListener(communityScrollEl, 'scroll', updateCommunityScrollState, { passive: true })
+useResizeObserver(communityScrollEl, updateCommunityScrollState)
+watch(activeCommunities, () => nextTick(updateCommunityScrollState), { flush: 'post' })
 </script>

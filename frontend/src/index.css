@@ -1,12 +1,4 @@
 @import 'frappe-ui/style.css';
-/* The editor's CSS ships only as a bindingless side-effect import inside
-   `frappe-ui/editor` (`import './style.css'`). Vite 8's Rolldown engine ignores
-   `sideEffects` globs that end in a file extension (only trailing-`**` directory
-   globs are honored), so it tree-shakes that statement out of the production build
-   and the editor loses its table/taskList/cell-selection styles. Dev is unaffected
-   (no tree-shaking). Import the editor stylesheet explicitly so it's a real, non-
-   elidable dependency — this is the bundler-agnostic supported entry point. */
-@import 'frappe-ui/editor-style.css';
 
 /*
   Inter OpenType features:
@@ -20,16 +12,6 @@ html {
     'calt' 1,
     'cv01' 1,
     'cv11' 1;
-}
-
-@layer base {
-  :where(a, button, input, textarea, select, summary, [role='button'], [role='tab']):focus {
-    @apply outline-none;
-  }
-
-  :where(a, button, input, textarea, select, summary, [role='button'], [role='tab']):focus-visible {
-    @apply ring ring-gray-400;
-  }
 }
 
 /* ProseMirror disables ligatures by default; restore so the font-feature-settings
@@ -50,6 +32,12 @@ html {
     @apply w-full px-3 sm:px-5 mx-auto;
     @apply [--discussion-padding:1.5rem] sm:[--discussion-padding:2.5rem];
   }
+
+  /* The feed tabs beside the sort button. They scroll sideways when a phone is too
+     narrow, so the sort button stays in view. The padding keeps focus rings unclipped. */
+  .feed-tabs {
+    @apply -m-0.5 min-w-0 overflow-x-auto p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden;
+  }
 }
 
 /* Flash on the source passage when navigating from a rich quote back to it.
@@ -67,6 +55,29 @@ html {
   100% {
     background-color: transparent;
   }
+}
+
+/*
+  Cursor preference (Settings → Preferences → Cursor, utils/useCursorStyle.ts).
+  With data-cursor="normal", clickable elements keep the default arrow — like a
+  native app — and only raw external links show the pointer.
+
+  The [class*='cursor-'] guard leaves other cursor utilities (cursor-grab,
+  cursor-col-resize, cursor-text, …) alone; .cursor-pointer is re-included since
+  it's exactly what this preference overrides. :where() keeps specificity low.
+*/
+html[data-cursor='normal']
+  :where(a, button, [role='button'], summary, .cursor-pointer):where(
+    :not([class*='cursor-']),
+    .cursor-pointer
+  ) {
+  cursor: default;
+}
+
+/* Internal navigation uses relative hrefs (vue-router), so absolute http(s)
+   hrefs are raw external links — the one place the pointer stays */
+html[data-cursor='normal'] a:where([href^='http://'], [href^='https://']) {
+  cursor: pointer;
 }
 
 /* disable webkit tap highlight color */
@@ -91,6 +102,27 @@ body {
   unwind that layout so a discussion prints as a clean, paginated document.
 */
 @media print {
+  @page {
+    margin: 0;
+  }
+
+  :root[data-theme='dark'] {
+    --ink-base: oklch(100% 0 0);
+    --ink-gray-1: oklch(94.6% 0 0);
+    --ink-gray-2: oklch(91.3% 0 0);
+    --ink-gray-3: oklch(83% 0 0);
+    --ink-gray-4: oklch(68.3% 0 0);
+    --ink-gray-5: oklch(58.6% 0 0);
+    --ink-gray-6: oklch(43.9% 0 0);
+    --ink-gray-7: oklch(34.1% 0 0);
+    --ink-gray-8: oklch(20.5% 0 0);
+    --ink-gray-9: oklch(16.8% 0 0);
+    --outline-gray-1: oklch(94.6% 0 0);
+    --outline-gray-2: oklch(91.3% 0 0);
+    --outline-gray-3: oklch(83% 0 0);
+    --outline-gray-4: oklch(68.3% 0 0);
+  }
+
   html,
   body,
   #app {
@@ -98,12 +130,37 @@ body {
     overflow: visible !important;
   }
 
+  [data-slot='desktop-shell-content'] {
+    border-left: 0 !important;
+    padding: 12mm !important;
+  }
+
+  [data-slot='desktop-shell-content'] header {
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+  }
+
+  [data-slot='desktop-shell'] > :not([data-slot='desktop-shell-content']) {
+    display: none !important;
+  }
+
+  [data-slot='scroll-area-scrollbar'] {
+    display: none !important;
+  }
+
   /* Let the scroll viewport expand to its full content height */
-  #scrollContainer,
+  [data-slot='desktop-shell'],
+  [data-slot='desktop-shell-content'],
+  [data-slot='scroll-area'],
   [data-reka-scroll-area-viewport] {
+    display: block !important;
     height: auto !important;
     max-height: none !important;
     overflow: visible !important;
+  }
+
+  [data-reka-scroll-area-viewport] > * {
+    min-width: 0 !important;
   }
 
   /* Drop sticky positioning so author/title rows flow inline instead of
@@ -120,6 +177,8 @@ body {
 
   .discussion-container {
     max-width: none !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
   }
 
   /* The timeline reserves space at the bottom for the fixed comment box (set
@@ -130,9 +189,18 @@ body {
   }
 
   /* Keep an author block and its message from splitting across pages */
-  .discussion-container > div > div,
-  [data-id] {
+  .comments-timeline > * {
     break-inside: avoid;
+    padding-bottom: 6mm;
+  }
+
+  .comments-timeline .sticky {
+    padding-top: 9mm !important;
+  }
+
+  .discussion-container .sticky,
+  .discussion-container h1 {
+    break-after: avoid;
   }
 
   /* Avoid orphaned link underlines / colors that don't read well on paper */
@@ -140,4 +208,8 @@ body {
     color: inherit !important;
     text-decoration: none !important;
   }
+}
+
+.ProseMirror table col[style*='min-width'] {
+  width: 120px;
 }

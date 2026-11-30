@@ -10,11 +10,20 @@
   "enabled",
   "full_name",
   "community_order",
+  "pinned_spaces",
+  "quick_reaction_emojis",
   "sidebar_badge_style",
+  "show_all_discussions",
+  "space_sidebar_sort",
+  "hide_inactive_spaces",
+  "email_digest_frequency",
+  "email_digest_day_of_week",
+  "email_digest_last_sent_on",
   "bio",
   "readme",
   "bento_section",
   "bento_cards",
+  "layout_customized",
   "cover_image_section",
   "cover_image",
   "cover_image_position",
@@ -32,6 +41,7 @@
    "label": "User",
    "options": "User",
    "reqd": 1,
+   "set_only_once": 1,
    "unique": 1
   },
   {
@@ -49,6 +59,12 @@
    "fieldtype": "Table",
    "label": "Bento Cards",
    "options": "GP Profile Bento Card"
+  },
+  {
+   "default": "0",
+   "fieldname": "layout_customized",
+   "fieldtype": "Check",
+   "label": "Layout Customized"
   },
   {
    "fetch_from": "user.full_name",
@@ -117,16 +133,65 @@
    "label": "Community Order"
   },
   {
+   "fieldname": "pinned_spaces",
+   "fieldtype": "JSON",
+   "label": "Pinned Spaces"
+  },
+  {
+   "fieldname": "quick_reaction_emojis",
+   "fieldtype": "JSON",
+   "label": "Quick Reaction Emojis"
+  },
+  {
    "default": "Dot",
    "fieldname": "sidebar_badge_style",
    "fieldtype": "Select",
    "label": "Sidebar Badge Style",
    "options": "Unread count\nDot"
+  },
+  {
+   "default": "0",
+   "fieldname": "show_all_discussions",
+   "fieldtype": "Check",
+   "label": "Show All Discussions"
+  },
+  {
+   "default": "Recent activity",
+   "fieldname": "space_sidebar_sort",
+   "fieldtype": "Select",
+   "label": "Space Sidebar Sort",
+   "options": "Recent activity\nAlphabetical"
+  },
+  {
+   "default": "0",
+   "fieldname": "hide_inactive_spaces",
+   "fieldtype": "Check",
+   "label": "Hide Inactive Spaces"
+  },
+  {
+   "default": "Off",
+   "fieldname": "email_digest_frequency",
+   "fieldtype": "Select",
+   "label": "Email Digest Frequency",
+   "options": "Off\nWeekly"
+  },
+  {
+   "default": "Monday",
+   "fieldname": "email_digest_day_of_week",
+   "fieldtype": "Select",
+   "label": "Email Digest Day of Week",
+   "options": "Monday\nTuesday\nWednesday\nThursday\nFriday\nSaturday\nSunday"
+  },
+  {
+   "fieldname": "email_digest_last_sent_on",
+   "fieldtype": "Date",
+   "label": "Email Digest Last Sent On",
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2023-01-16 13:19:48.202430",
+ "modified": "2026-11-13 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Gameplan",
  "name": "GP User Profile",

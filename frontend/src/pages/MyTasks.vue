@@ -1,10 +1,10 @@
 <template>
   <div>
-    <MobileHeader class="sm:hidden" title="Tasks">
-      <template #left>
-        <MobileBackButton :to="{ name: 'More' }" />
+    <PageHeaderMobile class="sm:hidden" title="Tasks">
+      <template #prefix>
+        <PageHeaderBackButton :fallback-route="{ name: 'More' }" />
       </template>
-      <template #right>
+      <template #suffix>
         <Button
           variant="ghost"
           size="md"
@@ -13,7 +13,7 @@
           @click="openNewTaskDialog"
         />
       </template>
-    </MobileHeader>
+    </PageHeaderMobile>
     <PageHeader class="hidden sm:flex">
       <Breadcrumbs class="h-7" :items="[{ label: 'My Tasks', route: { name: 'MyTasks' } }]" />
       <Button variant="solid" icon-left="lucide-plus" @click="openNewTaskDialog"> Add new </Button>
@@ -22,7 +22,7 @@
     <div class="body-container">
       <div class="flex pt-3 sm:pt-5">
         <TabButtons
-          :buttons="[
+          :options="[
             { label: 'All', value: 'all' },
             { label: 'Assigned to me', value: 'assigned' },
             { label: 'Created by me', value: 'owner' },
@@ -32,6 +32,7 @@
       </div>
       <div class="pb-6 mt-3 sm:mt-4">
         <TaskList
+          :key="currentTab"
           :listOptions="{ filters, pageLength: 999999 }"
           :groupByStatus="true"
           ref="taskList"
@@ -42,12 +43,17 @@
 </template>
 <script setup lang="ts">
 import { ref, useTemplateRef } from 'vue'
-import { usePageMeta, Breadcrumbs, Button, TabButtons } from 'frappe-ui'
+import {
+  PageHeaderBackButton,
+  PageHeaderMobile,
+  PageHeader,
+  usePageMeta,
+  Breadcrumbs,
+  Button,
+  TabButtons,
+} from 'frappe-ui'
 import { useUser } from '@/data/users'
 import TaskList from '@/components/TaskList.vue'
-import MobileBackButton from '@/components/MobileBackButton.vue'
-import MobileHeader from '@/components/MobileHeader.vue'
-import PageHeader from '@/components/PageHeader.vue'
 import { showNewTaskDialog } from '@/components/NewTaskDialog'
 
 let taskList = useTemplateRef<typeof TaskList>('taskList')

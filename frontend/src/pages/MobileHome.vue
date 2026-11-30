@@ -1,9 +1,9 @@
 <template>
-  <MobileHeader title="Communities">
-    <template #left>
+  <PageHeaderMobile title="Communities">
+    <template #prefix>
       <GameplanLogo class="ml-1 size-7 rounded-[7px]" />
     </template>
-    <template #right>
+    <template #suffix>
       <Button
         v-if="manageableCommunities.length"
         variant="ghost"
@@ -14,9 +14,23 @@
         {{ editMode ? 'Done' : 'Edit' }}
       </Button>
     </template>
-  </MobileHeader>
+  </PageHeaderMobile>
 
   <div class="pb-24 pt-5">
+    <MobileListRow
+      v-if="currentShowAllDiscussions && !editMode && visibleCommunities.length"
+      class="mb-5"
+      height="fixed"
+      @click="router.push({ name: 'AllDiscussions' })"
+    >
+      <template #icon>
+        <span class="grid size-7 place-content-center rounded-[7px] bg-surface-gray-2">
+          <span class="lucide-message-square-text size-4 text-ink-gray-7" aria-hidden="true" />
+        </span>
+      </template>
+      All Discussions
+    </MobileListRow>
+
     <nav v-if="visibleCommunities.length">
       <MobileListRow
         v-for="(community, index) in visibleCommunities"
@@ -63,14 +77,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { Button, Switch, toast, useCall, usePageMeta } from 'frappe-ui'
+import { PageHeaderMobile, Button, Switch, toast, useCall, usePageMeta } from 'frappe-ui'
 import CommunityImage from '@/components/CommunityImage.vue'
 import GameplanLogo from '@/components/GameplanLogo.vue'
-import MobileHeader from '@/components/MobileHeader.vue'
 import MobileListRow from '@/components/MobileListRow.vue'
 import { activeCommunities, availableCommunities, communities } from '@/data/communities'
 import { communityState } from '@/data/communityState'
 import { getSpaceUnreadCount, spaces } from '@/data/spaces'
+import { currentShowAllDiscussions } from '@/data/sidebarPreferences'
 
 const router = useRouter()
 const editMode = ref(false)

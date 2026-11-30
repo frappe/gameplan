@@ -1,13 +1,13 @@
 <template>
   <div>
-    <MobileHeader class="sm:hidden" title="Pages">
-      <template #left>
-        <MobileBackButton :to="{ name: 'More' }" />
+    <PageHeaderMobile class="sm:hidden" title="Pages">
+      <template #prefix>
+        <PageHeaderBackButton :fallback-route="{ name: 'More' }" />
       </template>
-      <template #right>
+      <template #suffix>
         <Select :options="sortOptions" v-model="orderBy" />
       </template>
-    </MobileHeader>
+    </PageHeaderMobile>
     <PageHeader class="hidden sm:flex">
       <Breadcrumbs class="h-7" :items="[{ label: 'My Pages', route: { name: 'MyPages' } }]" />
       <div class="flex items-center space-x-2">
@@ -30,10 +30,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { Select, Breadcrumbs } from 'frappe-ui'
-import MobileBackButton from '@/components/MobileBackButton.vue'
-import MobileHeader from '@/components/MobileHeader.vue'
-import PageHeader from '@/components/PageHeader.vue'
+import { PageHeaderBackButton, PageHeaderMobile, PageHeader, Select, Breadcrumbs } from 'frappe-ui'
 import { useNewDoc } from 'frappe-ui'
 import { useSessionUser } from '@/data/users'
 import PageGrid from './PageGrid.vue'
@@ -57,11 +54,14 @@ const newPage = useNewDoc<GPPage>('GP Page', {
 })
 
 function createNewPage() {
-  newPage.submit().then((doc) => {
-    router.push({
-      name: 'Page',
-      params: { pageId: doc.name, slug: doc.slug },
+  newPage
+    .submit()
+    .then((doc) => {
+      router.push({
+        name: 'Page',
+        params: { pageId: doc.name, slug: doc.slug },
+      })
     })
-  })
+    .catch(() => {})
 }
 </script>

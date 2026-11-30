@@ -1,43 +1,67 @@
 <template>
-  <div class="relative flex h-full flex-col" v-if="users.isFinished">
-    <div class="h-full flex-1 standalone:border-t">
-      <div class="flex h-full">
-        <AppRail :show-border="onCommunityRoute" :show-community-active-state="onCommunityRoute" />
+  <!-- usersReady, not users.isFinished: a mid-session reload of the user list would flip
+       isFinished back to false and unmount the entire shell — the app blanks out. -->
+  <div class="relative flex h-full flex-col" v-if="usersReady">
+    <DesktopShell class="gameplan-desktop-shell h-full flex-1 standalone:border-t">
+      <template #rail>
+        <AppRail
+          :show-border="onCommunityRoute"
+          :show-community-active-state="railShowsCommunity"
+        />
+      </template>
+      <template #sidebar>
         <AppSidebar v-if="onCommunityRoute" />
-        <div class="flex min-w-0 flex-1 py-1 pr-1 dark:p-0">
-          <div
-            class="flex min-w-0 flex-1 overflow-hidden rounded-lg bg-surface-base shadow-sm dark:rounded-none dark:border-l dark:shadow-none"
-          >
-            <div class="flex flex-1 min-w-0 flex-col">
-              <div id="pageHeaderTarget" />
-              <ScrollContainer>
-                <ReadOnlyBanner v-if="readOnlyMode" class="mb-3" />
-                <slot />
-              </ScrollContainer>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
+      </template>
+
+      <ReadOnlyBanner v-if="readOnlyMode" class="mb-3" />
+      <slot />
+    </DesktopShell>
     <CommandPalette />
-    <SettingsDialog />
   </div>
 </template>
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useRoute } from 'vue-router'
-import ScrollContainer from './ScrollContainer.vue'
+import { useRoute, useRouter, type RouteLocationNormalized } from 'vue-router'
+import { DesktopShell } from 'frappe-ui'
 import AppRail from './AppRail'
 import AppSidebar from './AppSidebar.vue'
 import CommandPalette from './CommandPalette/CommandPalette.vue'
 import ReadOnlyBanner from './ReadOnlyBanner.vue'
-import SettingsDialog from './Settings/SettingsDialog.vue'
 import { readOnlyMode } from '@/data/readOnlyMode'
-import { users } from '@/data/users'
+import { usersReady } from '@/data/users'
+import { settingsBackgroundPath } from '@/components/Settings'
+import { isSettingsRoute } from '@/components/Settings/overlayHistory'
+import { getHomeRoute } from '@/router'
+import { navigationTarget } from '@/utils/navigationTarget'
 
 const route = useRoute()
+const router = useRouter()
 
-const onCommunityRoute = computed(() => {
-  return route.matched.some((record) => record.meta?.communityScope)
+// While the settings dialog is open the URL is /settings/*, but the page it was
+// opened over stays rendered behind the overlay (see App.vue's displayedRoute).
+// Drive the layout off that background page so the sidebar and rail state don't
+// change when settings opens over a community.
+const effectiveRoute = computed(() => {
+  if (!isSettingsRoute(route)) return route
+  return router.resolve(settingsBackgroundPath.value || getHomeRoute())
 })
+
+function isCommunityScoped(route: Pick<RouteLocationNormalized, 'matched'>) {
+  return route.matched.some(
+    (record) => record.meta?.communityScope || record.meta?.communitySidebar,
+  )
+}
+
+const onCommunityRoute = computed(() => isCommunityScoped(effectiveRoute.value))
+
+// The rail follows a navigation that is still on its way, so a community lights up on click.
+const railShowsCommunity = computed(() =>
+  isCommunityScoped(navigationTarget.value ?? effectiveRoute.value),
+)
 </script>
+
+<style scoped>
+.gameplan-desktop-shell :deep([data-slot='desktop-shell-content']) {
+  @apply border-l bg-surface-base;
+}
+</style>

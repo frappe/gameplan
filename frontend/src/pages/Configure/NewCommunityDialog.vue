@@ -37,13 +37,14 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
 import { Button, Dialog, ErrorMessage, FormControl, TextInput } from 'frappe-ui'
 import { communities } from '@/data/communities'
 import type { GPTeam } from '@/types/doctypes'
 
 const show = defineModel<boolean>()
-const router = useRouter()
+const emit = defineEmits<{
+  (event: 'created', communityId: string): void
+}>()
 const title = ref('')
 const isPrivate = ref(false)
 
@@ -68,7 +69,7 @@ async function submit() {
   show.value = false
 
   if (community?.name) {
-    router.push({ name: 'CommunitySpaces', params: { communityId: community.name } })
+    emit('created', community.name)
   }
 }
 </script>

@@ -7,11 +7,13 @@
  "engine": "InnoDB",
  "field_order": [
   "from_user",
+  "reacted_by",
   "to_user",
   "type",
   "message",
   "comment",
   "discussion",
+  "poll",
   "task",
   "project",
   "team",
@@ -23,6 +25,13 @@
    "fieldtype": "Link",
    "label": "From User",
    "options": "User"
+  },
+  {
+   "description": "The people who reacted, most recent first. Only set on Reaction notifications.",
+   "fieldname": "reacted_by",
+   "fieldtype": "JSON",
+   "label": "Reacted By",
+   "read_only": 1
   },
   {
    "fieldname": "to_user",
@@ -64,6 +73,12 @@
    "options": "GP Discussion"
   },
   {
+   "fieldname": "poll",
+   "fieldtype": "Link",
+   "label": "Poll",
+   "options": "GP Poll"
+  },
+  {
    "fieldname": "task",
    "fieldtype": "Link",
    "label": "Task",
@@ -86,7 +101,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-02-01 13:07:33.079297",
+ "modified": "2026-11-12 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Gameplan",
  "name": "GP Notification",
@@ -118,7 +133,6 @@
    "write": 1
   },
   {
-   "create": 1,
    "email": 1,
    "export": 1,
    "print": 1,
@@ -129,7 +143,6 @@
    "write": 1
   },
   {
-   "create": 1,
    "email": 1,
    "export": 1,
    "print": 1,

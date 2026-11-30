@@ -1,7 +1,9 @@
 import { computed, MaybeRefOrGetter, toValue } from 'vue'
-import { useList } from 'frappe-ui'
+import { dialog, useDoctype, useList } from 'frappe-ui'
 import { GPTeam, GPMember } from '@/types/doctypes'
 import { communityOrder } from './communityOrder'
+import { useSessionUser } from './users'
+import { sessionUserFromCookie } from '@/utils/sessionCookie'
 
 export interface CommunityMember extends Pick<GPMember, 'user' | 'is_admin'> {
   user: string
@@ -71,9 +73,52 @@ export let getActiveCommunity = (communityId: string) => {
   )
 }
 
+const communityDoctype = useDoctype<GPTeam>('GP Team')
+
+/**
+ * Join a community. Membership is what lists a community and its public spaces in
+ * the sidebar, so this is how a member gets to a public community they can already
+ * read. Private communities are invite only and the backend rejects them.
+ */
+export function joinCommunity(community: Community) {
+  return communityDoctype.runMethod
+    .submit({ method: 'join_team', params: { team: community.name } })
+    .then(() => communities.reload())
+}
+
+export function leaveCommunity(community: Community) {
+  return communityDoctype.runMethod
+    .submit({ method: 'leave_team', params: { team: community.name } })
+    .then(() => communities.reload())
+}
+
+/**
+ * Ask before leaving. A public community is one click away again, but a private one's
+ * view permission *is* its membership (backend `can_view_community`), so leaving hides
+ * it and its Join action for good.
+ *
+ * The dialog holds its loading state until the call settles and renders a rejection
+ * inline, which is where the "last admin cannot leave" message lands.
+ */
+export function confirmLeaveCommunity(community: Community) {
+  dialog.confirm({
+    title: `Leave "${community.title}"?`,
+    message: community.is_private
+      ? "This community is private. You won't be able to rejoin unless a member adds you back."
+      : 'Its spaces leave your sidebar. You can rejoin at any time.',
+    confirmLabel: 'Leave',
+    onConfirm: () => leaveCommunity(community),
+  })
+}
+
 export function isCommunityJoined(community: Community) {
-  let user = getSessionUserFromCookie()
-  return Boolean(user && community.members?.some((member) => member.user === user))
+  let user = sessionUserFromCookie()
+  if (!user) return false
+  // Guests never become community members; the backend only returns communities that
+  // hold a space they've been granted, so every fetched community is one they should
+  // see in the shell.
+  if (useSessionUser().isGuest) return true
+  return Boolean(community.members?.some((member) => member.user === user))
 }
 
 function sortCommunitiesByUserOrder(communities: Community[]) {
@@ -88,10 +133,4 @@ function sortCommunitiesByUserOrder(communities: Community[]) {
 
     return left.title.localeCompare(right.title)
   })
-}
-
-function getSessionUserFromCookie() {
-  let cookies = new URLSearchParams(document.cookie.split('; ').join('&'))
-  let user = cookies.get('user_id')
-  return user === 'Guest' ? null : user
 }

@@ -9,7 +9,9 @@ type PermissionUser = {
 
 export function canManageCommunity(community: Community | null | undefined, user: PermissionUser) {
   if (!community || !user.name) return false
-  return isGlobalAdmin(user) || isCommunityAdmin(community, user.name)
+  if (isGlobalAdmin(user)) return true
+  if (isGuest(user)) return false
+  return isCommunityAdmin(community, user.name)
 }
 
 export function getManageableCommunities(communities: Community[], user: PermissionUser) {
@@ -31,13 +33,17 @@ export function isGuest(user: PermissionUser) {
 
 /**
  * Mirror of backend `can_manage_space`: global admins can manage any space,
- * private-space members can manage their own space, and public spaces are
- * managed by community admins. Derived from already-fetched space/community
- * membership, so it adds no network round-trip.
+ * guests never manage one, private-space members can manage their own space,
+ * and public spaces are managed by community admins. Derived from
+ * already-fetched space/community membership, so it adds no network round-trip.
+ *
+ * The guest check comes before the membership check because a guest can hold a
+ * member row on a private space they were granted.
  */
 export function canManageSpace(space: Space | null | undefined, user: PermissionUser) {
   if (!space || !user.name) return false
   if (isGlobalAdmin(user)) return true
+  if (isGuest(user)) return false
   if (space.is_private) {
     return Boolean(space.members?.some((member) => member.user === user.name))
   }
@@ -54,10 +60,11 @@ type ContentDoc = { owner?: string | null } | null | undefined
 
 /**
  * Mirror of backend `can_delete_content` (gameplan/permissions.py): global admins
- * always; guests never; the content owner; otherwise a community admin of the
- * content's space's community. Gameplan is permissive — members can create and
- * edit freely (edits are transparent via revisions) — so DELETE is the one
- * content action that stays gated.
+ * always; the content owner (members and guests alike may delete what they
+ * authored); guests have no further delete rights; otherwise a community admin of
+ * the content's space's community. Gameplan is permissive — members create and edit
+ * freely (edits are transparent via revisions) — so DELETE-others is the one content
+ * action that stays gated.
  *
  * `space` is the content's space (GP Project); pass null/undefined for personal
  * content with no space, where only the owner or a global admin can delete.
@@ -69,8 +76,46 @@ export function canDeleteContent(
 ) {
   if (!content || !user.name) return false
   if (isGlobalAdmin(user)) return true
-  if (isGuest(user)) return false
   if (content.owner === user.name) return true
+  if (isGuest(user)) return false
   if (!space) return false
   return isCommunityAdmin(getCommunity(space.team), user.name)
+}
+
+/**
+ * Mirror of backend `can_edit_content` (gameplan/permissions.py): global admins
+ * always; a guest only on content they authored (guests are participants but may
+ * edit just their own posts/comments); any member on content inside a space
+ * (Gameplan is community-driven, so space content is member-editable and edits
+ * are transparent via revisions); personal content with no space only by its
+ * owner. Callers render this only for content the user can already view, which
+ * is the backend's view-gate precondition.
+ *
+ * `space` is the content's space (GP Project); pass null/undefined for personal
+ * content with no space.
+ */
+export function canEditContent(
+  content: ContentDoc,
+  space: Space | null | undefined,
+  user: PermissionUser,
+) {
+  if (!content || !user.name) return false
+  if (isGlobalAdmin(user)) return true
+  if (isGuest(user)) return content.owner === user.name
+  if (space) return true
+  return content.owner === user.name
+}
+
+/**
+ * Mirror of backend `GUEST_LOCKED_FIELDS` (gameplan/permissions.py): moving a post
+ * to another space and pinning it are structural actions. Editors may take them,
+ * except guests, who may not take them even on their own posts.
+ */
+export function canMoveOrPinContent(
+  content: ContentDoc,
+  space: Space | null | undefined,
+  user: PermissionUser,
+) {
+  if (isGuest(user)) return false
+  return canEditContent(content, space, user)
 }

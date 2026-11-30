@@ -19,9 +19,9 @@
 
         <section v-if="space.is_private" class="space-y-3">
           <div>
-            <h3 class="text-base-medium text-ink-gray-7">Members</h3>
+            <h3 class="text-base-medium text-ink-gray-7">Users</h3>
             <p class="mt-1 text-p-sm text-ink-gray-5">
-              Add community members who should be able to open this private space.
+              Add community users who should be able to open this private space.
             </p>
           </div>
 
@@ -59,12 +59,13 @@
                 </div>
               </div>
             </div>
-            <EmptyStateBox v-if="!space.members.length" class="py-6">
-              <span class="lucide-users size-5 text-ink-gray-4" />
-              <div class="mt-2 text-p-sm text-ink-gray-5">
-                No members have been added to this private space.
-              </div>
-            </EmptyStateBox>
+            <EmptyStateBox
+              v-if="!space.members.length"
+              class="py-6"
+              icon="lucide-users"
+              title="No members yet"
+              description="No one has been added to this private space."
+            />
           </div>
         </section>
 
@@ -118,7 +119,14 @@
             </div>
           </div>
         </section>
-        <ErrorMessage class="mt-2" :message="spaces.runDocMethod.error" />
+        <ErrorMessage
+          class="mt-2"
+          :message="
+            spaces.runDocMethod.error
+              ? errorText(spaces.runDocMethod.error, 'Could not update access to this space.')
+              : undefined
+          "
+        />
         <Dialog v-bind="removeDialog.options || {}" v-model:open="removeDialog.open" />
       </div>
     </template>
@@ -128,9 +136,11 @@
 import { ref, computed, reactive, watch } from 'vue'
 import { Badge, Combobox, toast, Tooltip, TextInput, useDoctype, useList } from 'frappe-ui'
 import EmptyStateBox from '@/components/EmptyStateBox.vue'
+import UserAvatar from '@/components/UserAvatar.vue'
 import { getCommunity } from '@/data/communities'
 import { useSpace } from '@/data/spaces'
 import { useSessionUser, useUser, users } from '@/data/users'
+import { errorText } from '@/utils'
 import { canInviteGuests, canManageSpace } from '@/utils/permissions'
 import { GPGuestAccess, GPInvitation, GPProject } from '@/types/doctypes'
 
@@ -185,9 +195,9 @@ const accessLabel = computed(() => (space.value?.is_private ? 'Private' : 'Publi
 const accessIcon = computed(() => (space.value?.is_private ? 'lucide-lock' : 'lucide-globe-2'))
 const accessDescription = computed(() => {
   if (space.value?.is_private) {
-    return 'Only selected community members and invited guests can view this space.'
+    return 'Only selected community users and invited guests can view this space.'
   }
-  return 'Every community member can view this space. Guests need an explicit invite.'
+  return 'Every community user can view this space. Guests need an explicit invite.'
 })
 
 let addableUsers = computed(() => {
@@ -252,7 +262,17 @@ function remove(user: GuestAccess | PendingInvitation) {
           variant: 'solid',
           theme: 'red',
           onClick: ({ close }) => {
-            return pending.delete.submit({ name: user.name }).then(close)
+            if (!space.value) return
+            return spaces.runDocMethod
+              .submit({
+                name: space.value.name,
+                method: 'remove_guest_invitation',
+                params: { invitation: user.name },
+              })
+              .then(() => {
+                pending.reload()
+                close()
+              })
           },
         },
       ],

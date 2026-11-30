@@ -1,6 +1,8 @@
 <template>
-  <div :class="rowClass">
-    <div class="flex min-w-0 items-center gap-0">
+  <!-- Phones draw a second line of details under the name, so the row grows to fit;
+       desktop keeps its one-line 40px. -->
+  <ListRow class="max-md:h-auto max-md:py-3 md:h-10">
+    <ListCell>
       <IconPicker :modelValue="space.icon || ''" @update:modelValue="updateIcon">
         <template #default="{ togglePopover }">
           <Button
@@ -23,57 +25,58 @@
           <input
             v-model="title"
             aria-label="Space title"
-            class="h-7 min-w-0 flex-1 rounded border border-transparent bg-transparent py-0 pl-1 pr-2 text-base text-ink-gray-8 outline-none ring-0 transition-colors hover:border-outline-gray-2 focus:border-outline-gray-3 focus:ring-0 disabled:cursor-not-allowed disabled:text-ink-gray-6 disabled:hover:border-transparent"
+            class="h-7 min-w-0 flex-1 rounded-4 border border-transparent bg-transparent py-0 pl-1 pr-2 text-base text-ink-gray-8 outline-none ring-0 transition-colors hover:border-outline-gray-2 focus:border-outline-gray-3 focus:ring-0 disabled:cursor-not-allowed disabled:text-ink-gray-6 disabled:hover:border-transparent"
             :disabled="!canEditSpace"
             @blur="saveTitle"
             @keydown.enter.prevent="saveTitle"
           />
           <span v-if="space.is_private" class="lucide-lock size-3.5 shrink-0 text-ink-gray-5" />
-          <Badge v-if="space.archived_at" class="shrink-0">Archived</Badge>
         </div>
-        <div class="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-sm text-ink-gray-5 md:hidden">
-          <span class="inline-flex items-center gap-1">
-            <span :class="[visibilityIcon(space.is_private), 'size-3.5']" />
-            {{ visibilityLabel(space.is_private) }}
-          </span>
-          <span>{{ contentLabel }}</span>
-          <span v-if="guestsLabel">{{ guestsLabel }}</span>
+        <div class="mt-0.5 truncate text-sm text-ink-gray-5 md:hidden">
+          {{
+            [visibilityLabel(space.is_private), contentLabel, guestsLabel]
+              .filter(Boolean)
+              .join(' · ')
+          }}
         </div>
       </div>
-    </div>
+    </ListCell>
 
-    <div class="hidden truncate text-sm text-ink-gray-5 md:block">
-      {{ contentLabel }}
-    </div>
+    <ListCell class="max-md:hidden">
+      <div class="w-full truncate text-sm text-ink-gray-5">{{ contentLabel }}</div>
+    </ListCell>
 
-    <div v-if="showGuests" class="hidden truncate text-sm text-ink-gray-5 md:block">
-      {{ guestsLabel }}
-    </div>
+    <ListCell v-if="showGuests" class="max-md:hidden">
+      <div class="w-full truncate text-sm text-ink-gray-5">{{ guestsLabel }}</div>
+    </ListCell>
 
-    <div class="flex items-center justify-end gap-1">
+    <ListCell class="justify-end gap-1">
       <Button
-        v-if="space.archived_at"
+        v-if="space.archived_at && canManageSpaceSettings"
         variant="ghost"
         icon="lucide-archive-restore"
         tooltip="Unarchive space"
         :loading="isDocMethodLoading(space.name, 'unarchive')"
         @click="restoreSpace"
       />
-      <SpaceOptions v-else align="end" :spaceId="space.name" />
-    </div>
-  </div>
+      <SpaceOptions v-else-if="!space.archived_at" align="end" :spaceId="space.name" />
+    </ListCell>
+  </ListRow>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Badge, Button, useDoctype } from 'frappe-ui'
+import { Button, useDoctype } from 'frappe-ui'
+import { ListCell, ListRow } from 'frappe-ui/list'
 import IconPicker from '@/components/IconPicker.vue'
 import SpaceIcon from '@/components/SpaceIcon.vue'
 import SpaceOptions from '@/components/SpaceOptions.vue'
 import { isDocMethodLoading, spaces, type Space, unarchiveSpace } from '@/data/spaces'
 import { readOnlyMode } from '@/data/readOnlyMode'
+import { useSessionUser } from '@/data/users'
 import type { GPProject } from '@/types/doctypes'
-import { visibilityIcon, visibilityLabel } from '@/utils/visibility'
+import { canManageSpace } from '@/utils/permissions'
+import { visibilityLabel } from '@/utils/visibility'
 
 const props = defineProps<{
   space: Space
@@ -82,17 +85,17 @@ const props = defineProps<{
   showGuests: boolean
 }>()
 
-const rowClass = computed(() => [
-  'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1 h-10',
-  props.showGuests
-    ? 'md:grid-cols-[minmax(8rem,1fr)_15.25rem_5rem_3rem] md:gap-12'
-    : 'md:grid-cols-[minmax(8rem,1fr)_15.25rem_3rem] md:gap-12',
-])
-
 const project = useDoctype<GPProject>('GP Project')
 const title = ref(props.space.title)
 const savingTitle = ref(false)
-const canEditSpace = computed(() => !readOnlyMode && !props.space.archived_at)
+const sessionUser = useSessionUser()
+// The title field and the icon picker write GP Project, which the backend gates with
+// can_manage_space. Every member can read a public space here, so being on this screen
+// says nothing about being allowed to rename what is on it.
+const canManageSpaceSettings = computed(
+  () => !readOnlyMode && canManageSpace(props.space, sessionUser),
+)
+const canEditSpace = computed(() => canManageSpaceSettings.value && !props.space.archived_at)
 const contentLabel = computed(() => {
   const counts = [
     formatNonZeroCount(props.space.discussions_count ?? 0, 'post'),

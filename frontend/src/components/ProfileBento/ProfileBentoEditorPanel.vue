@@ -1,135 +1,220 @@
 <template>
-  <aside class="hidden w-[320px] shrink-0 lg:block">
-    <div class="sticky top-5 space-y-4">
-      <div
-        v-if="card"
-        class="rounded-lg border border-outline-gray-2 bg-surface-base p-5"
-        data-profile-keep-selection
-      >
-        <div class="flex items-center justify-between gap-3">
-          <div>
-            <h2 class="text-base font-medium text-ink-gray-9">{{ card.type }} card</h2>
-          </div>
-        </div>
+  <!--
+    300px is the narrowest the panel can be at `md` and still fit the six size
+    tabs on one line, which is why the cards lose a little padding there rather
+    than the panel losing width.
+  -->
+  <aside class="hidden w-[300px] shrink-0 md:block lg:w-[320px]">
+    <!-- Sticky, so the canvas scrolls with the page underneath while the editor
+         for the selected card stays where it was. It sits flush against the top
+         of the scroll region — the vertical padding is inside the ScrollArea, so
+         the panel is exactly as tall as the space it sticks in and the first
+         card still has room to breathe.
 
-        <div class="mt-4 space-y-3">
-          <FormControl
-            v-if="card.type !== 'Blank'"
-            label="Title"
-            :model-value="card.title"
-            @update:model-value="updateTitle"
-          />
-          <FormControl
-            v-if="card.type === 'Text'"
-            label="Text"
-            type="textarea"
-            :rows="4"
-            :model-value="card.text"
-            @update:model-value="updateText"
+         A definite height, not a cap: ScrollArea's viewport is `h-full`, which
+         resolves to `auto` inside a box that only has a max-height, and then
+         nothing scrolls at all. -->
+    <div class="sticky top-0" :style="panelStyle">
+      <!-- The negative margin buys the scrollbar and the focus rings room
+           without moving the cards: the padding puts their edges back. -->
+      <ScrollArea class="-mx-2 h-full" viewport-class="px-2 py-6">
+        <!-- The panel is the editor for the selected card, so no click on it may
+             clear that selection. The marker goes on the blocks rather than the
+             aside, which is as tall as the column whatever it holds: on the root
+             it also claimed the empty space below the last block, where a click
+             means the same thing as a click on the page behind it.
+
+             One element around all the blocks, so a block added later cannot
+             miss it. -->
+        <div class="space-y-4" data-profile-keep-selection>
+          <!-- One thing at a time. A selected card takes the whole panel, so the
+             editor for what was just clicked is at the top of it rather than
+             below a checklist that is not being used at the time. -->
+          <div
+            v-if="card"
+            class="rounded-6 border border-outline-gray-2 bg-surface-base p-4 lg:p-5"
+            data-profile-card-editor
           >
-            <template #suffix>
-              <span class="text-sm text-ink-gray-5">{{ textCharactersLeft }}</span>
-            </template>
-          </FormControl>
-          <FormControl
-            v-if="card.type === 'Text'"
-            label="URL"
-            :model-value="card.url"
-            placeholder="https://example.com"
-            @update:model-value="updateUrl"
-          />
+            <div class="flex items-center gap-2">
+              <Button
+                variant="subtle"
+                icon="lucide-arrow-left"
+                aria-label="Back to profile info"
+                data-profile-card-editor-back
+                @click="$emit('clearSelection')"
+              />
+              <h2 class="min-w-0 truncate text-base font-medium text-ink-gray-9">{{ cardName }}</h2>
+            </div>
 
-          <div>
-            <div class="mb-1.5 text-sm text-ink-gray-6">Size</div>
-            <TabButtons
-              :buttons="profileCardSizeButtons"
-              :model-value="card.size"
-              @update:model-value="updateSize"
-            />
+            <div class="mt-4 space-y-3">
+              <!-- A bound card's value lives on the profile, never on the draft
+                 row, so its control stages onto the field draft instead. Both
+                 drafts are committed by the one Save in the page header. -->
+              <component
+                :is="profileBoundFieldEditors[boundSpec.editor]"
+                v-if="boundSpec"
+                :spec="boundSpec"
+                :draft="fieldDraft"
+              />
+
+              <template v-if="isCustomContentCard">
+                <Textarea
+                  label="Text"
+                  class="w-full"
+                  :rows="4"
+                  :model-value="card.text"
+                  @update:model-value="$emit('updateText', $event)"
+                >
+                  <template #description>{{ textCharactersLeft }} characters left</template>
+                </Textarea>
+                <TextInput
+                  label="URL"
+                  class="w-full"
+                  type="url"
+                  :model-value="card.url"
+                  placeholder="https://example.com"
+                  @update:model-value="$emit('updateUrl', $event)"
+                />
+                <ProfileImageField
+                  label="Image"
+                  kind="bentoCard"
+                  :has-image="hasImage"
+                  :removable="false"
+                  @upload="$emit('uploadImage', $event)"
+                />
+              </template>
+
+              <TextInput
+                v-if="card.type !== 'Blank'"
+                label="Title"
+                class="w-full"
+                :model-value="card.title"
+                @update:model-value="$emit('updateTitle', $event)"
+              />
+
+              <div class="space-y-1.5">
+                <FormLabel label="Size" />
+                <TabButtons
+                  :options="profileCardSizeOptions"
+                  :model-value="card.size"
+                  @update:model-value="
+                    (size: TabValue) => $emit('updateSize', size as ProfileCardSize)
+                  "
+                />
+              </div>
+
+              <template v-if="hasImage">
+                <div class="space-y-1.5">
+                  <FormLabel label="Rendering" />
+                  <TabButtons
+                    :options="profileImageRenderingOptions"
+                    :model-value="card.imageRendering || 'Cover'"
+                    @update:model-value="
+                      (value: TabValue) =>
+                        $emit('updateImageRendering', value as ProfileImageRendering)
+                    "
+                  />
+                </div>
+                <Button
+                  v-if="canRepositionImage"
+                  icon-left="lucide-move-vertical"
+                  @click="$emit('repositionImage')"
+                >
+                  Reposition
+                </Button>
+              </template>
+            </div>
           </div>
 
-          <div v-if="card.type === 'Image'">
-            <div class="mb-3">
-              <div class="mb-1.5 text-sm text-ink-gray-6">Rendering</div>
-              <TabButtons
-                :options="profileImageRenderingOptions"
-                :model-value="card.imageRendering || 'Cover'"
-                @update:model-value="updateImageRendering"
-              />
+          <!-- Two sections of one box, not two boxes: picking profile info and
+             adding a card are both "what goes on the page", and a gap between
+             them would say they were separate decisions. -->
+          <div v-else class="rounded-6 border border-outline-gray-2 bg-surface-base">
+            <!-- The checklist holds no state of its own: a row is ticked exactly
+               when a card bound to that field is in the layout, so removing the
+               card in the grid unticks the row. -->
+            <div class="p-4 lg:p-5" data-profile-info-checklist>
+              <h2 class="text-base font-medium text-ink-gray-9">Profile info</h2>
+              <p class="mt-1 text-sm leading-5 text-ink-gray-5">
+                Pick what your profile page shows. Each card stays in sync with your profile.
+              </p>
+              <!-- `Checkbox` is `inline-flex`, so the rows need an explicit column. -->
+              <div class="mt-4 flex flex-col items-start gap-3">
+                <Checkbox
+                  v-for="boundField in profileBoundFields"
+                  :key="boundField.field"
+                  :label="boundField.title"
+                  :model-value="boundFields.has(boundField.field)"
+                  :data-profile-bound-field="boundField.field"
+                  @update:model-value="toggleBoundField(boundField.field, $event)"
+                />
+              </div>
             </div>
-            <Button
-              v-if="canRepositionImage"
-              class="mb-3"
-              icon-left="lucide-move-vertical"
-              @click="$emit('repositionImage')"
-            >
-              Reposition
-            </Button>
-            <div class="flex items-center justify-between gap-3">
-              <div>
-                <div class="text-sm font-medium text-ink-gray-6">Image</div>
-                <FileUploader
-                  :fileTypes="['image/png', 'image/jpeg']"
-                  :uploadArgs="{ optimize: true }"
-                  :validateFile="validateImageFile"
-                  @success="updateImage"
-                >
-                  <template #default="{ progress, error, uploading, openFileSelector }">
-                    <div class="relative mt-2">
-                      <Button
-                        icon-left="lucide-upload"
-                        :loading="uploading"
-                        @click="openFileSelector"
-                      >
-                        {{ uploading ? `${progress}%` : 'Upload' }}
-                      </Button>
-                      <ErrorMessage
-                        v-if="error"
-                        class="absolute right-0 top-9 z-10 w-52 rounded border border-outline-gray-2 bg-surface-base p-2 shadow-sm"
-                        :message="error"
-                      />
-                    </div>
-                  </template>
-                </FileUploader>
+
+            <div class="border-t border-outline-gray-2 p-4 lg:p-5">
+              <h2 class="text-base font-medium text-ink-gray-9">Build with cards</h2>
+              <p class="mt-1 text-sm leading-5 text-ink-gray-5">
+                Add a card or spacer, or select an item on the canvas to edit it.
+              </p>
+              <div class="mt-4 flex items-center gap-2">
+                <Button icon-left="lucide-square" @click="$emit('addCard', 'Card')">Card</Button>
+                <Button icon-left="lucide-square-dashed" @click="$emit('addCard', 'Blank')">
+                  Spacer
+                </Button>
               </div>
             </div>
           </div>
         </div>
-      </div>
-
-      <div
-        v-else
-        class="flex min-h-32 items-center justify-center rounded-lg border border-dashed border-outline-gray-2 p-5 text-center text-base text-ink-gray-5"
-      >
-        Select a card to start editing
-      </div>
+      </ScrollArea>
     </div>
   </aside>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Button, ErrorMessage, FileUploader, FormControl, TabButtons } from 'frappe-ui'
+import { useElementSize } from '@vueuse/core'
 import {
+  shellScrollContainer,
+  Button,
+  Checkbox,
+  FormLabel,
+  ScrollArea,
+  TabButtons,
+  Textarea,
+  TextInput,
+  type TabValue,
+} from 'frappe-ui'
+import ProfileImageField from './ProfileImageField.vue'
+import { profileBoundFieldEditors } from './boundFields'
+import {
+  profileBoundFields,
   profileCardSizes,
   profileImageRenderingOptions,
   type ProfileBentoCard,
+  type ProfileBoundField,
   type ProfileCardSize,
+  type ProfileCardType,
+  type ProfileFieldDraft,
   type ProfileImageRendering,
 } from './types'
-
-interface UploadedFile {
-  file_url: string
-}
 
 const props = defineProps<{
   card?: ProfileBentoCard
   textCharactersLeft: number
+  /** Bound fields present in the layout. The checklist reads its ticks from this. */
+  boundFields: Set<ProfileBoundField>
+  /**
+   * The staged values of the bound profile fields. A bound card's control reads
+   * and writes this, and the page's Save commits it alongside the layout.
+   */
+  fieldDraft: ProfileFieldDraft
 }>()
 
 const emit = defineEmits<{
-  remove: []
+  addCard: [type: ProfileCardType]
+  clearSelection: []
   repositionImage: []
+  toggleBoundField: [field: ProfileBoundField, ticked: boolean]
   uploadImage: [fileUrl: string]
   updateImageRendering: [value: ProfileImageRendering]
   updateSize: [value: ProfileCardSize]
@@ -138,43 +223,42 @@ const emit = defineEmits<{
   updateUrl: [value: string]
 }>()
 
-const profileCardSizeButtons = profileCardSizes.map((size) => ({ label: size }))
-const canRepositionImage = computed(() => {
-  return (
-    props.card?.type === 'Image' &&
-    Boolean(props.card.image) &&
-    (props.card.imageRendering || 'Cover') === 'Cover'
-  )
+/**
+ * The panel's height, measured off the shell's scroll element rather than the
+ * viewport. The shell teleports the page header out of its scroll region, so
+ * that element is exactly the box the sticky panel can occupy, and `100vh`
+ * would overshoot it by the header and leave the last control unreachable.
+ */
+const { height: shellHeight } = useElementSize(shellScrollContainer)
+const panelStyle = computed(() => {
+  if (!shellHeight.value) return undefined
+  return { height: `${shellHeight.value}px` }
 })
 
-function updateImage(file: UploadedFile) {
-  emit('uploadImage', file.file_url)
-}
+const profileCardSizeOptions = profileCardSizes.map((size) => ({ value: size, label: size }))
 
-function updateImageRendering(value: ProfileImageRendering) {
-  emit('updateImageRendering', value)
-}
+const isContentCard = computed(() => Boolean(props.card) && props.card?.type !== 'Blank')
+/** The spec of the profile field this card is bound to, if it is bound to one. */
+const boundSpec = computed(() => {
+  if (!isContentCard.value || props.card?.source !== 'field') return undefined
+  return profileBoundFields.find((spec) => spec.field === props.card?.field)
+})
+/** A custom card's text and image are part of the layout draft; a bound one's is not. */
+const isCustomContentCard = computed(() => isContentCard.value && !boundSpec.value)
 
-function updateTitle(value: string) {
-  emit('updateTitle', value)
-}
+// The field's own name, so one card cannot be called "Avatar" on the checklist
+// and "Profile picture" in the editor. A custom card is whatever it was titled.
+const cardName = computed(() => {
+  if (props.card?.type === 'Blank') return 'Spacer'
+  return boundSpec.value?.title || props.card?.title || 'Card'
+})
 
-function updateText(value: string) {
-  emit('updateText', value)
-}
+const hasImage = computed(() => isContentCard.value && Boolean(props.card?.image))
+const canRepositionImage = computed(() => {
+  return hasImage.value && (props.card?.imageRendering || 'Cover') === 'Cover'
+})
 
-function updateUrl(value: string) {
-  emit('updateUrl', value)
-}
-
-function updateSize(value: ProfileCardSize) {
-  emit('updateSize', value)
-}
-
-function validateImageFile(file: File) {
-  const extension = file.name.split('.').pop()?.toLowerCase()
-  if (!extension || !['png', 'jpg', 'jpeg'].includes(extension)) {
-    return 'Only PNG and JPG images are allowed'
-  }
+function toggleBoundField(field: ProfileBoundField, ticked: unknown) {
+  emit('toggleBoundField', field, Boolean(ticked))
 }
 </script>

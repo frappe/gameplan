@@ -1,9 +1,9 @@
 <template>
-  <MobileHeader class="sm:hidden" title="Bookmarks">
-    <template #left>
-      <MobileBackButton :to="{ name: 'More' }" />
+  <PageHeaderMobile class="sm:hidden" title="Bookmarks">
+    <template #prefix>
+      <PageHeaderBackButton :fallback-route="{ name: 'More' }" />
     </template>
-  </MobileHeader>
+  </PageHeaderMobile>
   <PageHeader class="hidden sm:flex">
     <Breadcrumbs class="h-7" :items="[{ label: 'Bookmarks', route: { name: 'Bookmarks' } }]" />
   </PageHeader>
@@ -12,17 +12,27 @@
       class="-mx-3"
       :filters="{ feed_type: 'bookmarks' }"
       :show-pinned="false"
+      show-community
+      removable-bookmarks
       cacheKey="Bookmarks"
+      :empty-state="{
+        icon: 'lucide-bookmark',
+        title: 'No bookmarks',
+        description: 'Bookmark a discussion from its ••• menu to find it here.',
+      }"
     />
   </div>
 </template>
 
 <script setup lang="ts">
-import { Breadcrumbs, usePageMeta } from 'frappe-ui'
+import {
+  PageHeaderBackButton,
+  PageHeaderMobile,
+  PageHeader,
+  Breadcrumbs,
+  usePageMeta,
+} from 'frappe-ui'
 import DiscussionList from '@/components/DiscussionList.vue'
-import MobileBackButton from '@/components/MobileBackButton.vue'
-import MobileHeader from '@/components/MobileHeader.vue'
-import PageHeader from '@/components/PageHeader.vue'
 
 usePageMeta(() => ({ title: 'Bookmarks' }))
 </script>

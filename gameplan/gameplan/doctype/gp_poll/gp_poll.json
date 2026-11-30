@@ -15,7 +15,8 @@
   "total_votes",
   "stopped_at",
   "discussion",
-  "reactions"
+  "comment",
+  "opening_post"
  ],
  "fields": [
   {
@@ -67,15 +68,23 @@
    "label": "Stopped At"
   },
   {
-   "fieldname": "reactions",
-   "fieldtype": "Table",
-   "label": "Reactions",
-   "options": "GP Reaction"
+   "fieldname": "comment",
+   "fieldtype": "Link",
+   "label": "Comment",
+   "options": "GP Comment"
+  },
+  {
+   "default": "0",
+   "description": "The poll is in the discussion's opening post, not in the thread.",
+   "fieldname": "opening_post",
+   "fieldtype": "Check",
+   "label": "In Opening Post",
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2023-09-08 00:06:11.732481",
+ "modified": "2026-11-20 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Gameplan",
  "name": "GP Poll",
