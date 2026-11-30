@@ -210,37 +210,28 @@
               :read-only-mode="readOnlyMode"
             />
           </div>
-          <div v-if="highlightedReply && !editingPost" class="mt-6">
-            <div
-              ref="highlightCard"
-              class="cursor-pointer rounded-6 border border-outline-gray-2 bg-surface-gray-2/40 px-4 py-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-outline-gray-3 sm:px-5 sm:py-5"
-              role="button"
-              tabindex="0"
-              @click="commentsArea?.scrollToCommentById(highlightedReply.name)"
-              @keydown.enter.prevent="commentsArea?.scrollToCommentById(highlightedReply.name)"
-              @keydown.space.prevent="commentsArea?.scrollToCommentById(highlightedReply.name)"
+          <button
+            v-if="highlightedReply && !editingPost"
+            ref="highlightCard"
+            type="button"
+            class="mt-6 block w-full rounded-6 border border-outline-gray-2 px-4 py-4 text-start transition-colors hover:bg-surface-gray-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-outline-gray-3 sm:px-5"
+            @click="commentsArea?.scrollToCommentById(highlightedReply.name)"
+          >
+            <span class="flex min-w-0 items-center gap-1.5 text-base text-ink-gray-5">
+              <span class="lucide-badge-check size-4 shrink-0 text-ink-gray-8" />
+              <span class="shrink-0 text-base-medium text-ink-gray-8">Accepted answer</span>
+              <span>&middot;</span>
+              <span class="truncate text-ink-gray-6">
+                {{ $user(highlightedReply.owner).full_name }}
+              </span>
+            </span>
+            <span
+              v-if="highlightedReply.content"
+              class="mt-2 line-clamp-3 text-p-base text-ink-gray-7"
             >
-              <div class="flex items-center gap-3">
-                <span class="flex items-center gap-1.5 text-base-semibold text-ink-gray-9">
-                  <span class="lucide-badge-check h-4 w-4" />
-                  Accepted answer
-                </span>
-                <span class="ml-auto truncate text-sm text-ink-gray-5">
-                  by {{ $user(highlightedReply.highlighted_by).full_name }} &middot;
-                  {{ relativeTimestamp(highlightedReply.highlighted_at) }}
-                </span>
-              </div>
-              <div class="mt-4 flex items-center gap-2">
-                <UserAvatarWithHover size="sm" :user="highlightedReply.owner" />
-                <span class="text-sm-medium text-ink-gray-7">
-                  {{ $user(highlightedReply.owner).full_name }}
-                </span>
-              </div>
-              <div class="prose-v3 mt-3 max-w-none text-ink-gray-7">
-                <p class="!my-0 line-clamp-3">{{ highlightedReply.content }}</p>
-              </div>
-            </div>
-          </div>
+              {{ highlightedReply.content }}
+            </span>
+          </button>
         </div>
         <CommentsArea
           doctype="GP Discussion"
