@@ -178,7 +178,7 @@ class GPPoll(HasReactions, Document, GPPollAttributes):
 
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
-	def submit_vote(self, option):
+	def submit_vote(self, option: str):
 		"""Vote for the option titled `option`. Replaces the earlier vote on single-answer polls."""
 		self.check_can_participate()
 		check_if_space_is_archived(self, action="vote in", content_type="polls")
@@ -208,7 +208,7 @@ class GPPoll(HasReactions, Document, GPPollAttributes):
 
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
-	def retract_vote(self, option=None):
+	def retract_vote(self, option: str | None = None):
 		"""Remove the current user's vote for `option`, or all their votes if omitted."""
 		self.check_can_participate()
 		check_if_space_is_archived(self, action="retract votes from", content_type="polls")

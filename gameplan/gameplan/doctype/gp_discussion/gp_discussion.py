@@ -1,6 +1,8 @@
 # Copyright (c) 2022, Frappe Technologies Pvt Ltd and contributors
 # For license information, please see license.txt
 
+from typing import Literal
+
 import frappe
 from frappe import _
 from frappe.model.document import Document
@@ -200,13 +202,13 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 
 	@frappe.whitelist()
 	@with_stored_document
-	def get_revisions(self, fieldname="content"):
+	def get_revisions(self, fieldname: str = "content"):
 		"""Return the edit history of `fieldname` (default: content) on this discussion."""
 		return get_document_revisions(self.doctype, self.name, fieldname)
 
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
-	def move_to_project(self, project):
+	def move_to_project(self, project: str | int):
 		"""Move this discussion to another Space (`project`) and update both Spaces' counts."""
 		return move_discussion(self, project)
 
@@ -234,7 +236,7 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
-	def pin_discussion(self, pin_scope="Category"):
+	def pin_discussion(self, pin_scope: Literal["Category", "Space"] = "Category"):
 		"""Pin this discussion. `pin_scope` is "Category" (whole Community) or "Space"."""
 		if self.pinned_at:
 			return

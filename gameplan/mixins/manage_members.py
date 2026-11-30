@@ -29,7 +29,7 @@ class ManageMembersMixin:
 
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
-	def remove_member(self, user):
+	def remove_member(self, user: str):
 		for member in self.members:
 			if member.user == user:
 				self.remove(member)
