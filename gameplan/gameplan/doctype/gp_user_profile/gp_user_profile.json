@@ -19,6 +19,7 @@
   "email_digest_frequency",
   "email_digest_day_of_week",
   "email_digest_last_sent_on",
+  "follow_discussions",
   "bio",
   "readme",
   "bento_section",
@@ -173,7 +174,7 @@
    "fieldname": "email_digest_frequency",
    "fieldtype": "Select",
    "label": "Email Digest Frequency",
-   "options": "Off\nWeekly"
+   "options": "Off\nDaily\nWeekly"
   },
   {
    "default": "Monday",
@@ -187,11 +188,18 @@
    "fieldtype": "Date",
    "label": "Email Digest Last Sent On",
    "read_only": 1
+  },
+  {
+   "default": "0",
+   "description": "Follow a discussion when you start it or reply to it",
+   "fieldname": "follow_discussions",
+   "fieldtype": "Check",
+   "label": "Follow Discussions"
   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-13 12:00:00.000000",
+ "modified": "2026-12-01 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Gameplan",
  "name": "GP User Profile",

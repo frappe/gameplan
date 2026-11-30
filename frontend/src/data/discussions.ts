@@ -80,6 +80,7 @@ interface DiscussionDoc extends GPDiscussion {
   last_unread_comment: string
   last_unread_poll: string
   is_bookmarked: boolean
+  is_following: boolean
   views: number
   highlighted_reply: {
     name: string
@@ -100,6 +101,7 @@ interface DiscussionMethods {
   addBookmark: () => void
   removeBookmark: () => void
   moveToProject: (data: { project: string }) => void
+  setFollowing: (data: { following: boolean }) => { is_following: boolean }
   highlightComment: (data: { comment: string }) => void
   unhighlightComment: (data: { comment: string }) => void
 }
@@ -119,6 +121,7 @@ export const useDiscussion = createSharedDoc((name: string) =>
       addBookmark: 'add_bookmark',
       removeBookmark: 'remove_bookmark',
       moveToProject: 'move_to_project',
+      setFollowing: 'set_following',
       highlightComment: 'highlight_comment',
       unhighlightComment: 'unhighlight_comment',
     },

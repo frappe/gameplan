@@ -5,12 +5,19 @@
     <div class="space-y-11 pt-6">
       <section>
         <div class="divide-y divide-outline-gray-1">
-          <SettingsRow title="Enable email digests" description="Send a weekly summary of what you missed">
-            <Switch v-model="emailDigestEnabled" />
+          <SettingsRow
+            title="Follow discussions"
+            description="Follow a discussion when you start it or reply to it. You get a notification for new replies"
+          >
+            <Switch v-model="followDiscussions" />
+          </SettingsRow>
+
+          <SettingsRow title="Email digest" description="A summary of what you missed">
+            <Select :options="emailDigestFrequencyOptions" v-model="selectedDigestFrequency" />
           </SettingsRow>
 
           <SettingsRow
-            v-if="emailDigestEnabled"
+            v-if="emailDigestFrequency === 'Weekly'"
             title="Send on"
             description="Choose the weekday for your digest"
           >
@@ -39,9 +46,14 @@ import type { GPUserProfile } from '@/types/doctypes'
 
 const sessionUser = useSessionUser()
 const userProfiles = useDoctype<GPUserProfile>('GP User Profile')
-const DEFAULT_ENABLED_FREQUENCY: EmailDigestFrequency = 'Weekly'
 const DIGEST_PREFERENCE_SAVE_DEBOUNCE_MS = 700
 const digestPreferenceToastId = 'email-digest-preference-save'
+
+const emailDigestFrequencyOptions: Array<{ label: string; value: EmailDigestFrequency }> = [
+  { label: 'Off', value: 'Off' },
+  { label: 'Daily, at 9 am', value: 'Daily' },
+  { label: 'Weekly', value: 'Weekly' },
+]
 
 const emailDigestDayOptions: Array<{
   label: EmailDigestDayOfWeek
@@ -64,13 +76,13 @@ const shouldSaveAfterCurrentRequest = ref(false)
 const digestPreferenceSaveTimeout = ref<number | null>(null)
 const pendingDigestPreferenceBaseline = ref<EmailDigestPreferences | null>(null)
 
-const emailDigestEnabled = computed({
-  get() {
-    return emailDigestFrequency.value !== 'Off'
-  },
-  set(enabled: boolean) {
-    saveDigestFrequency(enabled ? DEFAULT_ENABLED_FREQUENCY : 'Off')
-  },
+const selectedDigestFrequency = computed({
+  get: () => emailDigestFrequency.value,
+  set: saveDigestFrequency,
+})
+const followDiscussions = computed({
+  get: () => Boolean(sessionUser.follow_discussions),
+  set: saveFollowDiscussions,
 })
 // A writable computed keeps the Select's wide `SelectOptionValue | undefined` emit
 // from leaking into our narrow handler — v-model narrows it to the typed union.
@@ -97,6 +109,21 @@ watch(
 )
 
 onBeforeUnmount(flushPendingDigestPreferenceSave)
+
+async function saveFollowDiscussions(follow: boolean) {
+  if (!sessionUser.user_profile) return
+  const previous = sessionUser.follow_discussions
+  sessionUser.follow_discussions = follow ? 1 : 0
+  try {
+    await userProfiles.setValue.submit({
+      name: sessionUser.user_profile,
+      follow_discussions: sessionUser.follow_discussions,
+    })
+  } catch {
+    sessionUser.follow_discussions = previous
+    toast.error('Could not save follow preference')
+  }
+}
 
 function saveDigestFrequency(frequency: EmailDigestFrequency) {
   if (frequency === emailDigestFrequency.value) return
