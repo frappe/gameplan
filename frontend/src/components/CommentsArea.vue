@@ -254,7 +254,7 @@ import { useDraftSync } from '@/data/useDraftSync'
 import { useSessionUser } from '@/data/users'
 import type { Space } from '@/data/spaces'
 import { useIsMobile } from '@/utils/useIsMobile'
-import { errorText } from '@/utils'
+import { errorText, hasPendingUpload } from '@/utils'
 import {
   POLL_FIELDS,
   isPollDraftReady,
@@ -488,7 +488,10 @@ const postErrorText = computed(() =>
 )
 
 const canSubmit = computed(
-  () => !commentEmpty.value && (!pollDraft.value || isPollDraftReady(pollDraft.value)),
+  () =>
+    !commentEmpty.value &&
+    !hasPendingUpload(draftData.value?.content) &&
+    (!pollDraft.value || isPollDraftReady(pollDraft.value)),
 )
 
 const editorObject = computed<Editor | null>(() => {
