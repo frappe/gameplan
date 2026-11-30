@@ -8,7 +8,7 @@ import { useGroupedSpaceOptions } from '@/data/groupedSpaces'
 import { canPostInSpace, getSpace } from '@/data/spaces'
 import { useSessionUser, useUser } from '@/data/users'
 import { tags } from '@/data/tags'
-import { errorText, isEditorContentEmpty } from '@/utils'
+import { errorText, hasPendingUpload, isEditorContentEmpty } from '@/utils'
 import { isPollDraftReady, pollDraftInContent } from '@/components/PollBlock/poll-draft'
 import { captureError } from '@/utils/errorReporting'
 import { confirmDelete } from '@/utils/confirmDelete'
@@ -139,6 +139,7 @@ export function useNewDiscussion() {
   // A poll written into the post needs a question and two options, as in a reply.
   const pollDraft = computed(() => pollDraftInContent(draftData.value?.content))
   const pollReady = computed(() => !pollDraft.value || isPollDraftReady(pollDraft.value))
+  const uploading = computed(() => hasPendingUpload(draftData.value?.content))
   const canPublish = computed(() =>
     Boolean(draftData.value?.project && draftData.value?.title?.trim() && pollReady.value),
   )
@@ -292,7 +293,7 @@ export function useNewDiscussion() {
   async function publish() {
     hasInteracted.value = true
     submitError.value = null
-    if (!validateDraft(true)) return
+    if (!validateDraft(true) || uploading.value) return
 
     publishing.value = true
     try {
@@ -458,6 +459,7 @@ export function useNewDiscussion() {
     selectedSpace,
     canPublish,
     pollReady,
+    uploading,
     isPersisted,
     submitError,
     errorMessage,

@@ -108,7 +108,13 @@
 import { ref, computed, defineAsyncComponent } from 'vue'
 import { Dropdown, Tooltip } from 'frappe-ui'
 import { useDoctype, useList } from 'frappe-ui'
-import { copyToClipboard, errorText, fullTimestamp, relativeTimestamp } from '@/utils'
+import {
+  copyToClipboard,
+  errorText,
+  fullTimestamp,
+  hasPendingUpload,
+  relativeTimestamp,
+} from '@/utils'
 import UserProfileLink from './UserProfileLink.vue'
 import CommentEditor from './editor/CommentEditor.vue'
 import Reactions from './Reactions.vue'
@@ -183,7 +189,7 @@ const discardEdit = async () => {
 
 const updateComment = () => {
   const content = draftData.value?.content
-  if (!content?.trim()) return
+  if (!content?.trim() || hasPendingUpload(content)) return
 
   // Saving without the poll block deletes the poll and its votes, and a stray
   // Backspace is enough to remove the block, so ask first.

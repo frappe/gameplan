@@ -123,7 +123,7 @@
                 <Button label="Discard" @click="cancelEdit" />
                 <Button
                   variant="solid"
-                  label="Save"
+                  :label="postUploading ? 'Uploading…' : 'Save'"
                   :loading="discussion.setValue.loading"
                   :disabled="!canSavePost"
                   @click="updatePost"
@@ -397,6 +397,7 @@ import {
   copyToClipboard,
   errorText,
   fullTimestamp,
+  hasPendingUpload,
   isEditorContentEmpty,
   relativeTimestamp,
 } from '@/utils'
@@ -748,8 +749,10 @@ function moveToSpace() {
 // A post needs both halves: saving an empty body over a real one leaves a post that renders
 // as a blank page for everyone, with no way back except the revision history.
 const postPollDraft = computed(() => pollDraftInContent(postDraftData.value?.content))
+const postUploading = computed(() => hasPendingUpload(postDraftData.value?.content))
 const canSavePost = computed(
   () =>
+    !postUploading.value &&
     Boolean(postDraftData.value?.title?.trim()) &&
     !isEditorContentEmpty(postDraftData.value?.content) &&
     (!postPollDraft.value || isPollDraftReady(postPollDraft.value)),
