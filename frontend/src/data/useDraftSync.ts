@@ -368,7 +368,8 @@ export function useDraftSync(options: UseDraftSyncOptions) {
         onCreate?.(doc.name)
       }
       syncedAt.value = Math.max(syncedAt.value ?? 0, pushedAt)
-      await persistLocal()
+      // The buffer may have changed while the request was out; do not store an emptied body.
+      if (data.value && isSaveable(data.value, options)) await persistLocal()
       lastError.value = null
     } catch (error) {
       // Keep the local copy; the next edit (or unmount flush) retries. Standalone
