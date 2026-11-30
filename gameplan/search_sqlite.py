@@ -379,16 +379,38 @@ class GameplanSearch(SQLiteSearch):
 
 			if query:
 				# Call parent search with the converted filters
-				return super().search(query, title_only, filters)
-
-			if not self._has_filters(filters):
+				result = super().search(query, title_only, filters)
+			elif not self._has_filters(filters):
 				return self._empty_search_result(title_only, filters)
-			if not self._sort[0]:
-				self._sort = self._parse_sort_by(DEFAULT_SORT_BY)
-			return self._search_without_query(title_only, filters)
+			else:
+				if not self._sort[0]:
+					self._sort = self._parse_sort_by(DEFAULT_SORT_BY)
+				result = self._search_without_query(title_only, filters)
 		finally:
 			del self._requested_projects
 			del self._sort
+		self._add_reference_titles(result.get("results", []))
+		return result
+
+	def _add_reference_titles(self, results):
+		"""Set `reference_title` on comment results: the title of the post the comment is on."""
+		names_by_doctype = {}
+		for row in results:
+			if row.get("doctype") == "GP Comment" and row.get("reference_doctype"):
+				names_by_doctype.setdefault(row["reference_doctype"], set()).add(row["reference_name"])
+
+		titles = {}
+		for doctype, names in names_by_doctype.items():
+			# Results are already limited to spaces the user can see, so their parents are too.
+			for name, title in frappe.get_all(
+				doctype, filters={"name": ("in", list(names))}, fields=["name", "title"], as_list=True
+			):
+				titles[(doctype, cstr(name))] = title
+
+		for row in results:
+			key = (row.get("reference_doctype"), cstr(row.get("reference_name")))
+			if key in titles:
+				row["reference_title"] = titles[key]
 
 	def _has_filters(self, filters):
 		return any((filters or {}).values())

@@ -125,7 +125,7 @@ function createBadge(
   // past the content column into the right lane, so it floats alongside the
   // quoted text without disturbing the flow. Hidden on mobile (< sm), where the
   // content fills the width and there is no lane.
-  container.className = 'absolute left-full ml-3 hidden sm:block'
+  container.className = 'absolute start-full ms-3 hidden sm:block'
   container.title = items.length > 1 ? `Quoted by ${items.length} comments` : 'Quoted by 1 comment'
 
   const multiple = items.length > 1

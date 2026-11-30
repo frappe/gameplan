@@ -1,4 +1,4 @@
-import { io, type Socket } from 'socket.io-client'
+import type { Socket } from 'socket.io-client'
 import { socketio_port } from '../../../../sites/common_site_config.json'
 
 /** Payload published by GP Activity on every new discussion/comment activity.
@@ -9,6 +9,12 @@ export type NewActivityEvent = {
   reference_name: string
 }
 
+/** Frappe's events for one document, received after `subscribeToDoc` joins its room. */
+export type DocRoomEvents = {
+  new_activity: NewActivityEvent
+  doc_update: { doctype?: string; name?: string | number }
+}
+
 /**
  * Every realtime event Gameplan's own backend publishes, and what each one carries.
  *
@@ -17,8 +23,8 @@ export type NewActivityEvent = {
  * client knows how it stores the data.
  *
  * Frappe's own events (`new_activity`, `doc_update`, ...) are not listed here. Components
- * that want those still reach for `useSocket()` directly, since they are scoped to a
- * document room the component subscribes to for its own lifetime.
+ * listen for those with `onDocEvent()`, since they are scoped to a document room the
+ * component subscribes to for its own lifetime.
  */
 export type GameplanSocketEvents = {
   'gameplan:unread_counts_changed': void
@@ -29,35 +35,52 @@ export type GameplanSocketEvents = {
 
 type SocketEventName = keyof GameplanSocketEvents
 
-// The runtime twin of GameplanSocketEvents: `satisfies` makes TypeScript reject a name that
-// isn't in the type, and every key in the type must appear here or nothing dispatches it.
-const GAMEPLAN_SOCKET_EVENTS = [
-  'gameplan:unread_counts_changed',
-  'gameplan:notification_count_changed',
-  'gameplan:users_changed',
-] as const satisfies readonly SocketEventName[]
-
 let socket: Socket | null = null
 
-const listeners = new Map<SocketEventName, Set<(payload: any) => void>>()
+// Every socket event handler, by event name. See `onSocket` for why they live here.
+const listeners = new Map<string, Set<(payload: never) => void>>()
+const reconnectListeners = new Set<() => void>()
 
-/**
- * Listen for a backend event. Returns an unsubscribe function.
- *
- * Handlers live in this module's own registry rather than on the socket, which buys two
- * things. Registration order does not matter: `initSocket()` runs inside `setupApp()`, long
- * after module-level code in `data/*.ts` has run, so a bare `socket.on()` there would attach
- * to nothing. And unsubscribing removes exactly one handler — `socket.off(event)` drops every
- * listener for that event, so two components listening to the same one clobber each other.
- */
+const HANDSHAKE_RETRY_DELAY = 5000
+
+/** Listen for a Gameplan backend event. Returns an unsubscribe function. */
 export function onSocketEvent<K extends SocketEventName>(
   event: K,
   handler: (payload: GameplanSocketEvents[K]) => void,
 ) {
+  return onSocket(event, handler)
+}
+
+/**
+ * Run `handler` each time the socket reconnects after a drop. Returns an unsubscribe function.
+ *
+ * Events published while the socket was down are gone for good, so data kept live by a
+ * push has to refetch here or it stays stale until the next push or a page reload.
+ */
+export function onSocketReconnect(handler: () => void) {
+  reconnectListeners.add(handler)
+  return () => {
+    reconnectListeners.delete(handler)
+  }
+}
+
+/**
+ * Run `handler` for every `event` the socket receives. Returns an unsubscribe function.
+ *
+ * Handlers live in this module's own registry rather than on the socket, which buys three
+ * things. Registration order does not matter: `initSocket()` runs after the first page draws,
+ * long after module-level code in `data/*.ts` has run, so a bare `socket.on()` there would attach
+ * to nothing. Unsubscribing removes exactly one handler — `socket.off(event)` drops every
+ * listener for that event, so two components listening to the same one clobber each other.
+ * And one dispatcher per event runs its handlers through `runEach`, so a handler that throws
+ * cannot stop the others.
+ */
+function onSocket(event: string, handler: (payload: never) => void) {
   let handlers = listeners.get(event)
   if (!handlers) {
     handlers = new Set()
     listeners.set(event, handlers)
+    if (socket) attachDispatcher(socket, event, handlers)
   }
   handlers.add(handler)
   return () => {
@@ -65,36 +88,78 @@ export function onSocketEvent<K extends SocketEventName>(
   }
 }
 
-export function initSocket() {
+// socket.io keeps listeners across reconnects, so a dispatcher is attached once per event.
+function attachDispatcher(
+  appSocket: Socket,
+  event: string,
+  handlers: Set<(payload: never) => void>,
+) {
+  appSocket.on(event, (payload: never) => {
+    runEach(handlers, `Listener for "${event}"`, payload)
+  })
+}
+
+/**
+ * Listen for a Frappe event in a document room joined with `subscribeToDoc`. Returns an
+ * unsubscribe function. Safe to call before the socket exists.
+ */
+export function onDocEvent<K extends keyof DocRoomEvents>(
+  event: K,
+  handler: (payload: DocRoomEvents[K]) => void,
+) {
+  return onSocket(event, handler)
+}
+
+/** Connect to the realtime server. socket.io's code downloads here, not with the app. */
+export async function initSocket() {
+  const { io } = await import('socket.io-client')
+
   let host = window.location.hostname
   let siteName = window.site_name
   let port = window.location.port ? `:${socketio_port}` : ''
   let protocol = port ? 'http' : 'https'
   let url = `${protocol}://${host}${port}/${siteName}`
 
-  socket = io(url, {
-    withCredentials: true,
-    reconnectionAttempts: 5,
+  // No cap on reconnection attempts: a laptop sleep or a server deploy outlasts a small cap,
+  // and a socket that stops retrying leaves every live count frozen until a page reload.
+  const appSocket = io(url, { withCredentials: true })
+  socket = appSocket
+  for (const [event, handlers] of listeners) attachDispatcher(appSocket, event, handlers)
+  // Cypress feeds fake server events through the real socket (see poll-lifecycle.cy.ts).
+  if (window.Cypress) window.gameplanSocket = appSocket
+
+  // `connect`, not the Manager's `reconnect`: the server joins this user's room during the
+  // handshake, so refetching any earlier could miss a push sent before the room was joined.
+  let hasConnected = false
+  appSocket.on('connect', () => {
+    if (hasConnected) runEach(reconnectListeners, 'Socket reconnect listener')
+    hasConnected = true
   })
-  // Attach one dispatcher per known event. socket.io keeps these across reconnects, so unlike
-  // document rooms (see subscribeToDoc) they never need re-attaching.
-  for (const event of GAMEPLAN_SOCKET_EVENTS) {
-    socket.on(event, (payload: never) => {
-      listeners.get(event)?.forEach((handler) => {
-        try {
-          handler(payload)
-        } catch (error) {
-          // One bad listener must not skip the rest, nor bubble into socket.io's handler.
-          console.error(`Listener for "${event}" failed`, error)
-        }
-      })
-    })
-  }
-  return socket
+
+  // Frappe rejects the handshake when its auth call to the web server fails, which happens
+  // while a deploy restarts the web server. socket.io never retries a rejected handshake.
+  // Retrying is safe: a logged-out session passes auth as Guest instead of failing.
+  appSocket.on('connect_error', () => {
+    if (!appSocket.active) setTimeout(() => appSocket.connect(), HANDSHAKE_RETRY_DELAY)
+  })
 }
 
-export function useSocket() {
-  return socket
+/**
+ * Call every handler with `args`. One that throws is logged, so it cannot skip the rest or
+ * bubble into the caller, which for socket events is socket.io's own handler.
+ */
+export function runEach<A extends unknown[]>(
+  handlers: Iterable<(...args: A) => void>,
+  label: string,
+  ...args: A
+) {
+  for (const handler of [...handlers]) {
+    try {
+      handler(...args)
+    } catch (error) {
+      console.error(`${label} failed`, error)
+    }
+  }
 }
 
 /**
@@ -108,10 +173,10 @@ export function useSocket() {
 export function subscribeToDoc(doctype: string, name: string) {
   const subscribe = () => socket?.emit('doc_subscribe', doctype, name)
   subscribe()
-  socket?.on('connect', subscribe)
+  const stopResubscribing = onSocket('connect', subscribe)
 
   return () => {
-    socket?.off('connect', subscribe)
+    stopResubscribing()
     socket?.emit('doc_unsubscribe', doctype, name)
   }
 }

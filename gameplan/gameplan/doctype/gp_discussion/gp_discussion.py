@@ -2,6 +2,7 @@
 # For license information, please see license.txt
 
 import frappe
+from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cstr
 
@@ -14,9 +15,13 @@ from gameplan.mixins.mentions import HasMentions
 from gameplan.mixins.reactions import HasReactions, get_reactions_on
 from gameplan.mixins.tags import HasTags
 from gameplan.permissions import content_has_permission, discussion_query_conditions
+from gameplan.poll_blocks import insert_poll, sync_poll_block
 from gameplan.search_sqlite import enqueue_comment_reindex_on_move
 from gameplan.utils import get_document_revisions, remove_empty_trailing_paragraphs, url_safe_slug
 from gameplan.utils.document import with_stored_document
+
+# A poll posted on its own in the thread, not one inside a reply or the opening post.
+THREAD_POLLS = {"comment": ("is", "not set"), "opening_post": 0}
 
 
 class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTags, Document):
@@ -58,9 +63,10 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 		else:
 			d.last_unread_comment = "first_post"
 
+		# Not THREAD_POLLS: unread polls also include comment polls.
 		polls = frappe.db.get_all(
 			"GP Poll",
-			filters={"discussion": self.name, "creation": (">", last_visit)},
+			filters={"discussion": self.name, "opening_post": 0, "creation": (">", last_visit)},
 			order_by="creation asc",
 			limit=1,
 			pluck="name",
@@ -83,8 +89,11 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 		self.remove_all_bookmarks()
 		self.remove_all_activities()
 		self.remove_all_reactions()
-		self.update_discussions_count()
 		GPUnreadRecord.delete_unread_records_for_discussion(self.name)
+
+	def after_delete(self):
+		# Not in on_trash: that runs before the row is deleted, so the count would still include it.
+		self.update_discussions_count()
 
 	def validate(self):
 		self.sanitize_content()
@@ -96,6 +105,21 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 		self.attach_files_in_content()
 		self.sync_unread_records_on_move()
 		enqueue_comment_reindex_on_move(self)
+		self.sync_poll()
+
+	def sync_poll(self):
+		"""Create, keep or remove the poll written into the opening post."""
+		if not self.has_value_changed("content"):
+			return
+		sync_poll_block(
+			self,
+			self.opening_post_poll(),
+			lambda draft: insert_poll(draft, discussion=self.name, opening_post=1),
+			_("A discussion's opening post can only have one poll"),
+		)
+
+	def opening_post_poll(self):
+		return frappe.db.get_value("GP Poll", {"discussion": self.name, "opening_post": 1})
 
 	def sync_unread_records_on_move(self):
 		# When a discussion moves to another space, realign its unread records so the count
@@ -130,6 +154,7 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
 	def track_visit(self):
+		"""Mark this discussion and its notifications as read for the current user."""
 		if frappe.flags.read_only:
 			return
 
@@ -155,6 +180,7 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
 	def mark_as_unread(self):
+		"""Mark this discussion as unread for the current user."""
 		if frappe.flags.read_only:
 			return
 
@@ -163,16 +189,19 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 	@frappe.whitelist()
 	@with_stored_document
 	def get_revisions(self, fieldname="content"):
+		"""Return the edit history of `fieldname` (default: content) on this discussion."""
 		return get_document_revisions(self.doctype, self.name, fieldname)
 
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
 	def move_to_project(self, project):
+		"""Move this discussion to another Space (`project`) and update both Spaces' counts."""
 		return move_discussion(self, project)
 
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
 	def close_discussion(self):
+		"""Close this discussion to new replies. No-op if it is already closed."""
 		if self.closed_at:
 			return
 		self.closed_at = frappe.utils.now()
@@ -183,6 +212,7 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
 	def reopen_discussion(self):
+		"""Reopen this closed discussion. No-op if it is not closed."""
 		if not self.closed_at:
 			return
 		self.closed_at = None
@@ -193,6 +223,7 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
 	def pin_discussion(self, pin_scope="Category"):
+		"""Pin this discussion. `pin_scope` is "Category" (whole Community) or "Space"."""
 		if self.pinned_at:
 			return
 		self.pinned_at = frappe.utils.now()
@@ -204,6 +235,7 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
 	def unpin_discussion(self):
+		"""Unpin this discussion. No-op if it is not pinned."""
 		if not self.pinned_at:
 			return
 		self.pinned_at = None
@@ -215,6 +247,7 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
 	def add_bookmark(self):
+		"""Bookmark this discussion for the current user."""
 		if self.is_bookmarked_by_current_user():
 			return
 		frappe.new_doc("GP Bookmark", discussion=self.name, user=frappe.session.user).insert()
@@ -222,6 +255,7 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
 	def remove_bookmark(self):
+		"""Remove the current user's bookmark on this discussion."""
 		bookmark = frappe.db.get_value("GP Bookmark", self.opening_post_bookmark_filters(), "name")
 		if not bookmark:
 			return
@@ -299,7 +333,7 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 		last_comment = get_last_post(
 			"GP Comment", {"reference_doctype": self.doctype, "reference_name": self.name}
 		)
-		last_poll = get_last_post("GP Poll", {"discussion": self.name, "comment": ("is", "not set")})
+		last_poll = get_last_post("GP Poll", THREAD_POLLS | {"discussion": self.name})
 
 		if last_comment and last_poll:
 			latest = last_comment if last_comment.creation > last_poll.creation else last_poll
@@ -322,7 +356,7 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 		comments_count = frappe.db.count(
 			"GP Comment", {"reference_doctype": self.doctype, "reference_name": self.name}
 		)
-		polls_count = frappe.db.count("GP Poll", {"discussion": self.name, "comment": ("is", "not set")})
+		polls_count = frappe.db.count("GP Poll", THREAD_POLLS | {"discussion": self.name})
 		self.comments_count = comments_count + polls_count
 
 	def update_discussions_count(self):
@@ -357,6 +391,7 @@ def move_discussion(discussion, project):
 
 @frappe.whitelist(methods=["POST"])
 def move_discussions(discussions: list[dict]):
+	"""Move many discussions; each item is {"name", "project"}. Returns moved and failed lists."""
 	if not discussions:
 		return {"moved": [], "failed": [], "total": 0, "success_count": 0, "failure_count": 0}
 
