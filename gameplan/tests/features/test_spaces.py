@@ -212,6 +212,90 @@ class TestSpaceCommunityMove(GameplanTestCase):
 		self.assertEqual(self._teams(rows), dict.fromkeys(rows, self.origin.name))
 
 
+class TestSpaceContentCounts(GameplanTestCase):
+	"""A Space's discussion and task counts follow its content when that content is deleted."""
+
+	def setUp(self):
+		super().setUp()
+		self.space = create_space("Counted Space", create_community("Counted Community"))
+
+	def _count(self, field):
+		return frappe.db.get_value("GP Project", self.space.name, field)
+
+	def test_deleting_a_discussion_lowers_the_discussion_count(self):
+		discussion = create_discussion("Counted Discussion", self.space)
+		create_discussion("Kept Discussion", self.space)
+		self.assertEqual(self._count("discussions_count"), 2)
+
+		frappe.delete_doc("GP Discussion", discussion.name)
+
+		self.assertEqual(self._count("discussions_count"), 1)
+
+	def test_deleting_a_task_lowers_the_task_count(self):
+		task = create_task("Counted Task", self.space)
+		create_task("Kept Task", self.space)
+		self.assertEqual(self._count("tasks_count"), 2)
+
+		frappe.delete_doc("GP Task", task.name)
+
+		self.assertEqual(self._count("tasks_count"), 1)
+
+
+class TestSpaceCommunityMoveAccess(GameplanTestCase):
+	"""Who may move a Space, and where to.
+
+	Every member of a private Space may manage it, so the Space write check alone lets
+	them move it anywhere. The move also needs access to the destination Community.
+	"""
+
+	def setUp(self):
+		super().setUp()
+		self.origin = create_community("Access Origin Community", members=[self.member])
+		self.space = create_space("Access Moving Space", self.origin, is_private=1, members=[self.member])
+
+	def _move(self, team):
+		with self.as_user(self.member):
+			frappe.get_doc("GP Project", self.space.name).move_to_team(team)
+
+	def _team(self):
+		return frappe.db.get_value("GP Project", self.space.name, "team")
+
+	def test_member_cannot_move_a_space_into_a_private_community_they_are_not_in(self):
+		hidden = create_community("Hidden Destination Community", is_private=1, members=[self.second_member])
+
+		with self.assertRaises(frappe.PermissionError):
+			self._move(hidden.name)
+
+		self.assertEqual(self._team(), self.origin.name)
+
+	def test_member_can_move_a_space_into_a_private_community_they_are_in(self):
+		joined = create_community("Joined Destination Community", is_private=1, members=[self.member])
+
+		self._move(joined.name)
+
+		self.assertEqual(self._team(), joined.name)
+
+	def test_member_can_move_a_space_into_a_public_community(self):
+		public = create_community("Public Destination Community", members=[self.second_member])
+
+		self._move(public.name)
+
+		self.assertEqual(self._team(), public.name)
+
+	def test_member_can_move_a_space_to_uncategorized(self):
+		self._move(None)
+
+		self.assertIsNone(self._team())
+
+	def test_a_non_string_team_is_refused(self):
+		# frappe.db.get_value treats a dict as filters, so an untyped team would match
+		# any community the filters describe.
+		with self.assertRaises(frappe.FrappeTypeError):
+			self._move({"is_private": 0})
+
+		self.assertEqual(self._team(), self.origin.name)
+
+
 class TestBulkSpaceMembership(GameplanTestCase):
 	"""`join_spaces` / `leave_spaces` back the sidebar's multi-select membership editor."""
 

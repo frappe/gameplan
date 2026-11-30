@@ -25,6 +25,15 @@ const documentScope = effectScope(true)
  * callback handed to `onSuccess` during setup. Watch a property instead.
  */
 export function createSharedDoc<T extends object>(create: (name: string) => T) {
+  const view = createSharedEntry(create)
+  return (name: MaybeRefOrGetter<string>) => view(name, (entry) => entry)
+}
+
+/**
+ * Like `createSharedDoc`, for an entry that holds more than one object. A caller passes
+ * `pick` to choose the object it gets, resolved on every read just the same.
+ */
+export function createSharedEntry<T>(create: (name: string) => T) {
   const cache: Record<string, T> = {}
 
   function entryFor(name: MaybeRefOrGetter<string>): T {
@@ -35,17 +44,18 @@ export function createSharedDoc<T extends object>(create: (name: string) => T) {
     return cache[key]
   }
 
-  return function useSharedDoc(name: MaybeRefOrGetter<string>): T {
-    return new Proxy({} as T, {
-      get: (_target, property) => Reflect.get(entryFor(name), property),
+  return function view<V extends object>(name: MaybeRefOrGetter<string>, pick: (entry: T) => V): V {
+    const target = () => pick(entryFor(name))
+    return new Proxy({} as V, {
+      get: (_target, property) => Reflect.get(target(), property),
       // Forwarded so a write cannot land on the empty target, where the `get` trap would
       // never read it back and the value would disappear without an error.
-      set: (_target, property, value) => Reflect.set(entryFor(name), property, value),
-      deleteProperty: (_target, property) => Reflect.deleteProperty(entryFor(name), property),
-      has: (_target, property) => Reflect.has(entryFor(name), property),
-      ownKeys: () => Reflect.ownKeys(entryFor(name)),
+      set: (_target, property, value) => Reflect.set(target(), property, value),
+      deleteProperty: (_target, property) => Reflect.deleteProperty(target(), property),
+      has: (_target, property) => Reflect.has(target(), property),
+      ownKeys: () => Reflect.ownKeys(target()),
       getOwnPropertyDescriptor: (_target, property) => {
-        const descriptor = Reflect.getOwnPropertyDescriptor(entryFor(name), property)
+        const descriptor = Reflect.getOwnPropertyDescriptor(target(), property)
         // The proxy target is an empty object, so a non-configurable descriptor for a key it
         // does not own would break the Proxy invariants and throw.
         return descriptor && { ...descriptor, configurable: true }

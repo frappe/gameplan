@@ -25,10 +25,10 @@
             :aria-activedescendant="activeItemId"
           />
         </div>
-        <div
+        <ScrollArea
           :id="commandPaletteListId"
-          ref="scrollContainerRef"
-          class="max-h-96 overflow-auto border-t border-outline-gray-1 dark:border-outline-gray-2"
+          viewport-class="max-h-96"
+          class="border-t border-outline-gray-1 dark:border-outline-gray-2"
           role="listbox"
           aria-label="Command palette results"
           @click="inputRef?.focus()"
@@ -72,7 +72,7 @@
               </div>
             </div>
           </div>
-        </div>
+        </ScrollArea>
       </div>
       <div
         class="mt-2 flex items-center justify-between border-t border-outline-gray-1 px-2.5 py-2 text-xs text-ink-gray-6 dark:border-outline-gray-2"
@@ -111,7 +111,7 @@
 import { h, ref, computed, onBeforeUnmount, watch, nextTick, markRaw, useTemplateRef } from 'vue'
 import { useEventListener, useMediaQuery } from '@vueuse/core'
 import { useRouter } from 'vue-router'
-import { Dialog, dayjs, debounce, useCall, useNewDoc } from 'frappe-ui'
+import { Dialog, ScrollArea, dayjs, debounce, useCall, useNewDoc } from 'frappe-ui'
 import { activeUsers, isGameplanAdmin, useSessionUser, useUser } from '@/data/users'
 import ItemProject from './ItemProject.vue'
 import Item from './Item.vue'
@@ -125,6 +125,7 @@ import { hideCommandPalette, show, toggleCommandPalette } from './commandPalette
 import KeyboardShortcut from '../KeyboardShortcut.vue'
 
 import { showNewTaskDialog } from '../NewTaskDialog'
+import { tasksAndPagesEnabled } from '@/data/tasksAndPages'
 import { GPPage } from '@/types/doctypes'
 import { showCommunitiesSettings, showSettingsDialog } from '@/components/Settings'
 import {
@@ -138,7 +139,6 @@ import { useCommandPaletteSearch } from './useCommandPaletteSearch'
 
 const query = ref('')
 const inputRef = useTemplateRef<HTMLInputElement>('inputRef')
-const scrollContainerRef = useTemplateRef<HTMLDivElement>('scrollContainerRef')
 const activeItemRef = ref<HTMLDivElement | null>(null)
 const commandPaletteListId = 'command-palette-listbox'
 
@@ -259,6 +259,7 @@ const shortcuts = computed((): CommandPaletteGroup[] => [
         icon: 'lucide-list-todo',
         aliases: ['my tasks', 'todos', 'todo'],
         route: { name: 'MyTasks' },
+        condition: () => tasksAndPagesEnabled.value,
       },
       {
         title: 'Pages',
@@ -266,6 +267,7 @@ const shortcuts = computed((): CommandPaletteGroup[] => [
         icon: 'lucide-files',
         aliases: ['my pages', 'docs', 'documents', 'wiki'],
         route: { name: 'MyPages' },
+        condition: () => tasksAndPagesEnabled.value,
       },
       {
         title: 'People',
@@ -340,6 +342,15 @@ const shortcuts = computed((): CommandPaletteGroup[] => [
         condition: () => !sessionUser.isGuest,
       },
       {
+        title: 'General',
+        name: 'settings-general',
+        icon: 'lucide-settings-2',
+        search: 'Settings General tasks pages administration',
+        aliases: ['tasks and pages', 'site settings'],
+        onClick: () => showSettingsDialog('General'),
+        condition: () => isGameplanAdmin(sessionUser),
+      },
+      {
         title: 'Users',
         name: 'settings-users',
         icon: 'lucide-users',
@@ -382,7 +393,7 @@ const shortcuts = computed((): CommandPaletteGroup[] => [
         search: 'Add Task New Task',
         aliases: ['new task', 'todo', 'create task'],
         icon: 'lucide-square-plus',
-        condition: () => canCreateFromPalette.value,
+        condition: () => canCreateFromPalette.value && tasksAndPagesEnabled.value,
         onClick() {
           let spaceId = router.currentRoute.value?.params?.spaceId ?? null
           showNewTaskDialog({
@@ -413,7 +424,7 @@ const shortcuts = computed((): CommandPaletteGroup[] => [
         search: 'Add Page New Page',
         aliases: ['new page', 'doc', 'document', 'note'],
         icon: 'lucide-file-plus',
-        condition: () => canCreateFromPalette.value,
+        condition: () => canCreateFromPalette.value && tasksAndPagesEnabled.value,
         onClick() {
           let spaceId = router.currentRoute.value.params?.spaceId ?? null
 
@@ -426,19 +437,22 @@ const shortcuts = computed((): CommandPaletteGroup[] => [
             newPage.doc.project = spaceId as string
           }
 
-          newPage.submit().then((doc) => {
-            router.push({
-              name: doc.project ? 'SpacePage' : 'Page',
-              params: doc.project
-                ? {
-                    communityId: getSpace(doc.project)?.team,
-                    pageId: doc.name,
-                    slug: doc.slug,
-                    spaceId: doc.project,
-                  }
-                : { pageId: doc.name, slug: doc.slug },
+          newPage
+            .submit()
+            .then((doc) => {
+              router.push({
+                name: doc.project ? 'SpacePage' : 'Page',
+                params: doc.project
+                  ? {
+                      communityId: getSpace(doc.project)?.team,
+                      pageId: doc.name,
+                      slug: doc.slug,
+                      spaceId: doc.project,
+                    }
+                  : { pageId: doc.name, slug: doc.slug },
+              })
             })
-          })
+            .catch(() => {})
         },
       },
     ].filter((item) => (item.condition ? item.condition() : true)),
@@ -603,9 +617,10 @@ async function submitTitleSearch() {
     return
   }
 
-  const response = await (titleSearch.submit({ query: submittedQuery }) as Promise<
-    SearchResult[] | null
-  >)
+  // A newer query supersedes this request, which then rejects; the check below drops it.
+  const response = await (
+    titleSearch.submit({ query: submittedQuery }) as Promise<SearchResult[] | null>
+  ).catch(() => null)
   if (submittedQuery !== normalizedQuery.value) return
 
   serverSearchQuery.value = submittedQuery

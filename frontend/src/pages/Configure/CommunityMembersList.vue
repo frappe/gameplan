@@ -4,7 +4,7 @@
     class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
   >
     <div>
-      <h2 class="text-lg-medium text-ink-gray-9">Members</h2>
+      <h2 class="text-md-medium text-ink-gray-9">Members</h2>
       <p class="mt-1 text-base text-ink-gray-5">
         Members can access public spaces in this community.
       </p>
@@ -23,8 +23,10 @@
 
   <List
     v-if="filteredMembers.length"
-    :columns="['1.25rem', 'minmax(12rem,1fr)', 'minmax(12rem,1fr)', '8rem', '1.5rem']"
-    class="max-md:list-cols-[1.25rem_minmax(0,1fr)]"
+    :columns="{
+      base: ['1.5rem', 'minmax(0,1fr)', '1.5rem'],
+      md: ['1.25rem', 'minmax(12rem,1fr)', 'minmax(12rem,1fr)', '8rem', '1.5rem'],
+    }"
   >
     <!-- Sticky at the settings scroll-viewport top — it rests exactly where it
          pins, so it never visibly moves. -->

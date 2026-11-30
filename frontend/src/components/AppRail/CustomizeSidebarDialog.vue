@@ -5,7 +5,7 @@
         class="flex shrink-0 items-center justify-between border-b border-outline-gray-1 px-4 py-3"
       >
         <Dialog.Title as-child>
-          <h2 class="text-lg font-medium text-ink-gray-9">Customize sidebar</h2>
+          <h2 class="text-md font-medium text-ink-gray-9">Customize sidebar</h2>
         </Dialog.Title>
         <Dialog.Close as-child>
           <Button variant="ghost" label="Close" icon="lucide-x" />
@@ -59,7 +59,7 @@
                     icon="lucide-arrow-down"
                     :label="`Hide ${community.title} from sidebar`"
                     tooltip="Hide from sidebar"
-                    class="shrink-0 text-ink-gray-5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
+                    class="shrink-0 text-ink-gray-5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
                     @pointerdown.stop
                     @mousedown.stop
                     @click.stop="moveCommunityToSection(community.name, 'hidden')"
@@ -112,7 +112,7 @@
                   icon="lucide-arrow-up"
                   :label="`Show ${community.title} in sidebar`"
                   tooltip="Show in sidebar"
-                  class="shrink-0 text-ink-gray-5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
+                  class="shrink-0 text-ink-gray-5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
                   @pointerdown.stop
                   @mousedown.stop
                   @click.stop="moveCommunityToSection(community.name, 'shown')"
@@ -158,11 +158,12 @@ import type { Community } from '@/data/communities'
 import { setCommunityOrder } from '@/data/communityOrder'
 import {
   currentSidebarBadgeStyle,
-  setSidebarBadgeStyle,
+  applySidebarBadgeStyle,
   type SidebarBadgeStyle,
 } from '@/data/sidebarPreferences'
 import { sessionUser } from '@/data/session'
 import { useSessionUser } from '@/data/users'
+import { errorText } from '@/utils'
 import {
   usePointerSortableSections,
   type PointerSortableCommit,
@@ -362,7 +363,7 @@ async function saveChanges() {
       sidebar_badge_style: selectedBadgeStyle.value,
     })
     setCommunityOrder(selectedCommunityNames.value)
-    setSidebarBadgeStyle(selectedBadgeStyle.value)
+    applySidebarBadgeStyle(selectedBadgeStyle.value)
     user.sidebar_badge_style = selectedBadgeStyle.value
     updateLocalCommunityMembership()
 
@@ -383,8 +384,8 @@ async function saveChanges() {
     initialBadgeStyle.value = selectedBadgeStyle.value
     show.value = false
     toast.success('Sidebar updated')
-  } catch {
-    toast.error('Failed to update sidebar')
+  } catch (error) {
+    toast.error(errorText(error, 'Could not update the sidebar.'))
   } finally {
     isSaving.value = false
   }

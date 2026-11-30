@@ -1,6 +1,6 @@
 <template>
   <SettingsDialog
-    v-model="show"
+    v-model:open="show"
     v-model:tab="activeTabValue"
     size="5xl"
     :shortcut="false"
@@ -40,7 +40,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, markRaw, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useEventListener } from '@vueuse/core'
 import {
@@ -51,24 +51,11 @@ import {
   SettingsContent,
   SettingsPanel,
 } from 'frappe-ui'
-import { show, activeTab, registerTabs, settingsBackgroundPath, type Tab } from './index'
-import { getHomeRoute } from '@/router'
+import { show, activeTab, registerTabs } from './index'
+import { closeSettings, isSettingsRoute } from './overlayHistory'
 import UserAvatar from '@/components/UserAvatar.vue'
-import { isGameplanAdmin, useSessionUser } from '@/data/users'
-import MembersSettings from './MembersSettings.vue'
-import CommunitiesSettings from './CommunitiesSettings.vue'
-import NotificationsSettings from './NotificationsSettings.vue'
-import ProfileSettings from './ProfileSettings.vue'
-import CustomEmojiSettings from './CustomEmojiSettings.vue'
-import PreferencesSettings from './PreferencesSettings.vue'
-
-interface SettingsTab extends Tab {
-  // Tabs that drive global role management / invites; these only make sense for
-  // global admins, whose actions the server (require_admin) actually accepts.
-  adminOnly?: boolean
-  condition?: () => boolean
-  prefix?: 'session-avatar'
-}
+import { useSessionUser } from '@/data/users'
+import { useSettingsTabs, type SettingsTab } from './tabs'
 
 const route = useRoute()
 const router = useRouter()
@@ -80,64 +67,8 @@ interface TabGroup {
 
 const sessionUser = useSessionUser()
 
-const allTabs: SettingsTab[] = [
-  {
-    label: 'Profile',
-    slug: 'profile',
-    group: 'User settings',
-    icon: 'lucide-user',
-    prefix: 'session-avatar',
-    component: markRaw(ProfileSettings),
-  },
-  {
-    label: 'Preferences',
-    slug: 'preferences',
-    group: 'User settings',
-    icon: 'lucide-sliders-horizontal',
-    component: markRaw(PreferencesSettings),
-  },
-  {
-    label: 'Notifications',
-    slug: 'notifications',
-    group: 'User settings',
-    icon: 'lucide-bell',
-    component: markRaw(NotificationsSettings),
-  },
-  {
-    label: 'Communities',
-    slug: 'communities',
-    group: 'App settings',
-    icon: 'lucide-building-2',
-    component: markRaw(CommunitiesSettings),
-    // Every member browses communities here to join or leave one; the management
-    // actions inside the tab stay gated per community.
-    condition: () => !sessionUser.isGuest,
-  },
-  {
-    label: 'Emojis',
-    slug: 'emojis',
-    group: 'App settings',
-    icon: 'lucide-smile-plus',
-    component: markRaw(CustomEmojiSettings),
-    adminOnly: true,
-  },
-  {
-    label: 'Users',
-    slug: 'users',
-    group: 'Administration',
-    icon: 'lucide-users',
-    component: markRaw(MembersSettings),
-    adminOnly: true,
-  },
-]
+const tabs = useSettingsTabs()
 
-// Admin status loads asynchronously (the users resource is immediate: false), so
-// keep this reactive and re-register once the session user's role resolves.
-const tabs = computed(() =>
-  allTabs.filter(
-    (tab) => (!tab.adminOnly || isGameplanAdmin()) && (!tab.condition || tab.condition()),
-  ),
-)
 const tabGroups = computed<TabGroup[]>(() => {
   let groups: TabGroup[] = []
 
@@ -157,7 +88,7 @@ const tabGroups = computed<TabGroup[]>(() => {
 // Keep the label→slug registry in sync for the imperative showSettingsDialog().
 watch(tabs, (list) => registerTabs(list), { immediate: true })
 
-const onSettingsRoute = computed(() => route.matched.some((r) => r.meta?.settingsOverlay))
+const onSettingsRoute = computed(() => isSettingsRoute(route))
 const routeTab = computed(() => {
   // The nested community detail routes (/settings/communities/:communityId/...)
   // still belong to the Communities tab, so the dialog highlights and mounts it.
@@ -192,18 +123,17 @@ watch(
 
 // Closing the dialog (Esc, backdrop click, or the X) returns to the underlying page.
 watch(show, (open) => {
-  if (!open && onSettingsRoute.value) {
-    router.push(settingsBackgroundPath.value || getHomeRoute())
-  }
+  if (!open && onSettingsRoute.value) closeSettings()
 })
 
 // Drives reka-ui Tabs (v-model:tab): the value mirrors the active slug, and
-// selecting a tab (click or keyboard) pushes the canonical settings URL, which
-// the route watcher above resolves back into activeTab.
+// selecting a tab (click or keyboard) replaces the URL with the canonical settings
+// URL, which the route watcher above resolves back into activeTab. Replace, because
+// Back should leave the dialog, not walk through the tabs visited in it.
 const activeTabValue = computed<string>({
   get: () => activeTab.value?.slug ?? '',
   set: (slug) => {
-    if (slug) router.push({ name: 'SettingsTab', params: { tab: slug } })
+    if (slug) router.replace({ name: 'SettingsTab', params: { tab: slug } })
   },
 })
 
@@ -226,7 +156,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
   if (e.code !== 'Comma' || !e.shiftKey || !(e.metaKey || e.ctrlKey)) return
   e.preventDefault()
   if (onSettingsRoute.value) {
-    router.push(settingsBackgroundPath.value || getHomeRoute())
+    show.value = false
     return
   }
   const slug = activeTab.value?.slug || tabs.value[0]?.slug

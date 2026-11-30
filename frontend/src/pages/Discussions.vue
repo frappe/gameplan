@@ -1,7 +1,7 @@
 <template>
   <PageHeaderMobile v-if="communityState.doc" class="sm:hidden" :title="feedTitle">
     <template #prefix>
-      <PageHeaderBackButton :to="{ name: 'Home' }" />
+      <PageHeaderBackButton :fallback-route="{ name: 'Home' }" />
     </template>
     <button
       type="button"
@@ -11,6 +11,14 @@
       <PageHeaderMobileTitle :title="feedTitle" />
       <span class="size-4 shrink-0 text-ink-gray-5 lucide-chevron-down" aria-hidden="true" />
     </button>
+    <template #suffix>
+      <Button
+        variant="solid"
+        icon-left="lucide-plus"
+        label="New"
+        :route="{ name: 'NewDiscussion', params: { communityId } }"
+      />
+    </template>
   </PageHeaderMobile>
 
   <BottomSheet v-model:open="menuOpen" :title="community?.title || 'Community'">
@@ -23,42 +31,34 @@
   </BottomSheet>
   <PageHeader class="hidden sm:flex">
     <div class="flex min-w-0 items-center gap-1">
-      <span class="min-w-0 truncate px-0.5 py-1 text-lg-medium text-ink-gray-9">Discussions</span>
+      <span class="min-w-0 truncate px-0.5 py-1 text-md-medium text-ink-gray-9">Discussions</span>
     </div>
     <div class="flex items-center gap-2">
       <Button
         variant="solid"
         icon-left="lucide-plus"
+        label="New discussion"
         :route="{ name: 'NewDiscussion', params: { communityId } }"
-      >
-        Add new
-      </Button>
+      />
     </div>
   </PageHeader>
   <div class="body-container pt-5 pb-40">
     <LastPostReminder class="mb-3" />
 
-    <div class="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <TabButtons :options="feedTabs" v-model="currentFeed" size="sm">
-        <template #suffix="{ button }">
-          <span
-            v-if="feedUnreadCount(String(button.value)) > 0"
-            class="ml-1 text-xs text-ink-gray-5"
-          >
-            {{ feedUnreadCount(String(button.value)) }}
-          </span>
-        </template>
-      </TabButtons>
-      <Select class="shrink-0 !w-fit" :options="orderOptions" v-model="orderBy" />
-    </div>
+    <DiscussionFeedBar
+      v-model="currentFeed"
+      :counts="{ unread: communityUnreadCount, participating: participatingUnreadCount }"
+      @mark-all-as-read="confirmMarkAllAsRead"
+    />
 
     <KeepAlive>
       <DiscussionList
         class="-mx-3"
         :filters="filters"
-        :orderBy="() => orderBy"
+        :orderBy="() => discussionOrderBy"
         :cacheKey="`Discussions-${communityId}-${feedType}`"
         :key="JSON.stringify(filters)"
+        :empty-state="feedEmptyStates[feedType]"
       />
     </KeepAlive>
   </div>
@@ -73,21 +73,25 @@ import {
   PageHeaderMobile,
   PageHeaderMobileTitle,
   Button,
-  Select,
-  TabButtons,
+  dialog,
   usePageMeta,
 } from 'frappe-ui'
-import type { OrderBy } from 'frappe-ui'
 import { useRouter } from 'vue-router'
 import CommunityMenu from '@/components/CommunityMenu.vue'
+import DiscussionFeedBar from '@/components/DiscussionFeedBar.vue'
 import DiscussionList from '@/components/DiscussionList.vue'
 import LastPostReminder from '@/components/LastPostReminder.vue'
 import { communityState } from '@/data/communityState'
+import { reloadDiscussionLists } from '@/data/discussions'
 import { useCommunity } from '@/data/communities'
+import { feedEmptyStates, feedTitles, type FeedType } from '@/data/discussionFeeds'
+import { discussionOrderBy } from '@/data/discussionSort'
 import { getSpaceUnreadCount, spaces } from '@/data/spaces'
-import { fetchParticipatingUnreadCount, getParticipatingUnreadCount } from '@/data/unreadCount'
-
-type FeedType = 'recent' | 'unread' | 'participating'
+import {
+  fetchParticipatingUnreadCount,
+  getParticipatingUnreadCount,
+  markCommunityAsRead,
+} from '@/data/unreadCount'
 
 interface Props {
   communityId: string
@@ -98,7 +102,6 @@ const props = withDefaults(defineProps<Props>(), {
   feedType: 'recent',
 })
 
-const orderBy = ref<OrderBy>('last_post_at desc')
 const menuOpen = ref(false)
 const router = useRouter()
 
@@ -106,12 +109,6 @@ const filters = computed(() => ({
   team: props.communityId,
   feed_type: props.feedType,
 }))
-
-const feedTitles: Record<FeedType, string> = {
-  recent: 'All Discussions',
-  unread: 'Unread',
-  participating: 'Participating',
-}
 
 const feedTitle = computed(() => feedTitles[props.feedType])
 
@@ -127,27 +124,10 @@ const communityUnreadCount = computed(() => {
 const participatingUnreadCount = computed(() => {
   return getParticipatingUnreadCount(props.communityId)
 })
-const feedTabs = computed(() => [
-  {
-    label: 'All Discussions',
-    value: 'recent',
-  },
-  {
-    label: 'Participating',
-    value: 'participating',
-  },
-  {
-    label: 'Unread',
-    value: 'unread',
-  },
-])
 const currentFeed = computed({
-  get() {
-    return props.feedType
-  },
-  set(feedType) {
-    if (!feedType || feedType === props.feedType) return
-    router.push(feedRoute(String(feedType) as FeedType))
+  get: () => props.feedType,
+  set(feedType: FeedType) {
+    if (feedType !== props.feedType) router.push(feedRoute(feedType))
   },
 })
 watch(
@@ -157,26 +137,6 @@ watch(
   },
   { immediate: true },
 )
-
-const orderOptions = [
-  {
-    label: 'Sort by',
-    value: '' as const,
-    disabled: true,
-  },
-  {
-    label: 'Newest first',
-    value: 'last_post_at desc' as OrderBy,
-  },
-  {
-    label: 'Oldest first',
-    value: 'last_post_at asc' as OrderBy,
-  },
-  {
-    label: 'Creation date',
-    value: 'creation desc' as OrderBy,
-  },
-]
 
 function feedRoute(feedType: FeedType) {
   if (feedType === 'recent') {
@@ -189,10 +149,18 @@ function feedRoute(feedType: FeedType) {
   }
 }
 
-function feedUnreadCount(feedType: string) {
-  if (feedType === 'unread') return communityUnreadCount.value
-  if (feedType === 'participating') return participatingUnreadCount.value
-  return 0
+// The phone's version of "Mark all as read" in the desktop community menu, without its
+// date picker: on a phone the Unread tab is the place to clear everything at once.
+function confirmMarkAllAsRead() {
+  dialog.confirm({
+    title: `Mark all discussions in ${community.value?.title || 'this community'} as read?`,
+    message: 'Their unread counts will be cleared.',
+    confirmLabel: 'Mark all as read',
+    onConfirm: async () => {
+      await markCommunityAsRead(props.communityId)
+      reloadDiscussionLists()
+    },
+  })
 }
 
 usePageMeta(() => ({ title: feedTitle.value }))

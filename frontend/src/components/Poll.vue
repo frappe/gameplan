@@ -1,5 +1,34 @@
 <template>
   <div class="relative">
+    <DefinePollActions>
+      <Button
+        v-if="!embedded && canStopPoll"
+        variant="ghost"
+        icon-left="lucide-minus-circle"
+        @click="stopPoll"
+      >
+        End poll
+      </Button>
+      <Button v-if="!embedded && !_poll.anonymous" variant="ghost" @click="showDialog = true">
+        <template #prefix>
+          <span class="lucide-bar-chart-2 size-4 -rotate-90" aria-hidden="true" />
+        </template>
+        Results
+      </Button>
+      <Tooltip v-else-if="!embedded && !canStopPoll" text="This is a poll">
+        <span class="lucide-bar-chart-2 h-4 w-4 -rotate-90" />
+      </Tooltip>
+      <Dropdown
+        v-if="dropdownOptions.some((option) => option.condition())"
+        align="end"
+        :button="{
+          icon: 'lucide-more-horizontal',
+          variant: 'ghost',
+          label: 'Poll options',
+        }"
+        :options="dropdownOptions"
+      />
+    </DefinePollActions>
     <div
       v-if="highlight"
       class="absolute inset-0 translate-y- z-[5] rounded-4 border-2 -mx-4 -mb-4 mt-11 pointer-events-none"
@@ -10,6 +39,7 @@
          app header's height so scrolled-up content is masked rather than showing through
          the strip above it. The previous `pt-15` was not a real utility, so it did nothing. -->
     <div
+      v-if="!embedded"
       class="sticky -top-px z-[1] -mx-2 flex items-center bg-surface-base px-2 pb-2 pt-2 text-base text-ink-gray-8 sm:top-0 sm:pt-14"
     >
       <UserProfileLink class="mr-3" :user="owner.name">
@@ -21,37 +51,24 @@
           <span class="hidden md:inline">&nbsp;&middot;&nbsp;</span>
         </UserProfileLink>
         <div>
-          <Tooltip :text="dayjsLocal(_poll.creation).format('D MMM YYYY [at] h:mm A')">
+          <Tooltip :text="fullTimestamp(_poll.creation)">
             <time class="text-ink-gray-5" :datetime="_poll.creation">
-              {{ dayjsLocal(_poll.creation).fromNow() }}
+              {{ relativeTimestamp(_poll.creation) }}
             </time>
           </Tooltip>
         </div>
       </div>
       <div class="ml-auto flex items-center space-x-2">
-        <Button
-          v-if="!isStopped && !readOnlyMode && canDeletePoll"
-          variant="ghost"
-          icon-left="lucide-minus-circle"
-          @click="stopPoll"
-        >
-          Stop Poll
-        </Button>
-        <Tooltip v-else text="This is a poll">
-          <span class="lucide-bar-chart-2 h-4 w-4 -rotate-90" />
-        </Tooltip>
-        <Dropdown
-          align="end"
-          :button="{
-            icon: 'lucide-more-horizontal',
-            variant: 'ghost',
-            label: 'Poll Options',
-          }"
-          :options="dropdownOptions"
-        />
+        <ReusePollActions />
+      </div>
+      <StickyRowFade />
+    </div>
+    <div class="flex items-center gap-2">
+      <div class="flex-1 text-base-semibold text-ink-gray-8">{{ _poll.title }}</div>
+      <div v-if="embedded" class="flex items-center space-x-2">
+        <ReusePollActions />
       </div>
     </div>
-    <div class="text-base-semibold text-ink-gray-8">{{ _poll.title }}</div>
     <div class="mt-1 text-sm text-ink-gray-5">
       <span v-if="_poll.multiple_answers"> Multiple answers &middot; </span>
       <span v-if="_poll.anonymous"> Anonymous &middot; </span>
@@ -61,11 +78,20 @@
     <!-- Twitter-style: once results are visible the row itself becomes the bar, with the
          share filled in behind the label. Capped to a readable measure — a bar spanning
          the full thread width reads as a progress indicator, not a share of the vote. -->
-    <div class="my-4 max-w-sm space-y-1.5">
+    <!-- A single-answer poll is a radiogroup, so the group owns the row spacing; a
+         multiple-answer poll is a plain list of independent checkboxes and spaces
+         itself. -->
+    <component
+      :is="isSingleChoice ? RadioGroup : 'div'"
+      v-bind="optionGroupProps"
+      class="my-4 max-w-sm"
+      :class="{ 'space-y-1.5': !isSingleChoice }"
+    >
       <div
         v-for="option in _poll.options"
         :key="option.idx"
-        class="relative -mx-2 overflow-hidden rounded-4"
+        class="relative overflow-hidden rounded-4"
+        :class="embedded ? 'bg-surface-gray-1' : '-mx-2'"
         :data-poll-option="option.title"
       >
         <div
@@ -76,10 +102,34 @@
           aria-hidden="true"
         />
         <div class="relative flex h-7 items-center justify-between gap-3 px-2">
+          <!-- One answer per voter is a radio, not a tick: picking an option replaces
+               the previous answer and there is nothing to clear, which is exactly what
+               a radio offers and a checkbox does not. Clearing a single answer is the
+               "Retract vote" item in the poll menu.
+
+               Radio sizes the circle and the label as flex items that grow to their
+               content, so a long option would run past the row instead of truncating in
+               it: the classes unlock the shrink chain down to the label, then give the
+               label the width its own truncation measures against. -->
+          <Radio
+            v-if="isSingleChoice"
+            :id="optionId(option)"
+            :value="option.title"
+            class="min-w-0 [&>span:last-child]:min-w-0 [&_[data-slot=label]]:w-full"
+          >
+            <template #label>
+              <span
+                class="block truncate text-ink-gray-8"
+                :class="{ 'font-medium': isVotedByUser(option.title) }"
+              >
+                {{ option.title }}
+              </span>
+            </template>
+          </Radio>
           <!-- Checkbox's own label is top-aligned to the first line of a wrapping label,
                which leaves the box high against a single-line one. Pair it with our own
                <label for> instead so the row can centre them. -->
-          <div class="flex min-w-0 items-center gap-2">
+          <div v-else class="flex min-w-0 items-center gap-2">
             <Checkbox
               size="md"
               :id="optionId(option)"
@@ -104,67 +154,81 @@
           </span>
         </div>
       </div>
-    </div>
+    </component>
     <!-- The tick moves optimistically, so a rejected vote has to say why it snapped back. -->
     <ErrorMessage class="-mt-2 mb-3" :message="voteError" />
-    <div class="mt-3">
-      <Reactions
-        doctype="GP Poll"
-        :name="poll.name"
-        v-model:reactions="_poll.reactions"
-        :read-only-mode="readOnlyMode"
-      />
+    <Button
+      v-if="embedded && !_poll.anonymous"
+      class="-mt-2"
+      variant="ghost"
+      @click="showDialog = true"
+    >
+      Show results
+    </Button>
+    <div v-if="!embedded" class="mt-3">
+      <Reactions doctype="GP Poll" :name="poll.name" :read-only-mode="readOnlyMode" />
     </div>
-    <Dialog title="Poll results" v-model:open="showDialog">
-      <h2 class="text-xl-medium text-ink-gray-8">{{ _poll.title }}</h2>
-      <div v-if="!pollResults" class="text-base text-ink-gray-6 mt-2">No votes yet</div>
-      <div class="mt-6 space-y-6">
-        <div v-for="option in pollResults" :key="option.title">
-          <div class="flex items-center mb-2">
-            <h3 class="text-base-medium text-ink-gray-8">{{ option.title }}</h3>
-            <div class="mx-2 flex-1 border-b border-outline-gray-2"></div>
-            <div class="text-base text-ink-gray-5">
-              {{ option.votes }} {{ option.votes === 1 ? 'vote' : 'votes' }}
+    <!-- A long voter list needs its own scroll area on a phone, which the bottom sheet has. -->
+    <component :is="isMobile ? BottomSheet : Dialog" title="Poll results" v-model:open="showDialog">
+      <div :class="{ 'px-4 pb-6': isMobile }">
+        <h2 class="text-lg-medium text-ink-gray-8">{{ _poll.title }}</h2>
+        <div v-if="!pollResults" class="text-base text-ink-gray-6 mt-2">No votes yet</div>
+        <div class="mt-6 space-y-6">
+          <div v-for="option in pollResults" :key="option.title">
+            <div class="flex items-center mb-2">
+              <h3 class="text-base-medium text-ink-gray-8">{{ option.title }}</h3>
+              <div class="mx-2 flex-1 border-b border-outline-gray-2"></div>
+              <div class="text-base text-ink-gray-5">
+                {{ option.votes }} {{ option.votes === 1 ? 'vote' : 'votes' }}
+              </div>
+              <div class="ml-1 text-base text-ink-gray-5">({{ option.percentage }}%)</div>
             </div>
-            <div class="ml-1 text-base text-ink-gray-5">({{ option.percentage }}%)</div>
-          </div>
-          <div class="space-y-2">
-            <div class="flex" v-for="voter in option.voters" :key="voter.name">
-              <UserProfileLink :user="voter.name">
-                <div class="flex items-center space-x-2">
-                  <UserAvatar size="sm" :user="voter.name" />
-                  <span class="text-base text-ink-gray-8">{{ voter.full_name }}</span>
-                </div>
-              </UserProfileLink>
+            <div class="space-y-2">
+              <div class="flex" v-for="voter in option.voters" :key="voter.name">
+                <UserProfileLink :user="voter.name">
+                  <div class="flex items-center space-x-2">
+                    <UserAvatar size="sm" :user="voter.name" />
+                    <span class="text-base text-ink-gray-8">{{ voter.full_name }}</span>
+                  </div>
+                </UserProfileLink>
+              </div>
             </div>
           </div>
         </div>
       </div>
-    </Dialog>
+    </component>
   </div>
 </template>
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { createReusableTemplate } from '@vueuse/core'
 import {
+  BottomSheet,
   Checkbox,
   Dropdown,
   Dialog,
   ErrorMessage,
+  Radio,
+  RadioGroup,
   Tooltip,
   dayjsLocal,
   dialog,
   useDoc,
 } from 'frappe-ui'
+import type { RadioValue } from 'frappe-ui'
 import UserAvatar from './UserAvatar.vue'
 import UserAvatarWithHover from './UserAvatarWithHover.vue'
 import UserProfileLink from './UserProfileLink.vue'
-import { copyToClipboard } from '@/utils'
+import { copyToClipboard, errorText, fullTimestamp, relativeTimestamp } from '@/utils'
+import { confirmDelete } from '@/utils/confirmDelete'
 import Reactions from './Reactions.vue'
+import { useIsMobile } from '@/utils/useIsMobile'
+import StickyRowFade from './StickyRowFade.vue'
 import { useUser, useSessionUser } from '@/data/users'
 import { canDeleteContent } from '@/utils/permissions'
 import type { GPPoll, GPPollOption } from '@/types/doctypes'
 import type { Space } from '@/data/spaces'
-import { subscribeToDoc, useSocket } from '@/socket'
+import { onDocEvent, subscribeToDoc, type DocRoomEvents } from '@/socket'
 
 interface Props {
   poll: GPPoll
@@ -173,6 +237,7 @@ interface Props {
   space?: Space | null
   // Archived space or site-wide read-only: the poll is visible but inert.
   readOnlyMode?: boolean
+  embedded?: boolean
 }
 
 interface PollMethods {
@@ -185,11 +250,13 @@ const props = withDefaults(defineProps<Props>(), {
   highlight: false,
   space: null,
   readOnlyMode: false,
+  embedded: false,
 })
 
+const [DefinePollActions, ReusePollActions] = createReusableTemplate()
 const showDialog = ref(false)
+const isMobile = useIsMobile()
 const sessionUser = useSessionUser()
-const socket = useSocket()
 const selectedAnswers = reactive<Record<string, boolean>>({})
 // An anonymous vote records the voter but not their choice, so the server can never tell
 // us which option to tick. Remember it for this mount so the poll doesn't look untouched
@@ -213,9 +280,12 @@ const owner = computed(() => useUser(_poll.value.owner))
 const participated = computed(() =>
   _poll.value.votes.some((vote) => vote.user === sessionUser.name),
 )
-const voteError = computed(
-  () => pollResource.submitVote.error?.message || pollResource.retractVote.error?.message || null,
-)
+const voteError = computed(() => {
+  const { submitVote, retractVote } = pollResource
+  if (submitVote.error) return errorText(submitVote.error, 'Could not save your vote.')
+  if (retractVote.error) return errorText(retractVote.error, 'Could not retract your vote.')
+  return undefined
+})
 // An anonymous poll records that you voted but not what you chose, so there is no answer
 // to replace or retract: that vote is final. Every other poll lets you change your mind.
 const voteIsFinal = computed(() => Boolean(_poll.value.anonymous) && participated.value)
@@ -226,10 +296,27 @@ const showResults = computed(() => participated.value || isStopped.value)
 // so greying every option for the round trip just makes a click flicker. Overlapping
 // clicks are handled by queueing them instead (see queueVote).
 const isOptionDisabled = computed(() => isStopped.value || props.readOnlyMode || voteIsFinal.value)
+const isSingleChoice = computed(() => !_poll.value.multiple_answers)
+// The radiogroup reads the same map the checkboxes do, so an optimistic pick and the
+// snap-back after a rejected vote behave identically for both controls.
+const selectedOption = computed(() =>
+  Object.keys(selectedAnswers).find((title) => selectedAnswers[title]),
+)
+const optionGroupProps = computed(() =>
+  isSingleChoice.value
+    ? {
+        size: 'md',
+        modelValue: selectedOption.value,
+        disabled: isOptionDisabled.value,
+        'onUpdate:modelValue': (value: RadioValue) => selectOption(String(value)),
+      }
+    : {},
+)
 const canDeletePoll = computed(() => canDeleteContent(_poll.value, props.space, sessionUser))
 const isStopped = computed(
   () => Boolean(_poll.value.stopped_at) && dayjsLocal().isAfter(_poll.value.stopped_at),
 )
+const canStopPoll = computed(() => !isStopped.value && !props.readOnlyMode && canDeletePoll.value)
 const totalLabel = computed(() => {
   const total = _poll.value.total_votes || 0
   if (!_poll.value.multiple_answers) {
@@ -264,12 +351,10 @@ const pollResults = computed(() => {
 })
 const dropdownOptions = computed(() => [
   {
-    label: 'Show results',
-    icon: 'lucide-bar-chart-2',
-    condition: () => !_poll.value.anonymous,
-    onClick: () => {
-      showDialog.value = true
-    },
+    label: 'End poll…',
+    icon: 'lucide-minus-circle',
+    condition: () => props.embedded && canStopPoll.value,
+    onClick: stopPoll,
   },
   {
     label: 'Retract vote',
@@ -281,9 +366,9 @@ const dropdownOptions = computed(() => [
       participated.value &&
       (!_poll.value.stopped_at || dayjsLocal().isBefore(_poll.value.stopped_at)),
     onClick: () => {
-      dialog.danger({
-        title: 'Retract vote',
-        message: 'Are you sure you want to retract your vote?',
+      dialog.confirm({
+        title: 'Retract your vote?',
+        message: 'Your vote will be removed. You can vote again while the poll is open.',
         confirmLabel: 'Retract vote',
         onConfirm: () => retractVote(),
       })
@@ -292,19 +377,19 @@ const dropdownOptions = computed(() => [
   {
     label: 'Copy link',
     icon: 'lucide-link',
+    condition: () => !props.embedded,
     onClick: copyLink,
   },
   {
-    label: 'Delete',
+    label: 'Delete…',
     icon: 'lucide-trash',
-    condition: () => !props.readOnlyMode && canDeletePoll.value,
+    theme: 'red' as const,
+    condition: () => !props.embedded && !props.readOnlyMode && canDeletePoll.value,
     onClick: () => {
-      dialog.danger({
-        title: 'Delete poll',
-        message: 'Are you sure you want to delete this poll?',
-        onConfirm: async () => {
-          await pollResource.delete.submit()
-        },
+      confirmDelete({
+        title: 'Delete this poll?',
+        message: "The poll and all its votes will be deleted. This can't be undone.",
+        onDelete: () => pollResource.delete.submit(),
       })
     },
   },
@@ -317,26 +402,34 @@ watch(
 )
 
 let unsubscribeFromPoll: (() => void) | null = null
+let stopPollUpdates: (() => void) | null = null
 onMounted(() => {
   unsubscribeFromPoll = subscribeToDoc('GP Poll', String(props.poll.name))
-  socket?.on('doc_update', handlePollUpdate)
+  stopPollUpdates = onDocEvent('doc_update', handlePollUpdate)
 })
 onUnmounted(() => {
-  socket?.off('doc_update', handlePollUpdate)
+  stopPollUpdates?.()
   unsubscribeFromPoll?.()
 })
 
-async function handlePollUpdate(data: { doctype?: string; name?: string | number }) {
+async function handlePollUpdate(data: DocRoomEvents['doc_update']) {
   if (data.doctype === 'GP Poll' && String(data.name) === String(props.poll.name)) {
     await reloadPoll()
   }
 }
 
+/** Picking a radio always casts a vote: a radiogroup cannot clear itself, so the only
+ *  way out of an answer is the "Retract vote" menu item. */
+function selectOption(title: string) {
+  const option = _poll.value.options.find((o) => o.title === title)
+  if (option) toggleOption(option, true)
+}
+
 /**
- * Every poll type votes through the same checkbox. What differs is what a tick means:
- * on a multiple-answer poll each option stands alone, on a single-answer poll ticking a
- * new option replaces the previous answer, and an anonymous vote is confirmed once and
- * never changed.
+ * Both controls vote through here. What differs is what a pick means: on a
+ * multiple-answer poll each option stands alone and can be cleared, on a single-answer
+ * poll picking a new option replaces the previous answer, and an anonymous vote is
+ * confirmed once and never changed.
  */
 async function toggleOption(option: GPPollOption, checked: boolean) {
   // Drive the tick from our own state rather than the checkbox's: a cancelled dialog or a
@@ -387,9 +480,9 @@ function queueVote(action: () => Promise<void>) {
 function confirmAnonymousVote(option: GPPollOption) {
   return new Promise<void>((resolve) => {
     dialog.confirm({
-      title: 'Anonymous poll',
-      message: `This poll is anonymous. Once you vote, you cannot retract your vote. You are voting for "${option.title}". Continue?`,
-      confirmLabel: `Vote for "${option.title}"`,
+      title: `Vote for "${option.title}"?`,
+      message: "This poll is anonymous, so your vote can't be changed or retracted.",
+      confirmLabel: 'Vote',
       onConfirm: async () => {
         anonymousChoice.value = option.title
         await castVote(option.title)
@@ -411,10 +504,10 @@ async function retractVote(option?: string) {
 }
 
 function stopPoll() {
-  dialog.danger({
-    title: 'Stop poll',
-    message: 'After the poll is stopped, no one will be able to vote on it. Continue?',
-    confirmLabel: 'Stop',
+  dialog.confirm({
+    title: 'End this poll?',
+    message: 'No one will be able to vote after it ends.',
+    confirmLabel: 'End poll',
     onConfirm: async () => {
       await pollResource.stopPoll.submit()
       await reloadPoll()
@@ -446,8 +539,9 @@ function formatPercentage(percentage?: number) {
   return Math.round(percentage || 0)
 }
 
-/** Ties each option's <label for> to its checkbox. Both parts are numeric, so it is a
- *  valid id even though option titles are free text. */
+/** Identifies one option's control: the target of the checkbox's <label for>, and a
+ *  stable id for the radio. Both parts are numeric, so it is a valid id even though
+ *  option titles are free text. */
 function optionId(option: GPPollOption) {
   return `poll-${props.poll.name}-option-${option.idx}`
 }

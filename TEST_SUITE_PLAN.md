@@ -107,7 +107,6 @@ One test map mirroring the product's feature catalog, at three layers:
     | `api.get_user_info` | Read | User directory query; bare whitelist retained. |
     | `api.unread_notifications` | Read | Counts unread notification rows. |
     | `api.accept_invitation` | GET mutation exception | Email-link navigation; both redirect branches persist over real HTTP. |
-    | `api.get_unsplash_photos` | Read | Fetches/caches image search results. |
     | `api.search_sqlite` | Read | Searches the FTS index. |
     | `api.get_search_filter_options` | Read | Builds filter options from accessible content. |
     | `command_palette.search_sqlite` | Read | Searches titles in the FTS index. |
@@ -124,6 +123,8 @@ One test map mirroring the product's feature catalog, at three layers:
     | `GP Discussion.unpin_discussion` | Mutation → POST | Clears pin metadata and saves activity. |
     | `GP Discussion.add_bookmark` | Mutation → POST | Inserts a private bookmark. |
     | `GP Discussion.remove_bookmark` | Mutation → POST | Deletes a private bookmark. |
+    | `GP Comment.add_bookmark` | Mutation → POST | Inserts a private bookmark of one comment. |
+    | `GP Comment.remove_bookmark` | Mutation → POST | Deletes a private bookmark of one comment. |
     | `GP Draft.publish` | Mutation → POST | Inserts a discussion, migrates files, and deletes the draft. |
     | `gp_draft.find_my_draft` | Mutation → POST | Self-heals duplicate singleton drafts by deleting stale rows. |
     | `gp_draft.get_my_drafts` | Mutation, already POST | Self-heals duplicate reply drafts; retained as POST. |
@@ -531,8 +532,8 @@ Four Step-2-era failures were root-caused against the then-current local runner:
      `member` closes it from a session of their own, and the timeline entry
      appears with no reload; navigating away unsubscribes. Both socket-room
      emits (`doc_subscribe` on mount, `doc_unsubscribe` on unmount) are asserted
-     against a spy on the app's own socket
-     (`#app.__vue_app__.config.globalProperties.$socket`).
+     against a spy on the app's own socket (`window.gameplanSocket`, which
+     `src/socket.ts` sets only while Cypress drives the app).
    - The second session runs through a new `requestAsUser` Cypress **Node task**
      (`cypress.config.ts`), not `cy.request`: `cy.request` shares the browser's
      cookie jar, so it can only ever act as whoever the open page is logged in

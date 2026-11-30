@@ -1,23 +1,25 @@
 <template>
   <FrappeUIProvider>
     <div class="relative isolate h-full overflow-hidden">
-      <router-view v-if="['Onboarding', 'Login'].includes($route.name)" />
+      <router-view v-if="['Onboarding', 'Login'].includes($route.name) || $route.meta.public" />
       <Layout v-else-if="$session.isLoggedIn">
         <!-- While on a /settings/* URL, keep rendering the page the dialog was
              opened over (displayedRoute) so it stays visible behind the overlay. -->
         <router-view :route="displayedRoute" />
       </Layout>
     </div>
-    <NewTaskDialog />
+    <NewTaskDialog v-if="taskDialogOpened" />
     <!-- usersReady, not users.isFinished: a mid-session reload of the user list would
-         flip isFinished back to false and unmount the open settings dialog. -->
-    <SettingsDialog v-if="$session.isLoggedIn && usersReady" />
-    <component :is="DevUserSwitcher" v-if="DevUserSwitcher && $session.isLoggedIn && usersReady" />
+         flip isFinished back to false and unmount the open settings dialog.
+         Phones have no dialog: a /settings/* URL is an ordinary page there
+         (pages/SettingsPage.vue). -->
+    <SettingsDialog v-if="$session.isLoggedIn && usersReady && !isMobileViewport" />
+    <ChangelogDialog v-if="$session.isLoggedIn" />
   </FrappeUIProvider>
 </template>
 
 <script setup>
-import { computed, defineAsyncComponent, nextTick, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, ref, shallowRef, watch } from 'vue'
 import { loadRouteLocation, useRoute, useRouter } from 'vue-router'
 import { FrappeUIProvider } from 'frappe-ui'
 import { users, usersReady } from '@/data/users'
@@ -25,9 +27,11 @@ import { session } from '@/data/session'
 import { useIsMobile } from '@/utils/useIsMobile'
 import { useTheme } from '@/utils/useTheme'
 import { useCursorStyle } from '@/utils/useCursorStyle'
-import NewTaskDialog from './components/NewTaskDialog/NewTaskDialog.vue'
+import { showDialog as showNewTaskDialog } from './components/NewTaskDialog/state'
 import SettingsDialog from './components/Settings/SettingsDialog.vue'
+import ChangelogDialog from './components/Changelog/ChangelogDialog.vue'
 import { settingsBackgroundPath } from './components/Settings'
+import { isSettingsRoute } from './components/Settings/overlayHistory'
 import { getHomeRoute } from '@/router'
 
 const isMobileViewport = useIsMobile()
@@ -35,11 +39,16 @@ const route = useRoute()
 const router = useRouter()
 useTheme()
 useCursorStyle()
-// `import.meta.env.DEV` is a compile-time constant, so a production build folds
-// this to null and drops the dynamic import — the switcher is never bundled.
-const DevUserSwitcher = import.meta.env.DEV
-  ? defineAsyncComponent(() => import('./components/DevUserSwitcher.vue'))
-  : null
+// The task dialog loads the first time it opens. Its date picker and combobox are
+// large, and most sessions never open it. It stays mounted after that, so it can
+// animate closed.
+const NewTaskDialog = defineAsyncComponent(
+  () => import('./components/NewTaskDialog/NewTaskDialog.vue'),
+)
+const taskDialogOpened = ref(false)
+watch(showNewTaskDialog, (open) => {
+  if (open) taskDialogOpened.value = true
+})
 const MobileLayout = defineAsyncComponent(() => import('./components/MobileLayout.vue'))
 const DesktopLayout = defineAsyncComponent(() => import('./components/DesktopLayout.vue'))
 const Layout = computed(() => {
@@ -50,9 +59,13 @@ const Layout = computed(() => {
   }
 })
 
-users.fetch()
+// A signed-out visitor has no user list to load, and its AuthenticationError would send
+// them to /login even on a public route. The router sends them there for every other route.
+if (session.isLoggedIn) users.fetch()
 
-const isSettingsOverlay = (r) => r.matched.some((record) => record.meta?.settingsOverlay)
+// Only desktop layers settings over a background page. On a phone the settings
+// route renders its own page, so it is treated like any other route here.
+const isSettingsOverlay = (r) => !isMobileViewport.value && isSettingsRoute(r)
 
 // A resolved-but-never-navigated route still holds its lazy `() => import()`
 // components unresolved, which <router-view :route> renders as "[object Promise]"
@@ -71,7 +84,7 @@ const isRouteLoaded = (target) =>
 // Component that was made into a reactive object" warning).
 const displayedRoute = shallowRef(route)
 watch(
-  [() => route.fullPath, settingsBackgroundPath],
+  [() => route.fullPath, settingsBackgroundPath, isMobileViewport],
   () => {
     if (!isSettingsOverlay(route)) {
       displayedRoute.value = route

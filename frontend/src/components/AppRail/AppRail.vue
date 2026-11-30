@@ -1,6 +1,6 @@
 <template>
-  <Rail :class="showBorder ? 'border-r' : ''">
-    <!-- Cancel Rail's own top padding and stand exactly one PageHeader tall (min-h-12),
+  <SidebarRail :class="showBorder ? 'border-r' : ''">
+    <!-- Cancel SidebarRail's own top padding and stand exactly one PageHeader tall (min-h-12),
          so the divider below the logo continues the header's bottom border across the
          rail instead of sitting a couple of pixels under it. -->
     <div class="-mt-2.5 flex h-12 shrink-0 items-center justify-center">
@@ -10,7 +10,7 @@
     <!-- App-wide destinations sit directly under the logo, so their position never
          shifts with how many communities you belong to. -->
     <div class="flex w-full shrink-0 flex-col items-center gap-0.5 border-t pt-3">
-      <RailItem
+      <SidebarRailItem
         v-for="item in shortcuts"
         :key="item.label"
         :label="item.label"
@@ -27,10 +27,11 @@
     <!-- Community list: a self-scrolling region that fades content under whichever
          edge has more to scroll. `flex-1` lets it absorb the leftover height and
          keeps the avatar pinned to the bottom. The 50px columns bleed the list and
-         its gradients edge-to-edge into the rail's gutters. -->
+         its gradients edge-to-edge into the rail's gutters, where the unread pills
+         reach, and the scroller's pt-2 leaves room for the pill above the first item. -->
     <div
       v-if="activeCommunities.length"
-      class="mb-3 mt-3 flex min-h-0 w-full flex-1 flex-col items-center border-t pt-3"
+      class="mb-3 mt-3 flex min-h-0 w-full flex-1 flex-col items-center border-t pt-2"
     >
       <div class="relative min-h-0 w-[50px] flex-1">
         <div
@@ -43,10 +44,10 @@
         />
         <div
           ref="communityScrollEl"
-          class="h-full w-[50px] overflow-y-auto overflow-x-hidden pb-3 pt-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          class="h-full w-[50px] overflow-y-auto overflow-x-hidden pb-3 pt-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           <div class="flex w-[50px] flex-col items-center gap-3">
-            <RailItem
+            <SidebarRailItem
               v-for="community in activeCommunities"
               :key="community.name"
               :label="community.title"
@@ -56,7 +57,7 @@
               @click="goToCommunity(community)"
             >
               <CommunityImage :community="community" class="size-7 transition" />
-            </RailItem>
+            </SidebarRailItem>
           </div>
         </div>
       </div>
@@ -70,31 +71,41 @@
       <template #trigger="{ open }">
         <button
           type="button"
-          class="flex size-7 items-center justify-center rounded-full transition focus-visible:ring-0 focus-visible:focus-ring"
+          class="relative flex size-7 items-center justify-center rounded-full transition focus-visible:ring-0 focus-visible:focus-ring"
           :class="open ? '' : 'hover:opacity-90'"
-          aria-label="Account menu"
+          :aria-label="hasUnseenEntries ? 'Account menu, new updates to see' : 'Account menu'"
         >
           <UserAvatar v-if="sessionUser.name" :user="sessionUser.name" size="md" class="size-7" />
+          <!-- The rail-coloured padding cuts the dot out of the avatar. -->
+          <span
+            v-if="hasUnseenEntries"
+            class="absolute -right-1 -top-1 rounded-full bg-surface-sidebar p-0.5"
+          >
+            <UnseenDot />
+          </span>
         </button>
       </template>
     </UserDropdown>
-  </Rail>
+  </SidebarRail>
 
   <CustomizeSidebarDialog v-model="showCustomizeSidebarDialog" />
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 import { useEventListener, useResizeObserver } from '@vueuse/core'
-import { Rail, RailItem } from 'frappe-ui'
+import { SidebarRail, SidebarRailItem } from 'frappe-ui'
 import type { RouteLocationRaw } from 'vue-router'
 import { communityState } from '@/data/communityState'
+import { useActiveNavRoute } from '@/utils/navigationTarget'
+import { hasUnseenEntries } from '@/data/changelog'
+import UnseenDot from '../Changelog/UnseenDot.vue'
 import { activeCommunities } from '@/data/communities'
 import type { Community } from '@/data/communities'
 import { draftCount } from '@/data/drafts'
 import { unreadNotifications } from '@/data/notifications'
-import { currentSidebarBadgeStyle } from '@/data/sidebarPreferences'
+import { currentShowAllDiscussions, currentSidebarBadgeStyle } from '@/data/sidebarPreferences'
 import { getSpaceUnreadCount, spaces } from '@/data/spaces'
 import { memberCount, useSessionUser } from '@/data/users'
 import AppDropdown from '../AppDropdown.vue'
@@ -114,8 +125,8 @@ interface RailShortcut {
   unreadCount?: number
 }
 
-const route = useRoute()
 const router = useRouter()
+const activeRoute = useActiveNavRoute()
 const sessionUser = useSessionUser()
 
 const communityScrollEl = useTemplateRef<HTMLElement>('communityScrollEl')
@@ -132,6 +143,14 @@ const badgeStyle = computed<'count' | 'dot'>(() =>
   currentSidebarBadgeStyle.value === 'Dot' ? 'dot' : 'count',
 )
 
+const allDiscussionsShortcut = computed<RailShortcut>(() => ({
+  label: 'All Discussions',
+  icon: 'lucide-message-square-text',
+  isActive: isRoute('AllDiscussions', 'AllDiscussionsTab'),
+  route: { name: 'AllDiscussions' },
+  description: 'From every community you have joined',
+}))
+
 const shortcuts = computed<RailShortcut[]>(() => [
   {
     label: 'Search',
@@ -139,6 +158,7 @@ const shortcuts = computed<RailShortcut[]>(() => [
     isActive: isRoute('Search'),
     route: { name: 'Search' },
   },
+  ...(currentShowAllDiscussions.value ? [allDiscussionsShortcut.value] : []),
   {
     label: 'People',
     icon: 'lucide-users-2',
@@ -203,7 +223,7 @@ function getCommunityUnreadCount(communityId: string) {
 }
 
 function isRoute(...names: string[]) {
-  return names.includes(route.name?.toString() || '')
+  return names.includes(activeRoute.value.name?.toString() || '')
 }
 
 // Fade the community list under whichever edge still has content to scroll.

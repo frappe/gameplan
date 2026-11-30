@@ -1,9 +1,7 @@
 <template>
-  <SettingsHeader>
-    <h2 class="text-lg-semibold text-ink-gray-8">Preferences</h2>
-  </SettingsHeader>
+  <PanelHeader title="Preferences" />
 
-  <SettingsBody>
+  <PanelBody>
     <div class="space-y-11 pt-6">
       <section>
         <div class="divide-y divide-outline-gray-1">
@@ -39,7 +37,7 @@
       </section>
 
       <section>
-        <h2 class="text-lg-semibold text-ink-gray-8">Sidebar</h2>
+        <h2 class="text-md-semibold text-ink-gray-8">Sidebar</h2>
 
         <div class="mt-2 divide-y divide-outline-gray-1">
           <SettingsRow title="Unread badge" description="Show unread activity as a dot or a count">
@@ -55,6 +53,13 @@
             description="Show, hide, and reorder communities in the left rail"
           >
             <Button @click="showCustomizeSidebar = true">Customize</Button>
+          </SettingsRow>
+
+          <SettingsRow
+            title="All Discussions"
+            description="Add a feed of discussions from every community you have joined"
+          >
+            <Switch v-model="showAllDiscussions" />
           </SettingsRow>
 
           <SettingsRow
@@ -74,7 +79,7 @@
       </section>
 
       <section>
-        <h2 class="text-lg-semibold text-ink-gray-8">Reactions</h2>
+        <h2 class="text-md-semibold text-ink-gray-8">Reactions</h2>
 
         <div class="mt-2 divide-y divide-outline-gray-1">
           <SettingsRow
@@ -94,7 +99,7 @@
         <QuickReactionsEditor class="mt-2" />
       </section>
     </div>
-  </SettingsBody>
+  </PanelBody>
 
   <CustomizeSidebarDialog v-model="showCustomizeSidebar" />
 </template>
@@ -104,24 +109,19 @@
 // fallthrough (this component renders a fragment); it simply isn't emitted here.
 defineEmits<{ (e: 'close-dialog'): void }>()
 import { computed, ref } from 'vue'
-import {
-  Button,
-  SettingsBody,
-  SettingsHeader,
-  SettingsRow,
-  Select,
-  Switch,
-  toast,
-  useDoctype,
-} from 'frappe-ui'
+import { Button, SettingsRow, Select, Switch, toast, useDoctype } from 'frappe-ui'
+import PanelHeader from './PanelHeader.vue'
+import PanelBody from './PanelBody.vue'
 import CustomizeSidebarDialog from '@/components/AppRail/CustomizeSidebarDialog.vue'
 import { resetQuickReactionEmojis } from '@/data/reactionPreferences'
 import {
   currentHideInactiveSpaces,
+  currentShowAllDiscussions,
   currentSidebarBadgeStyle,
   currentSpaceSidebarSort,
   setHideInactiveSpaces,
-  setSidebarBadgeStyle,
+  setShowAllDiscussions,
+  applySidebarBadgeStyle,
   setSpaceSidebarSort,
   type SidebarBadgeStyle,
   type SpaceSidebarSort,
@@ -181,6 +181,11 @@ const hideInactiveSpaces = computed({
   set: (value: boolean) => setHideInactiveSpaces(value),
 })
 
+const showAllDiscussions = computed({
+  get: () => currentShowAllDiscussions.value,
+  set: (value: boolean) => setShowAllDiscussions(value),
+})
+
 const selectedBadgeStyle = computed({
   get: () => currentSidebarBadgeStyle.value,
   set: saveBadgeStyle,
@@ -201,7 +206,7 @@ async function saveBadgeStyle(style: SidebarBadgeStyle) {
       name: profileName,
       sidebar_badge_style: style,
     })
-    setSidebarBadgeStyle(style)
+    applySidebarBadgeStyle(style)
     sessionUser.sidebar_badge_style = style
     toast.success('Sidebar preference saved')
   } catch {

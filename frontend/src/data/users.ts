@@ -2,12 +2,17 @@ import { computed, reactive, readonly, ref, watch } from 'vue'
 import { useCall } from 'frappe-ui'
 import router from '@/router'
 import { setCommunityOrder } from './communityOrder'
+import { loadPinnedSpaces } from './pinnedSpaces'
 import { loadQuickReactionSlots } from './reactionPreferences'
-import { setSidebarBadgeStyle, type SidebarBadgeStyle } from './sidebarPreferences'
+import {
+  loadSidebarPreferences,
+  type SidebarBadgeStyle,
+  type SpaceSidebarSort,
+} from './sidebarPreferences'
 import { session } from './session'
 import { onSocketEvent } from '@/socket'
 
-export type EmailDigestFrequency = 'Off' | 'Weekly' | 'Fortnightly' | 'Monthly'
+export type EmailDigestFrequency = 'Off' | 'Weekly'
 export type EmailDigestDayOfWeek =
   | 'Monday'
   | 'Tuesday'
@@ -33,8 +38,12 @@ export interface UserInfo {
   discussions_count_3m: number
   comments_count_3m: number
   community_order?: unknown
+  pinned_spaces?: unknown
   quick_reaction_emojis?: unknown
   sidebar_badge_style?: SidebarBadgeStyle
+  show_all_discussions?: 0 | 1
+  space_sidebar_sort?: SpaceSidebarSort
+  hide_inactive_spaces?: 0 | 1
   email_digest_frequency?: EmailDigestFrequency
   email_digest_day_of_week?: EmailDigestDayOfWeek
   email_digest_last_sent_on?: string
@@ -67,8 +76,9 @@ function mergeUserInfo(user: UserInfo) {
   }
   if (user.name === session.user) {
     setCommunityOrder(user.community_order)
+    loadPinnedSpaces(user.pinned_spaces, user.user_profile)
     loadQuickReactionSlots(user.quick_reaction_emojis, user.user_profile)
-    setSidebarBadgeStyle(user.sidebar_badge_style)
+    loadSidebarPreferences(user)
   }
 }
 
@@ -84,7 +94,8 @@ export let users = useCall<UserInfo[]>({
   },
   onError(error) {
     if (error && error.type === 'AuthenticationError') {
-      window.location.href = '/login'
+      let { pathname, search, hash } = window.location
+      window.location.href = '/login?redirect-to=' + encodeURIComponent(pathname + search + hash)
     }
   },
   immediate: false,
@@ -183,7 +194,11 @@ function getPlaceholderUser(email: string, full_name: string) {
 }
 
 export let activeUsers = computed(() => {
-  return (users.data || []).filter((user) => user.enabled)
+  // Read through the store, which is reactive: `users.data` is a shallow ref, so a role
+  // change merged into a row would not show.
+  return (users.data || [])
+    .map((user) => usersByName[user.name] ?? user)
+    .filter((user) => user.enabled)
 })
 
 /**

@@ -1,9 +1,7 @@
 <template>
-  <SettingsHeader>
-    <h2 class="text-lg-semibold text-ink-gray-8">Profile</h2>
-  </SettingsHeader>
+  <PanelHeader title="Profile" />
 
-  <SettingsBody>
+  <PanelBody>
     <div v-if="profile && user" class="space-y-11 pt-6">
       <section class="space-y-6">
         <div class="flex items-center gap-4">
@@ -74,7 +72,7 @@
       </section>
 
       <section>
-        <h2 class="text-lg-semibold text-ink-gray-8">Account</h2>
+        <h2 class="text-md-semibold text-ink-gray-8">Account</h2>
 
         <div class="mt-2 divide-y divide-outline-gray-1">
           <SettingsRow title="Public profile" :description="publicProfileDescription">
@@ -91,12 +89,12 @@
           </SettingsRow>
 
           <SettingsRow title="Password" description="Manage password and account access">
-            <Button link="/update-password">Update Password</Button>
+            <Button href="/update-password">Update Password</Button>
           </SettingsRow>
         </div>
       </section>
     </div>
-  </SettingsBody>
+  </PanelBody>
 
   <Dialog v-model:open="showAvatarEditor" title="Edit avatar" @after-leave="clearAvatarFile">
     <ProfileImageEditor
@@ -117,14 +115,14 @@ import {
   Button,
   Dialog,
   Dropdown,
-  SettingsBody,
-  SettingsHeader,
   SettingsRow,
   Textarea,
   TextInput,
   toast,
   useDoc,
 } from 'frappe-ui'
+import PanelHeader from './PanelHeader.vue'
+import PanelBody from './PanelBody.vue'
 import type { DropdownOptions } from 'frappe-ui'
 import ProfileImageEditor from '@/components/ProfileImageEditor.vue'
 import UserAvatar from '@/components/UserAvatar.vue'

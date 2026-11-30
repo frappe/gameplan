@@ -251,6 +251,7 @@ class Seeder:
 		# Track notifications produced by this event so we can backdate them to the
 		# event's virtual time (side-effect notifications are stamped at wall clock).
 		max_notification_before = self._max_notification_id()
+		started_at = now_datetime()
 
 		frappe.set_user(actor)
 		try:
@@ -259,7 +260,7 @@ class Seeder:
 			frappe.set_user("Administrator")
 
 		if ts is not None:
-			self._backdate_new_notifications(max_notification_before, ts)
+			self._backdate_new_notifications(max_notification_before, started_at, ts)
 		self.counts[event_type] = self.counts.get(event_type, 0) + 1
 
 	# ---- event handlers -----------------------------------------------------
@@ -317,6 +318,8 @@ class Seeder:
 
 	def _event_space(self, event, actor, ts):
 		team = self._ref_name(event["community"])
+		# Inserting adds the actor as a member already.
+		members = [{"user": self.users[s]} for s in event.get("members", []) if self.users[s] != actor]
 		space = frappe.get_doc(
 			{
 				"doctype": "GP Project",
@@ -327,6 +330,8 @@ class Seeder:
 				"is_private": 1 if event.get("is_private") else 0,
 			}
 		).insert(ignore_permissions=True)
+		space.extend("members", members)
+		space.save(ignore_permissions=True)
 		self.refs[event["id"]] = ("GP Project", space.name)
 		self._backdate("GP Project", space.name, ts)
 
@@ -397,13 +402,12 @@ class Seeder:
 	def _event_react(self, event, actor, ts):
 		parent_dt, parent_name = self._ref(event["on"])
 		emoji = self._resolve(event["emoji"])
-		doc = frappe.get_doc(parent_dt, parent_name)
-		if not any(r.user == actor and r.emoji == emoji for r in doc.get("reactions") or []):
-			doc.append("reactions", {"emoji": emoji, "user": actor})
-		# Saving fires on_update -> notify_reactions, giving the author a notification.
-		doc.save(ignore_permissions=True)
-		# A reaction updates an existing post: move `modified` only, never `creation`.
-		self._touch(parent_dt, parent_name, ts)
+		# _replay runs this as the actor, so the reaction notifies the author.
+		reactions = frappe.get_doc(parent_dt, parent_name).react(
+			operations=[{"emoji": emoji, "operation": "add"}]
+		)
+		row = next(r for r in reactions if r.user == actor and r.emoji == emoji)
+		self._backdate("GP Reaction", row.name, ts)
 
 	def _event_task(self, event, actor, ts):
 		space = self._ref_name(event["space"])
@@ -675,14 +679,18 @@ class Seeder:
 		return (result and result[0][0]) or 0
 
 	@staticmethod
-	def _backdate_new_notifications(previous_max_id: int, ts: datetime):
+	def _backdate_new_notifications(previous_max_id: int, started_at: datetime, ts: datetime):
 		# Notifications are created as side effects at wall-clock time; realign the
 		# ones this event just produced so Maya's read-state heuristic is meaningful.
+		# A reaction re-lights its post's existing row instead of adding one, so rows
+		# this event only updated get the event's time as their `modified` too.
 		frappe.db.sql(
 			"""
 			UPDATE `tabGP Notification`
-			SET creation = %(ts)s, modified = %(ts)s
-			WHERE CAST(name AS UNSIGNED) > %(prev)s
+			SET
+				creation = CASE WHEN CAST(name AS UNSIGNED) > %(prev)s THEN %(ts)s ELSE creation END,
+				modified = %(ts)s
+			WHERE CAST(name AS UNSIGNED) > %(prev)s OR modified >= %(started_at)s
 			""",
-			{"ts": ts, "prev": previous_max_id},
+			{"ts": ts, "prev": previous_max_id, "started_at": started_at},
 		)

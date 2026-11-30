@@ -10,10 +10,11 @@ from frappe.model.naming import append_number_if_name_exists
 from frappe.query_builder.functions import Count
 from frappe.website.utils import cleanup_page_name
 
-from gameplan.api import get_user_info, require_admin
+import gameplan
 from gameplan.extends.client import check_permissions
 from gameplan.mixins.attachments import HasAttachments
 from gameplan.realtime import notify_users_changed
+from gameplan.utils.document import with_stored_document
 
 PROFILE_BENTO_CARD_TYPES = {"Card", "Blank"}
 PROFILE_BENTO_CARD_SOURCES = {"custom", "field"}
@@ -45,6 +46,28 @@ class GPUserProfile(HasAttachments, Document):
 
 	def validate(self):
 		self.quick_reaction_emojis = normalize_quick_reaction_emojis(self.quick_reaction_emojis)
+		self.drop_foreign_card_images()
+		self.validate_profile_ownership()
+
+	def validate_profile_ownership(self):
+		"""Only the profile's own user may change it, admins included.
+
+		Runs even when permission checks are bypassed. Changes the system makes on a
+		user's behalf, such as syncing the name and enabled state from User, set
+		`ignore_profile_ownership`.
+		"""
+		if (
+			self.is_new()
+			or self.flags.ignore_profile_ownership
+			or frappe.flags.in_install
+			or frappe.flags.in_migrate
+			or frappe.flags.in_fixtures
+			or frappe.session.user == "Administrator"
+		):
+			return
+		# Check the stored owner: `self.user` already holds the submitted value.
+		if self.get_doc_before_save().user != frappe.session.user:
+			frappe.throw("Cannot modify another user's profile", frappe.PermissionError)
 
 	def autoname(self):
 		self.name = self.generate_name()
@@ -76,7 +99,9 @@ class GPUserProfile(HasAttachments, Document):
 		return append_number_if_name_exists(self.doctype, cleanup_page_name(full_name))
 
 	@frappe.whitelist(methods=["POST"])
+	@with_stored_document
 	def set_image(self, image):
+		"""Set this profile's image to an uploaded file URL owned by the user."""
 		self.check_image_is_ours(image)
 		self.image = image
 		self.is_image_background_removed = False
@@ -85,31 +110,74 @@ class GPUserProfile(HasAttachments, Document):
 		self.save()
 		notify_users_changed()
 
+	def foreign_private_images(self, images):
+		"""Which of `images` name a private file this profile has no claim on.
+
+		Same rule as `HasAttachments._maybe_attach_file`: the file has to have been
+		uploaded by the profile's own user, or by whoever is saving (the Administrator
+		account, or a system change made with `ignore_profile_ownership`). Only private
+		files are checked, because a public file is readable by everyone already and
+		naming one exposes nothing. One query for the whole layout, so a profile with
+		many cards still costs a single round trip.
+		"""
+		urls = {image for image in images if image}
+		if not urls:
+			return set()
+
+		rows = frappe.qb.get_query(
+			"File",
+			filters={"file_url": ("in", list(urls)), "is_private": 1},
+			fields=["file_url", "owner"],
+		).run(as_dict=True)
+
+		allowed_owners = {self.user, frappe.session.user}
+		return {row.file_url for row in rows if row.owner not in allowed_owners}
+
 	def check_image_is_ours(self, image):
 		"""Refuse an avatar URL naming a private file this profile has no claim on.
 
 		The URL comes straight from the client and nothing downstream re-checks it, so
 		without this a user can point their avatar at any `/private/files/...` path they
-		can guess or read off another page. Same rule as
-		`HasAttachments._maybe_attach_file`: the file has to have been uploaded by the
-		profile's own user, or by whoever is setting it (an admin uploading on someone's
-		behalf). Only private files are checked, because a public file is readable by
-		everyone already and naming one exposes nothing.
+		can guess or read off another page.
 		"""
-		if not image:
-			return
-
-		owners = frappe.qb.get_query(
-			"File",
-			filters={"file_url": image, "is_private": 1},
-			fields=["owner"],
-		).run(pluck="owner")
-
-		allowed_owners = {self.user, frappe.session.user}
-		if any(owner not in allowed_owners for owner in owners):
+		if image and self.foreign_private_images([image]):
 			frappe.throw("You can only use an image you uploaded", frappe.PermissionError)
 
+	def check_card_images_are_ours(self):
+		"""Refuse a bento layout naming a private file this profile has no claim on.
+
+		The companion to `drop_foreign_card_images`, for the one path a person actually
+		uses. Saving the layout reports the theft instead of returning a card whose
+		image quietly vanished.
+		"""
+		if self.foreign_private_images(row.image for row in self.get("bento_cards")):
+			frappe.throw("You can only use an image you uploaded", frappe.PermissionError)
+
+	def drop_foreign_card_images(self):
+		"""Clear card images naming a private file this profile has no claim on.
+
+		Dropped rather than refused, so that a row written before this check existed
+		cannot make a profile unsaveable forever.
+
+		The value has to go, not merely stay unattached. `attach_bento_card_images`
+		already declines to attach someone else's file, but frappe's own
+		`attach_files_to_document` now walks child-table Attach fields and claims any
+		orphan File matching the URL, with no owner check (caused by frappe/frappe#42163,
+		tracked in frappe/frappe#42535). It runs on the same `on_update`, after ours,
+		so a value left in the row is attached by the framework anyway, handing that
+		file's read permission to everyone who can read this profile.
+		"""
+		cards = [row for row in self.get("bento_cards") if row.get("image")]
+		if not cards:
+			return
+
+		foreign = self.foreign_private_images(row.image for row in cards)
+		for row in cards:
+			if row.image in foreign:
+				row.image = None
+
 	@frappe.whitelist(methods=["POST"])
+	@with_stored_document
 	def set_cover_image_position(self, position):
 		"""Reposition the cover from the profile page.
 
@@ -133,36 +201,6 @@ class GPUserProfile(HasAttachments, Document):
 
 		return {"cover_image_position": self.cover_image_position}
 
-	@frappe.whitelist(methods=["POST"])
-	def change_user_role(self, role):
-		require_admin()
-
-		if role not in ["Gameplan Guest", "Gameplan Member", "Gameplan Admin"]:
-			return get_user_info(self.user)[0]
-
-		user_doc = frappe.get_doc("User", self.user)
-		for _role in list(user_doc.roles):
-			if _role.role in ["Gameplan Guest", "Gameplan Member", "Gameplan Admin"]:
-				user_doc.remove(_role)
-		user_doc.append_roles(role)
-		# Admin-gated by require_admin() above; bypass User's own permission checks so an
-		# admin can change another user's roles.
-		user_doc.save(ignore_permissions=True)
-
-		return get_user_info(self.user)[0]
-
-	@frappe.whitelist(methods=["POST"])
-	def disable_user(self):
-		require_admin()
-
-		user_doc = frappe.get_doc("User", self.user)
-		user_doc.enabled = 0
-		# Admin-gated by require_admin() above; bypass User's own permission checks so an
-		# admin can disable another user.
-		user_doc.save(ignore_permissions=True)
-
-		return self.user
-
 
 def has_permission(doc, ptype="read", user=None):
 	user = user or frappe.session.user
@@ -171,20 +209,27 @@ def has_permission(doc, ptype="read", user=None):
 	if ptype in ("read", "select", "print", "email", "export", "share"):
 		return True
 
-	# Administrators and Gameplan Admins can manage any profile.
 	if user == "Administrator":
 		return True
-	if "Gameplan Admin" in frappe.get_roles(user) or "System Manager" in frappe.get_roles(user):
+
+	# Admins create and delete profiles along with the User, but never edit one.
+	if ptype in ("create", "delete") and gameplan.is_admin(user):
 		return True
 
-	# Otherwise a user may only modify their own profile.
-	return doc.user == user
+	if isinstance(doc, str):
+		doc = frappe.get_lazy_doc("GP User Profile", doc)
+
+	# A user may only modify their own profile.
+	return bool(doc and doc.user == user)
 
 
 def create_user_profile(doc, method=None):
 	if not frappe.db.exists("GP User Profile", {"user": doc.name}):
-		frappe.get_doc(doctype="GP User Profile", user=doc.name).insert(ignore_permissions=True)
-		frappe.db.commit()
+		profile = frappe.get_doc(doctype="GP User Profile", user=doc.name)
+		profile.flags.ignore_profile_ownership = True
+		profile.insert(ignore_permissions=True)
+		# get_session_user_profile can create the profile during a GET request, which is not committed.
+		frappe.db.commit()  # nosemgrep: frappe-manual-commit
 
 
 def delete_user_profile(doc, method=None):
@@ -199,6 +244,7 @@ def on_user_update(doc, method=None):
 		profile = frappe.get_doc("GP User Profile", {"user": doc.name})
 		profile.enabled = doc.enabled
 		profile.full_name = doc.full_name
+		profile.flags.ignore_profile_ownership = True
 		profile.save(ignore_permissions=True)
 		# A rename changes what *other* sessions render, and their cached user list has
 		# no other reason to refetch.
@@ -207,27 +253,35 @@ def on_user_update(doc, method=None):
 
 @frappe.whitelist()
 def get_list(
-	fields=None,
-	filters: dict | None = None,
-	order_by=None,
-	start=0,
-	limit=20,
-	group_by=None,
-	parent=None,
-	debug=False,
+	fields: list | str | None = None,
+	filters: dict | list | str | None = None,
+	order_by: str | None = None,
+	start: int = 0,
+	limit: int = 20,
+	group_by: str | None = None,
+	parent: str | None = None,
+	debug: bool = False,
 ):
+	"""List user profiles with their discussion and comment counts."""
+	# Hinted so frappe checks the types at the boundary, and wide enough for how they
+	# arrive: useList sends fields and filters as GET query strings (like get_discussions).
 	doctype = "GP User Profile"
 	check_permissions(doctype, parent)
 	query = frappe.qb.get_query(
 		table=doctype,
-		fields=fields,
-		filters=filters,
+		fields=frappe.parse_json(fields) if fields else None,
+		filters=frappe.parse_json(filters) if filters else None,
 		order_by=order_by,
 		offset=start,
 		limit=limit,
 		group_by=group_by,
+		# Fields and filters come from the client and may follow links (`user.last_ip`):
+		# checked, so they reach no more of another doctype than the user may read.
+		ignore_permissions=False,
 	)
 	data = query.run(as_dict=True, debug=debug)
+	if not data:
+		return data
 	users = [d.user for d in data]
 
 	Discussion = frappe.qb.DocType("GP Discussion")
@@ -262,9 +316,9 @@ def get_list(
 	discussion_reactions = (
 		frappe.qb.from_(Reaction)
 		.join(Discussion)
-		.on(Discussion.name == Reaction.parent)
+		.on(Discussion.name == Reaction.reference_name)
 		.select(Count(Reaction.name).as_("count"), Discussion.owner)
-		.where((Reaction.parenttype == "GP Discussion") & Discussion.owner.isin(users))
+		.where((Reaction.reference_doctype == "GP Discussion") & Discussion.owner.isin(users))
 		.groupby(Discussion.owner)
 	).run(as_dict=True)
 	for r in discussion_reactions:
@@ -273,10 +327,12 @@ def get_list(
 	comment_reactions = (
 		frappe.qb.from_(Reaction)
 		.join(Comment)
-		.on(Comment.name == Reaction.parent)
+		.on(Comment.name == Reaction.reference_name)
 		.select(Count(Reaction.name).as_("count"), Comment.owner)
 		.where(
-			(Reaction.parenttype == "GP Comment") & Comment.owner.isin(users) & Comment.deleted_at.isnull()
+			(Reaction.reference_doctype == "GP Comment")
+			& Comment.owner.isin(users)
+			& Comment.deleted_at.isnull()
 		)
 		.groupby(Comment.owner)
 	).run(as_dict=True)
@@ -294,6 +350,7 @@ def get_list(
 
 @frappe.whitelist(methods=["GET", "POST"])
 def get_my_bento_cards():
+	"""Return the current user's profile card layout."""
 	profile = get_session_user_profile()
 	profile.check_permission("read")
 	return get_profile_bento_response(profile)
@@ -301,9 +358,11 @@ def get_my_bento_cards():
 
 @frappe.whitelist(methods=["POST"])
 def save_my_bento_cards(cards: list | str):
+	"""Save the current user's profile card layout and return it."""
 	profile = get_session_user_profile()
 	check_profile_bento_save_permission(profile)
 	profile.set("bento_cards", normalize_bento_cards(cards))
+	profile.check_card_images_are_ours()
 	# Set unconditionally, so saving an empty layout ("nothing on my profile") sticks
 	# instead of falling back to the computed default on the next read.
 	profile.layout_customized = 1
@@ -329,6 +388,7 @@ def reset_my_bento_cards():
 
 @frappe.whitelist(methods=["GET", "POST"])
 def get_bento_cards(profile: str):
+	"""Return the profile card layout of user profile `profile`."""
 	profile_doc = frappe.get_doc("GP User Profile", profile)
 	profile_doc.check_permission("read")
 	return get_profile_bento_response(profile_doc)
@@ -693,6 +753,7 @@ def normalize_quick_reaction_emojis(value):
 
 @frappe.whitelist()
 def get_last_post():
+	"""Return when the current user last posted a discussion or comment, or None."""
 	discussions = frappe.db.get_list(
 		"GP Discussion",
 		filters={"owner": frappe.session.user},

@@ -88,8 +88,12 @@ def reset(scenario=None):
 
 
 def _delete_gameplan_data():
-	for doctype in frappe.get_all("DocType", filters={"module": "Gameplan"}, pluck="name"):
-		frappe.db.delete(doctype)
+	for doctype in frappe.get_all("DocType", filters={"module": "Gameplan"}, fields=["name", "issingle"]):
+		# A single doctype has no table of its own; its values live in Singles.
+		if doctype.issingle:
+			frappe.db.delete("Singles", {"doctype": doctype.name})
+		else:
+			frappe.db.delete(doctype.name)
 
 	administrator = frappe.get_doc("User", "Administrator")
 	for role in list(administrator.roles):
@@ -168,9 +172,10 @@ def _general_space(community):
 
 def _create_space(title, community, *, is_private=0, members=()):
 	space = frappe.get_doc(doctype="GP Project", title=title, team=community.name, is_private=is_private)
+	space.insert(ignore_permissions=True)
 	for email in members:
 		space.append("members", {"user": email})
-	space.insert(ignore_permissions=True)
+	space.save(ignore_permissions=True)
 	return space
 
 
@@ -362,4 +367,4 @@ def create_invitation(email, role="Gameplan Member", projects=None):
 	finally:
 		frappe.local.dev_server = previous
 
-	return {"name": invitation.name, "email": invitation.email, "key": invitation.key}
+	return {"name": invitation.name, "email": invitation.email, "key": invitation.flags.invite_key}

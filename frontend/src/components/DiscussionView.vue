@@ -1,16 +1,29 @@
 <template>
-  <div class="relative flex h-full flex-col" v-if="postId">
+  <NotFound
+    v-if="notFound"
+    title="Discussion not found"
+    description="It may have been deleted, or you no longer have access to it."
+    :up-to="spaceRoute"
+  >
+    <template #breadcrumbs>
+      <SpaceBreadcrumbs :spaceId="currentSpaceId" :items="[{ label: 'Not found' }]" />
+    </template>
+  </NotFound>
+  <div class="relative flex h-full flex-col" v-else>
     <PageHeaderMobile class="sm:hidden" :title="mobileHeaderTitle">
       <template #prefix>
-        <PageHeaderBackButton :to="backRoute" />
+        <PageHeaderUpButton :to="spaceRoute" />
       </template>
     </PageHeaderMobile>
     <PageHeader class="hidden sm:flex">
       <SpaceBreadcrumbs
-        class="flex"
+        class="flex print:hidden"
         :spaceId="currentSpaceId"
         :items="[{ label: discussion.doc?.title || postId, onClick: scrollToTop }]"
       />
+      <span class="hidden text-md-medium text-ink-gray-8 print:inline">
+        {{ [communityTitle, space?.title].filter(Boolean).join(' / ') }}
+      </span>
     </PageHeader>
     <div class="discussion-container">
       <div v-if="discussion.loading">
@@ -35,7 +48,7 @@
           </div>
         </div>
         <div class="flex items-start justify-between space-x-1">
-          <h1 class="flex items-center text-4xl-semibold animate-pulse">
+          <h1 class="flex items-center text-3xl-semibold animate-pulse">
             <span class="bg-surface-gray-3 h-5.5 w-32"> </span>
             <span class="bg-surface-gray-3 h-5.5 w-20 ml-2"> </span>
             <span class="bg-surface-gray-3 h-5.5 w-40 ml-2"> </span>
@@ -45,7 +58,7 @@
       <template v-else-if="discussion.doc">
         <div
           :class="{
-            'rounded-6 border mt-14 py-4 px-3 sm:px-5 -mx-3 sm:-mx-5 focus-within:border-outline-gray-3':
+            'rounded-6 border mt-14 pt-2 pb-4 px-3 sm:px-5 -mx-3 sm:-mx-5 focus-within:border-outline-gray-3':
               editingPost,
           }"
           @keydown.ctrl.enter.capture.stop="updatePost"
@@ -60,12 +73,16 @@
             two vertical edges visible above it, running up to the page header. The
             negative margins bleed the row out to the container's padding edge, and the
             padding puts its contents back where they were.
+
+            While editing, the row also holds Save and Discard, so it stays pinned on wider
+            screens to keep them in reach on a long post. On a phone it scrolls away instead:
+            pinned, it would cover the line being typed in a keyboard-shrunk viewport.
           -->
           <div
             class="flex items-center bg-surface-base pb-2 pt-2"
             :class="
               editingPost
-                ? 'w-full sm:pt-0'
+                ? 'w-full sm:sticky sm:top-0 sm:z-[1] sm:-mx-5 sm:w-auto sm:px-5'
                 : 'sticky -top-px z-[1] -mx-3 px-3 sm:-mx-5 sm:px-5 sm:top-0 sm:pt-14'
             "
           >
@@ -85,32 +102,49 @@
                 {{ $user(discussion.doc.owner).full_name }}
                 <span class="hidden md:inline text-ink-gray-7">&nbsp;&middot;&nbsp;</span>
               </UserProfileLink>
-              <Tooltip :text="dayjsLocal(discussion.doc.creation).format('D MMM YYYY [at] h:mm A')">
+              <Tooltip :text="fullTimestamp(discussion.doc.creation)">
                 <time
                   class="text-p-base text-ink-gray-5 sm:text-base"
                   :datetime="discussion.doc.creation"
                 >
-                  {{ dayjsLocal(discussion.doc.creation).fromNow() }}
+                  {{ relativeTimestamp(discussion.doc.creation) }}
                 </time>
               </Tooltip>
             </div>
-            <div class="ml-auto flex space-x-2 print:hidden">
+            <div class="ml-auto flex items-center gap-2 print:hidden">
+              <template v-if="editingPost">
+                <Button
+                  v-if="canAddPostPoll"
+                  icon-left="lucide-bar-chart-2"
+                  label="Poll"
+                  variant="ghost"
+                  @click="addPostPoll"
+                />
+                <Button label="Discard" @click="cancelEdit" />
+                <Button
+                  variant="solid"
+                  label="Save"
+                  :loading="discussion.setValue.loading"
+                  :disabled="!canSavePost"
+                  @click="updatePost"
+                />
+              </template>
               <Dropdown
                 v-if="!readOnlyMode"
-                class="ml-auto"
                 align="end"
                 :button="{
                   icon: 'lucide-more-horizontal',
                   variant: 'ghost',
-                  label: 'Discussion Options',
+                  label: 'Discussion options',
                 }"
-                :options="actions"
+                :options="actionMenu"
               />
             </div>
+            <StickyRowFade v-if="!editingPost || !isMobileViewport" />
           </div>
           <div :class="{ 'pb-4 mt-1': !editingPost }">
             <div class="flex items-start justify-between space-x-1">
-              <h1 v-if="!editingPost" class="flex items-center text-4xl-semibold" ref="postTitleEl">
+              <h1 v-if="!editingPost" class="flex items-center text-3xl-semibold" ref="postTitleEl">
                 <Tooltip v-if="discussion.doc.closed_at" text="This discussion is closed">
                   <span class="lucide-lock mr-2 h-4 w-4 text-ink-gray-6" />
                 </Tooltip>
@@ -142,9 +176,9 @@
                 <input
                   v-if="editingPost"
                   type="text"
-                  class="w-full bg-transparent border-0 text-ink-gray-8 px-0 py-0.5 text-4xl-semibold focus:ring-0"
+                  class="w-full bg-transparent border-0 text-ink-gray-8 px-0 py-0.5 text-3xl-semibold focus:ring-0"
                   ref="title"
-                  v-model="postDraftData.title"
+                  v-model="postTitle"
                   placeholder="Title"
                   :disabled="isPostDraftLoading"
                 />
@@ -160,22 +194,19 @@
             </p>
             <DiscussionViewEditor
               ref="postEditor"
-              :content="editingPost ? postDraftData.content : discussion.doc.content"
+              :content="
+                editingPost && postDraftData ? postDraftData.content : discussion.doc.content
+              "
               :editable="editingPost && !isPostDraftLoading"
-              :saving="discussion.setValue.loading"
-              :can-save="canSavePost"
               :quote-source-id="`discussion:${discussion.doc.name}`"
               :author="discussion.doc.owner"
               @change="onPostEditorChange"
-              @save="updatePost"
-              @discard="cancelEdit"
             />
           </div>
           <div class="mt-3" v-show="!editingPost">
             <Reactions
               doctype="GP Discussion"
               :name="discussion.doc.name"
-              v-model:reactions="discussion.doc.reactions"
               :read-only-mode="readOnlyMode"
             />
           </div>
@@ -186,10 +217,14 @@
           :space="space"
           :newCommentsFrom="discussion.doc.last_unread_comment?.toString()"
           :read-only-mode="readOnlyMode"
-          :disable-new-comment="Boolean(discussion.doc.closed_at)"
+          :closed="Boolean(discussion.doc.closed_at)"
+          :can-reopen="canEditDiscussion"
+          :reopening="discussion.reopenDiscussion.loading"
+          @reopen="reopenDiscussion"
           :hide-new-comment="editingPost"
           :activity-version="discussion.doc.modified"
           ref="commentsArea"
+          @composer-resize="scheduleScrollToTopPlacement"
         />
         <QuoteBacklinksPopover :store="richQuotes" @select="scrollToQuotingComment" />
         <Dialog
@@ -204,12 +239,18 @@
           <Combobox
             :options="spaceOptions"
             v-model="discussionMoveDialog.project"
-            placeholder="Select a project"
+            placeholder="Select a space"
             class="w-full"
             autofocus
             open-on-click
           />
-          <ErrorMessage class="mt-2" :message="discussion.moveToProject.error" />
+          <ErrorMessage
+            class="mt-2"
+            :message="
+              discussion.moveToProject.error &&
+              errorText(discussion.moveToProject.error, 'Could not move the discussion. Try again.')
+            "
+          />
           <template #actions>
             <Button
               class="w-full"
@@ -242,7 +283,7 @@
           <div class="space-y-2">
             <label class="flex items-center justify-between">
               <div>
-                <div class="text-base-medium text-ink-gray-9 mb-1">Pin to Community</div>
+                <div class="text-base-medium text-ink-gray-9 mb-1">Pin to community</div>
                 <div class="text-sm text-ink-gray-5" v-if="pinDialog.pinToCategory">
                   Show in all {{ communityTitle }} discussions
                 </div>
@@ -265,10 +306,11 @@
                         pinDialog.show = false
                         pinDialog.pinToCategory = false
                       })
+                      .catch(() => {})
                   }
                 "
               >
-                Pin Discussion
+                Pin discussion
               </Button>
             </div>
           </template>
@@ -280,36 +322,31 @@
           fieldname="content"
         />
       </template>
-      <EmptyStateBox v-else-if="notFound" class="mx-auto mt-14 max-w-2xl px-6">
-        <LucideTriangleAlert class="mb-3 size-7 text-ink-gray-4" />
-        <div class="text-base text-ink-gray-7">Discussion not found</div>
-        <p class="mt-2 max-w-md text-center text-p-sm text-ink-gray-5">
-          This discussion may have been deleted, or you no longer have access to it. Refresh to try
-          again.
-        </p>
-      </EmptyStateBox>
       <!-- Fetch finished, but there is no doc and no recognised not-found/forbidden error.
            Fail visibly instead of rendering a blank page. Gated on isFinished so the
            pre-fetch tick (useFetch defers its first execute by a microtask) doesn't flash
            an error. -->
-      <EmptyStateBox v-else-if="discussion.isFinished" class="mx-auto mt-14 max-w-2xl px-6">
-        <LucideTriangleAlert class="mb-3 size-7 text-ink-gray-4" />
-        <div class="text-base text-ink-gray-7">Could not load this discussion</div>
-        <p class="mt-2 max-w-md text-center text-p-sm text-ink-gray-5">
-          Something went wrong while loading it. Refresh to try again.
-        </p>
-      </EmptyStateBox>
+      <LoadError
+        v-else-if="discussion.isFinished"
+        class="mt-14"
+        :message="errorText(discussion.error, 'Could not load this discussion.')"
+        @retry="discussion.reload()"
+      />
     </div>
     <div
       v-if="!isMobileViewport && !editingPost"
-      class="fixed bottom-3 h-9 grid place-content-center right-3 z-[2] print:hidden"
+      ref="scrollToTopControl"
+      class="fixed right-3 z-[2] grid h-9 place-content-center print:hidden"
+      :style="{ bottom: `${scrollToTopBottomOffset}px` }"
     >
-      <Button variant="ghost" v-show="isScrolled" @click="scrollToTop">
-        <template #prefix>
-          <span class="lucide-arrow-up h-5 w-5 text-ink-gray-6" />
-        </template>
-        Scroll to top
-      </Button>
+      <Button
+        v-if="showScrollToTop"
+        variant="ghost"
+        icon="lucide-arrow-up"
+        label="Scroll to top"
+        tooltip="Scroll to top"
+        @click="scrollToTop"
+      />
     </div>
   </div>
 </template>
@@ -322,13 +359,13 @@ import {
   nextTick,
   onMounted,
   onBeforeUnmount,
+  provide,
   reactive,
   watch,
   useTemplateRef,
 } from 'vue'
-import { useRouter, useRoute, type RouteLocationRaw } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
 import {
-  PageHeaderBackButton,
   PageHeaderMobile,
   PageHeader,
   Combobox,
@@ -337,26 +374,38 @@ import {
   Dialog,
   Tooltip,
   usePageMeta,
-  dayjsLocal,
   Switch,
   dialog,
+  toast,
+  useList,
 } from 'frappe-ui'
-import { until } from '@vueuse/core'
+import { until, useEventListener } from '@vueuse/core'
 import type { Editor } from '@tiptap/vue-3'
 import Reactions from './Reactions.vue'
 import UserAvatarWithHover from './UserAvatarWithHover.vue'
 import CommentsArea from '@/components/CommentsArea.vue'
 import DiscussionViewEditor from './editor/DiscussionViewEditor.vue'
+import PageHeaderUpButton from './PageHeaderUpButton.vue'
 import UserProfileLink from './UserProfileLink.vue'
 // Lazy: htmldiff-js + motion-v only load when a viewer opens edit history.
 const RevisionsDialog = defineAsyncComponent(() => import('./RevisionsDialog.vue'))
 import SpaceBreadcrumbs from './SpaceBreadcrumbs.vue'
-import EmptyStateBox from './EmptyStateBox.vue'
-import { copyToClipboard, isEditorContentEmpty } from '@/utils'
+import LoadError from './LoadError.vue'
+import StickyRowFade from './StickyRowFade.vue'
+import NotFound from '@/pages/NotFound.vue'
+import {
+  copyToClipboard,
+  errorText,
+  fullTimestamp,
+  isEditorContentEmpty,
+  relativeTimestamp,
+} from '@/utils'
+import { confirmDelete } from '@/utils/confirmDelete'
 import { getSpace, useSpace } from '@/data/spaces'
 import { useCommunity } from '@/data/communities'
 import { useGroupedSpaceOptions } from '@/data/groupedSpaces'
 import { useDiscussion } from '@/data/discussions'
+import { provideThreadReactions } from '@/data/reactions'
 import { useDraftSync } from '@/data/useDraftSync'
 import { tags } from '@/data/tags'
 import { shellScrollContainer, useShellScrolled } from 'frappe-ui'
@@ -365,7 +414,17 @@ import { provideRichQuotes } from '@/components/RichQuoteExtension/useRichQuotes
 import QuoteBacklinksPopover from '@/components/RichQuoteExtension/QuoteBacklinksPopover.vue'
 import { refreshUnreadCountForProjects } from '@/data/unreadCount'
 import { useSessionUser } from '@/data/users'
-import { canDeleteContent, canEditContent } from '@/utils/permissions'
+import { canDeleteContent, canEditContent, canMoveOrPinContent } from '@/utils/permissions'
+import { captureError } from '@/utils/errorReporting'
+import type { GPPoll } from '@/types/doctypes'
+import {
+  POLL_FIELDS,
+  isPollDraftReady,
+  contentHasPoll,
+  pollDraftInContent,
+  postedPollInContent,
+  threadPollsKey,
+} from '@/components/PollBlock/poll-draft'
 import { useCommandPaletteCommands } from './CommandPalette/registry'
 import { useOwnedRouteWrites } from '@/composables/useOwnedRouteWrites'
 
@@ -376,22 +435,73 @@ const props = defineProps<{
 
 const router = useRouter()
 const route = useRoute()
+const spaceRoute = computed(() => ({
+  name: 'SpaceDiscussions',
+  params: { communityId: route.params.communityId, spaceId: route.params.spaceId },
+}))
 // This view also renders behind the settings overlay, where the URL belongs to /settings/*.
 // Rewriting it from there would both throw (no postId param to spread) and navigate the app
 // off the settings route, closing the dialog. A page may only rewrite a URL it owns.
 const runWhenOwned = useOwnedRouteWrites(() => route.name === 'Discussion')
 const isMobileViewport = useIsMobile()
 const commentsArea = useTemplateRef('commentsArea')
+const scrollToTopControl = useTemplateRef<HTMLElement>('scrollToTopControl')
 const postEditor = useTemplateRef<{ editor: Editor | null }>('postEditor')
 const mainPostContentEl = ref<HTMLElement | null>(null)
 const postTitleEl = useTemplateRef<HTMLElement>('postTitleEl')
 
-const isScrolled = useShellScrolled()
+const scrollToTopThreshold = 200
+const scrollToTopRestingOffset = 12
+const scrollToTopComposerGap = 4
+const isScrolled = useShellScrolled({ threshold: scrollToTopThreshold })
 const scrollContainerEl = shellScrollContainer
+const showScrollToTop = ref(false)
+const scrollToTopBottomOffset = ref(scrollToTopRestingOffset)
+let scrollToTopPlacementFrame = 0
+
+function scheduleScrollToTopPlacement() {
+  if (scrollToTopPlacementFrame) return
+  scrollToTopPlacementFrame = requestAnimationFrame(() => {
+    scrollToTopPlacementFrame = requestAnimationFrame(() => {
+      scrollToTopPlacementFrame = 0
+      // Composer layout can clamp scrollTop without dispatching a scroll event.
+      // Read it after the layout has painted, then let the control mount before measuring.
+      showScrollToTop.value = (scrollContainerEl.value?.scrollTop ?? 0) > scrollToTopThreshold
+      nextTick(updateScrollToTopPlacement)
+    })
+  })
+}
+
+function updateScrollToTopPlacement() {
+  const control = scrollToTopControl.value
+  const composer = commentsArea.value?.composerElement
+  if (!control || !composer || !showScrollToTop.value) {
+    scrollToTopBottomOffset.value = scrollToTopRestingOffset
+    return
+  }
+
+  const controlRect = control.getBoundingClientRect()
+  const composerRect = composer.getBoundingClientRect()
+  // Test the control where it would sit without the composer. Measuring the
+  // already-raised rect would make the result oscillate between the two positions.
+  const restingBottom = window.innerHeight - scrollToTopRestingOffset
+  const restingTop = restingBottom - controlRect.height
+  const overlapsHorizontally =
+    controlRect.left < composerRect.right && controlRect.right > composerRect.left
+  const overlapsVertically = restingTop < composerRect.bottom && restingBottom > composerRect.top
+  scrollToTopBottomOffset.value =
+    overlapsHorizontally && overlapsVertically
+      ? window.innerHeight - composerRect.top + scrollToTopComposerGap
+      : scrollToTopRestingOffset
+}
+
+watch(isScrolled, scheduleScrollToTopPlacement)
+useEventListener(window, 'resize', scheduleScrollToTopPlacement)
+
 function scrollToTop() {
   shellScrollContainer.value?.scrollTo({ top: 0, behavior: 'smooth' })
 }
-const discussion = useDiscussion(() => props.postId)
+const discussion = useDiscussion(props.postId)
 // In-app navigation skips the router's server canonicalization for speed, so a stale link to a
 // discussion deleted or moved out of reach after local data loaded would otherwise render a blank
 // detail view. Show a not-found state in place (keeping the URL) rather than redirecting to the
@@ -413,6 +523,7 @@ const mobileHeaderTitle = computed(() =>
   showTitleInMobileHeader.value ? discussion.doc?.title || 'Discussion' : 'Discussion',
 )
 
+provideThreadReactions('GP Discussion', props.postId)
 const richQuotes = provideRichQuotes()
 richQuotes.setPostContentEl(() => mainPostContentEl.value)
 
@@ -440,6 +551,21 @@ const pinDialog = reactive<{
 })
 const showRevisionsDialog = ref(false)
 
+// The poll written into the opening post. The thread's polls come from CommentsArea; this
+// one renders inside the post, so the post's own editor needs it provided here.
+const openingPolls = useList<GPPoll>({
+  doctype: 'GP Poll',
+  fields: POLL_FIELDS,
+  filters: { discussion: props.postId, opening_post: 1 },
+  limit: 1,
+  transform: (data) => data.map((d) => ({ ...d, doctype: 'GP Poll' })),
+})
+provide(threadPollsKey, {
+  polls: openingPolls,
+  space: () => space.value,
+  readOnlyMode: () => props.readOnlyMode,
+})
+
 // While the post is being edited, its title/body live in an auto-saved draft instead of
 // being mutated on discussion.doc directly. The draft survives reloads and navigation, and
 // silently restores if the edit is reopened. Dormant until editingPost flips true.
@@ -459,8 +585,20 @@ const postDraft = useDraftSync({
 const postDraftData = postDraft.data
 const isPostDraftLoading = postDraft.isLoading
 
+// Writable view of the draft's title. The input keeps its place in the layout while the
+// draft resolves, so it has to read as empty and swallow writes until then.
+const postTitle = computed({
+  get: () => postDraftData.value?.title ?? '',
+  set: (value: string) => {
+    if (postDraftData.value) postDraftData.value.title = value
+  },
+})
+
 function onPostEditorChange(value: string) {
-  if (editingPost.value) postDraftData.value.content = value
+  // Ignored unless this editor is in edit mode with a resolved draft behind it — while it
+  // displays the saved post, or while the draft is still loading, it owns no buffer.
+  if (!editingPost.value || !postDraftData.value) return
+  postDraftData.value.content = value
 }
 
 // The scroll container is owned by the shell (Desktop/MobileShell) and registers
@@ -481,6 +619,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  cancelAnimationFrame(scrollToTopPlacementFrame)
   scrollContainerEl.value?.removeEventListener('scroll', updateMobileHeaderTitle)
 })
 
@@ -547,9 +686,12 @@ async function scrollToUnread() {
   }
 
   if (route.name === 'Discussion' && route.params.postId === doc?.name) {
-    discussion.trackVisit.submit().then(() => {
-      refreshUnreadCountForProjects([doc.project])
-    })
+    discussion.trackVisit
+      .submit()
+      .then(() => {
+        refreshUnreadCountForProjects([doc.project])
+      })
+      .catch(() => {})
   }
 }
 
@@ -559,22 +701,6 @@ function copyLink() {
   let url = `${location.origin}${location.pathname}`
   copyToClipboard(url)
 }
-
-// Cold-load fallback only: PageHeaderBackButton walks history when there is any.
-// Undefined leaves it with nothing to recover to, which is right for a discussion
-// reached without a community in the URL.
-const backRoute = computed<RouteLocationRaw | undefined>(() => {
-  const communityId = routeParam(route.params.communityId)
-  const spaceId = routeParam(route.params.spaceId)
-
-  if (communityId && spaceId) {
-    return { name: 'SpaceDiscussions', params: { communityId, spaceId } }
-  }
-  if (communityId) {
-    return { name: 'Discussions', params: { communityId } }
-  }
-  return undefined
-})
 
 function routeParam(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value
@@ -621,11 +747,24 @@ function moveToSpace() {
 
 // A post needs both halves: saving an empty body over a real one leaves a post that renders
 // as a blank page for everyone, with no way back except the revision history.
+const postPollDraft = computed(() => pollDraftInContent(postDraftData.value?.content))
 const canSavePost = computed(
   () =>
-    Boolean(postDraftData.value.title?.trim()) &&
-    !isEditorContentEmpty(postDraftData.value.content),
+    Boolean(postDraftData.value?.title?.trim()) &&
+    !isEditorContentEmpty(postDraftData.value?.content) &&
+    (!postPollDraft.value || isPollDraftReady(postPollDraft.value)),
 )
+// Only the author adds a poll to their post, as in a reply, and a post holds one.
+const canAddPostPoll = computed(
+  () =>
+    discussion.doc?.owner === useSessionUser().name &&
+    !contentHasPoll(postDraftData.value?.content),
+)
+
+// The header button takes focus off the text, so the poll goes at the end of the post.
+function addPostPoll() {
+  postEditor.value?.editor?.chain().focus('end').insertPollBlock().run()
+}
 
 // Read content from the editor's own serializer rather than discussion.doc.content:
 // the editor re-normalizes HTML on load and writes it back, so the stored value
@@ -652,7 +791,7 @@ function startEditingPost() {
 function isPostDirty() {
   if (!editSnapshot.value) return false
   return (
-    (postDraftData.value.title ?? '') !== editSnapshot.value.title ||
+    (postDraftData.value?.title ?? '') !== editSnapshot.value.title ||
     currentPostContent() !== editSnapshot.value.content
   )
 }
@@ -682,16 +821,46 @@ function cancelEdit() {
 
 function updatePost() {
   if (!editingPost.value || !canSavePost.value) return
+  // Saving without the poll block deletes the poll and its votes, and a stray Backspace is
+  // enough to remove the block, so ask first, as editing a reply does.
+  const poll = postedPollInContent(discussion.doc?.content)
+  if (poll && postedPollInContent(postDraftData.value?.content) !== poll) {
+    dialog.danger({
+      title: 'Remove poll',
+      message: 'Saving this post deletes its poll and all its votes. This cannot be undone.',
+      confirmLabel: 'Remove poll',
+      onConfirm: savePost,
+    })
+    return
+  }
+  savePost()
+}
+
+function savePost() {
+  // Show the new title at once instead of the old one until the server answers.
+  const title = postDraftData.value?.title
+  const previousTitle = discussion.doc?.title
+  if (discussion.doc && title) discussion.doc.title = title
   discussion.setValue
     .submit({
-      title: postDraftData.value.title,
-      content: postDraftData.value.content,
+      title,
+      content: postDraftData.value?.content,
     })
-    .then(async () => {
-      // Content is saved onto the post; migrate the draft's attachments and delete it.
-      await postDraft.commit()
-      tags.reload()
-    })
+    .then(
+      async () => {
+        // Content is saved onto the post; migrate the draft's attachments and delete it.
+        await postDraft.commit()
+        tags.reload()
+        // No poll reload here: a new poll's block mounts with an id the list lacks, and
+        // PollBlockView reloads it then, as it does for a poll in a comment.
+      },
+      () => {
+        // The save failed: put the old title back, unless something newer replaced it.
+        const doc = discussion.doc
+        if (doc && doc.title === title && previousTitle !== undefined) doc.title = previousTitle
+        toast.error('Could not save the discussion')
+      },
+    )
   editingPost.value = false
   editSnapshot.value = null
 }
@@ -758,146 +927,173 @@ const spaceOptions = useGroupedSpaceOptions({
   filterFn: (space) => !space.archived_at && space.name !== discussion.doc?.project,
 })
 
-// Edit and the lifecycle actions (pin/close/move) all change the post itself, so
-// they follow the same business rule as editing — hidden from guests on posts they
-// don't own. Mirrors backend can_edit_content (see utils/permissions.ts).
+// Edit and close/re-open change the post itself, so they follow the same business
+// rule as editing: hidden from guests on posts they don't own. Mirrors backend
+// can_edit_content (see utils/permissions.ts).
 const canEditDiscussion = computed(() =>
   canEditContent(discussion.doc, space.value, useSessionUser()),
 )
+// Pin and move are narrower than edit: a guest may edit their own post but may not
+// move it to another space or pin it.
+const canMoveOrPinDiscussion = computed(() =>
+  canMoveOrPinContent(discussion.doc, space.value, useSessionUser()),
+)
 
-const actions = computed(() => [
-  {
-    label: 'Edit',
-    icon: 'lucide-edit',
-    onClick: startEditingPost,
-    condition: () => canEditDiscussion.value,
-  },
-  {
-    label: 'Revisions',
-    icon: 'lucide-rotate-ccw',
-    onClick: () => (showRevisionsDialog.value = true),
-  },
-  {
-    label: 'Copy link',
-    icon: 'lucide-link',
-    onClick: copyLink,
-  },
-  {
-    label: 'Mark as unread',
-    icon: 'lucide-mail',
-    onClick: () => {
-      discussion.markAsUnread.submit().then(() => {
-        if (discussion.doc?.project) {
-          refreshUnreadCountForProjects([discussion.doc.project])
+function toggleBookmark() {
+  const bookmarked = Boolean(discussion.doc?.is_bookmarked)
+  const request = bookmarked ? discussion.removeBookmark : discussion.addBookmark
+  request.submit().catch((error) =>
+    captureError(error, {
+      action: bookmarked ? 'remove-bookmark' : 'add-bookmark',
+      discussion: props.postId,
+    }),
+  )
+}
+
+function markAsUnread() {
+  discussion.markAsUnread
+    .submit()
+    .then(() => {
+      if (discussion.doc?.project) refreshUnreadCountForProjects([discussion.doc.project])
+    })
+    .catch(() => {})
+}
+
+function confirmUnpin() {
+  const where =
+    discussion.doc?.pin_scope === 'Category'
+      ? `all ${communityTitle.value} discussions`
+      : `${space.value?.title ?? 'this space'}`
+  dialog.confirm({
+    title: 'Unpin this discussion?',
+    message: `It will no longer show at the top of ${where}.`,
+    confirmLabel: 'Unpin',
+    onConfirm: () => discussion.unpinDiscussion.submit(),
+  })
+}
+
+function confirmClose() {
+  dialog.confirm({
+    title: 'Close this discussion?',
+    message: 'No one can comment on it until it is re-opened.',
+    confirmLabel: 'Close',
+    onConfirm: () => discussion.closeDiscussion.submit(),
+  })
+}
+
+function confirmReopen() {
+  dialog.confirm({
+    title: 'Re-open this discussion?',
+    message: 'Everyone can comment on it again.',
+    confirmLabel: 'Re-open',
+    onConfirm: reopenDiscussion,
+  })
+}
+
+function reopenDiscussion() {
+  return discussion.reopenDiscussion.submit()
+}
+
+function confirmDeleteDiscussion() {
+  confirmDelete({
+    title: 'Delete this discussion?',
+    message: "The post and all its comments will be deleted. This can't be undone.",
+    onDelete: async () => {
+      await discussion.delete.submit()
+      router.replace({
+        name: 'Space',
+        params: { communityId: route.params.communityId, spaceId: route.params.spaceId },
+      })
+    },
+  })
+}
+
+interface DiscussionAction {
+  label: string
+  icon: string
+  onClick: () => void
+  condition?: () => boolean
+  theme?: 'red'
+}
+
+// Grouped as everyday, management, then destructive. Items that open a dialog end in "…".
+// Toggles (bookmark, pin, close) keep one slot and switch their label, so an item never
+// jumps to another place in the menu after it is used.
+const actionGroups = computed<DiscussionAction[][]>(() => [
+  [
+    {
+      label: 'Edit',
+      icon: 'lucide-edit',
+      onClick: startEditingPost,
+      condition: () => canEditDiscussion.value && !editingPost.value,
+    },
+    { label: 'Copy link', icon: 'lucide-link', onClick: copyLink },
+    { label: 'Mark as unread', icon: 'lucide-mail', onClick: markAsUnread },
+    {
+      label: discussion.doc?.is_bookmarked ? 'Remove bookmark' : 'Bookmark',
+      icon: discussion.doc?.is_bookmarked ? 'lucide-bookmark-minus' : 'lucide-bookmark',
+      onClick: toggleBookmark,
+    },
+    discussion.doc?.pinned_at
+      ? {
+          label: 'Unpin discussion…',
+          icon: 'lucide-arrow-down-left',
+          onClick: confirmUnpin,
+          condition: () => canMoveOrPinDiscussion.value,
         }
-      })
-    },
-  },
-  {
-    label: 'Bookmark',
-    icon: 'lucide-bookmark',
-    onClick: () => discussion.addBookmark.submit(),
-    condition: () => !discussion.doc?.is_bookmarked,
-  },
-  {
-    label: 'Pin discussion...',
-    icon: 'lucide-arrow-up-left',
-    condition: () => canEditDiscussion.value && !discussion.doc?.pinned_at,
-    onClick: () => {
-      pinDialog.show = true
-    },
-  },
-  {
-    label: 'Unpin discussion...',
-    icon: 'lucide-arrow-down-left',
-    condition: () => canEditDiscussion.value && !!discussion.doc?.pinned_at,
-    onClick: () => {
-      const pinScope = discussion.doc?.pin_scope
-      const scopeText =
-        pinScope === 'Category'
-          ? `This discussion is pinned across the ${communityTitle.value} community.`
-          : `This discussion is pinned in ${space.value?.title} only.`
-
-      dialog.confirm({
-        title: 'Unpin discussion',
-        message: `${scopeText} Do you want to unpin it?`,
-        icon: 'lucide-arrow-down-left',
-        confirmLabel: 'Unpin',
-        onConfirm: () => discussion.unpinDiscussion.submit(),
-      })
-    },
-  },
-  {
-    label: 'Close discussion...',
-    icon: 'lucide-lock',
-    condition: () => canEditDiscussion.value && !discussion.doc?.closed_at,
-    onClick: () => {
-      dialog.confirm({
-        title: 'Close discussion',
-        message:
-          'When a discussion is closed, commenting is disabled. Anyone can re-open the discussion later. Do you want to close this discussion?',
-        icon: 'lucide-lock',
-        confirmLabel: 'Close',
-        onConfirm: () => discussion.closeDiscussion.submit(),
-      })
-    },
-  },
-  {
-    label: 'Re-open discussion...',
-    icon: 'lucide-unlock',
-    condition: () => canEditDiscussion.value && !!discussion.doc?.closed_at,
-    onClick: () => {
-      dialog.confirm({
-        title: 'Re-open discussion',
-        message: 'Do you want to re-open this discussion? Anyone can comment on it again.',
-        icon: 'lucide-unlock',
-        confirmLabel: 'Re-open',
-        onConfirm: () => discussion.reopenDiscussion.submit(),
-      })
-    },
-  },
-  {
-    label: 'Remove Bookmark',
-    icon: 'lucide-bookmark',
-    onClick: () => discussion.removeBookmark.submit(),
-    condition: () => discussion.doc?.is_bookmarked,
-  },
-  {
-    label: 'Move to...',
-    icon: 'lucide-log-out',
-    condition: () => canEditDiscussion.value,
-    onClick: () => {
-      discussionMoveDialog.show = true
-    },
-  },
-  {
-    label: 'Delete',
-    icon: 'lucide-trash',
-    condition: () => canDeleteContent(discussion.doc, space.value, useSessionUser()),
-    onClick: () => {
-      dialog.danger({
-        title: 'Delete',
-        message: 'Are you sure you want to delete this post? This is irreversible!',
-        onConfirm: async () => {
-          await discussion.delete.submit()
-          router.replace({
-            name: 'Space',
-            params: {
-              communityId: route.params.communityId,
-              spaceId: route.params.spaceId,
-            },
-          })
+      : {
+          label: 'Pin discussion…',
+          icon: 'lucide-arrow-up-left',
+          onClick: () => (pinDialog.show = true),
+          condition: () => canMoveOrPinDiscussion.value,
         },
-      })
+  ],
+  [
+    {
+      label: 'Revisions…',
+      icon: 'lucide-rotate-ccw',
+      onClick: () => (showRevisionsDialog.value = true),
     },
-  },
+    {
+      label: 'Move to…',
+      icon: 'lucide-folder-input',
+      onClick: () => (discussionMoveDialog.show = true),
+      condition: () => canMoveOrPinDiscussion.value,
+    },
+  ],
+  [
+    discussion.doc?.closed_at
+      ? {
+          label: 'Re-open discussion…',
+          icon: 'lucide-unlock',
+          onClick: confirmReopen,
+          condition: () => canEditDiscussion.value,
+        }
+      : {
+          label: 'Close discussion…',
+          icon: 'lucide-lock',
+          onClick: confirmClose,
+          condition: () => canEditDiscussion.value,
+        },
+    {
+      label: 'Delete…',
+      icon: 'lucide-trash',
+      theme: 'red',
+      onClick: confirmDeleteDiscussion,
+      condition: () => canDeleteContent(discussion.doc, space.value, useSessionUser()),
+    },
+  ],
 ])
+
+const actionMenu = computed(() =>
+  actionGroups.value.map((options, index) => ({ group: String(index), hideLabel: true, options })),
+)
 
 useCommandPaletteCommands(
   computed(() => {
     if (props.readOnlyMode || !discussion.doc) return []
 
-    return actions.value.map((action) => {
+    return actionGroups.value.flat().map((action) => {
       const title = cleanCommandTitle(action.label)
       return {
         title,
@@ -914,7 +1110,7 @@ useCommandPaletteCommands(
 )
 
 function cleanCommandTitle(title: string) {
-  return title.replace(/\.\.\.$/, '')
+  return title.replace(/…$/, '')
 }
 
 function discussionCommandAliases(title: string) {
@@ -924,7 +1120,7 @@ function discussionCommandAliases(title: string) {
     'Copy link': ['copy url', 'share link'],
     'Mark as unread': ['unread', 'remind me'],
     Bookmark: ['save', 'save for later'],
-    'Remove Bookmark': ['unsave', 'remove saved'],
+    'Remove bookmark': ['unsave', 'remove saved'],
     'Pin discussion': ['pin', 'keep on top'],
     'Unpin discussion': ['unpin', 'remove pin'],
     'Close discussion': ['lock discussion', 'disable comments'],

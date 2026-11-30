@@ -17,6 +17,7 @@ describe('Comment actions', () => {
   })
 
   it('posts a comment, reacts to it, edits it with a mention, and deletes it', () => {
+    cy.viewport(1000, 660)
     cy.intercept('GET', `/api/v2/document/GP%20Discussion/${discussion}`).as('getDiscussion')
     cy.visit(`/g/community/${community}/space/${space}/discussion/${discussion}`)
     cy.wait('@getDiscussion')
@@ -27,7 +28,16 @@ describe('Comment actions', () => {
       times: 1,
     }).as('comment')
     cy.button('Add a comment').click()
+    cy.get('.comments-timeline').invoke('css', 'min-height', '1200px')
+    cy.get('[data-slot="desktop-shell-content"] > * > [data-reka-scroll-area-viewport]')
+      .scrollTo('bottom')
+      .should(($viewport) => {
+        expect($viewport[0].scrollTop).to.be.greaterThan(200)
+      })
+    cy.get('button[aria-label="Scroll to top"]').should('be.visible')
+    cy.get('.comments-timeline').invoke('css', 'min-height', '')
     cy.iconButton('Minimize comment box').should('be.visible').click()
+    cy.get('button[aria-label="Scroll to top"]').should('not.exist')
     cy.iconButton('Expand comment box').should('be.visible').click()
     // Click the editor to settle focus before typing — relying on the auto-focus
     // via cy.focused() races the just-mounted ProseMirror view and drops the
@@ -38,6 +48,7 @@ describe('Comment actions', () => {
     cy.wait('@comment')
       .its('response.body.data.content')
       .should('contain', 'This is the first comment')
+    cy.button('Add a comment').should('be.visible')
 
     cy.get('@comment')
       .its('response.body.data')
@@ -71,12 +82,33 @@ describe('Comment actions', () => {
         cy.contains('button', /💖\s*1/).should('not.exist')
 
         // edit the comment, mentioning the community's other member
-        cy.selectDropdownOption('Comment Options', 'Edit')
+        // Delay commit_draft to verify that comment options (including Delete) remain
+        // unavailable while finalizing the draft, preventing concurrent deletion lock races.
+        cy.intercept({
+          method: 'POST',
+          url: /api\/v2\/document\/GP%20Draft|api\/v2\/document\/GP Draft/,
+        }).as('createDraft')
+        cy.intercept(/commit_draft/, (request) => {
+          request.continue((response) => response.setDelay(2000))
+        }).as('commitDraft')
+        cy.selectDropdownOption('Comment options', 'Edit')
+        cy.get('button[aria-label="Comment options"]').should('not.exist')
         cy.get('[contenteditable=true]')
           .clear()
           .type('This is an edited comment')
           .type('{enter}@Second{enter}', { delay: 100 }) // mention Second Member
+
+        // Wait for draft auto-save to persist to server so a server-side GP Draft exists
+        cy.wait('@createDraft').then(({ response }) => {
+          expect(response?.statusCode, JSON.stringify(response?.body).slice(0, 300)).to.equal(200)
+        })
+
         cy.button('Submit').click()
+
+        // Regression check: options must remain unavailable while commit_draft is in flight
+        cy.get('button[aria-label="Comment options"]').should('not.exist')
+        cy.wait('@commitDraft')
+        cy.get('button[aria-label="Comment options"]').should('be.visible')
         cy.get(commentSelector).contains('This is an edited comment').should('exist')
         cy.get(commentSelector).contains('Edited').should('exist')
         cy.get(`${commentSelector} [data-type="mention"][data-id="member2@example.com"]`).should(
@@ -88,7 +120,7 @@ describe('Comment actions', () => {
           method: 'DELETE',
           url: `/api/v2/document/GP%20Comment/${comment.name}`,
         }).as('deleteComment')
-        cy.selectDropdownOption('Comment Options', 'Delete')
+        cy.selectDropdownOption('Comment options', 'Delete')
         cy.dialog('button:contains("Delete")').click()
         cy.wait('@deleteComment').then(({ response }) => {
           expect(response?.statusCode, JSON.stringify(response?.body)).to.equal(202)
@@ -110,7 +142,7 @@ describe('Comment actions', () => {
       cy.visit(`/g/community/${community}/space/${space}/discussion/${discussion}`)
 
       cy.get(commentSelector).should('be.visible')
-      cy.selectDropdownOption('Comment Options', 'Edit')
+      cy.selectDropdownOption('Comment options', 'Edit')
       cy.get(commentSelector).contains('[role="status"]', 'Loading draft…').should('be.visible')
       cy.get(commentSelector)
         .find('[contenteditable]')

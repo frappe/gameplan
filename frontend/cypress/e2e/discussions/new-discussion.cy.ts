@@ -21,7 +21,7 @@ describe('New discussion drafts', () => {
     cy.visit(`/g/community/${community}/new-discussion`)
     cy.get('textarea[placeholder="Title"]').type('Stored Draft Title')
     cy.get('[contenteditable=true]').click().type('Stored draft body.')
-    cy.contains('button[aria-haspopup="listbox"]', 'Select Space').click()
+    cy.contains('button', 'Select space').click()
     cy.get('[role="option"]').contains(spaceTitle).click()
     cy.url().should('include', 'draft=')
   }
@@ -29,10 +29,10 @@ describe('New discussion drafts', () => {
   it('saves a draft while composing and publishes it into the chosen space', () => {
     // The community discussions list is the only "+ New discussion" entry point.
     cy.visit(`/g/community/${community}/discussions`)
-    cy.button('Add new').click()
+    cy.button('New discussion').click()
     cy.url().should('include', `/community/${community}/new-discussion`)
 
-    cy.contains('New Discussion').should('exist')
+    cy.contains('New discussion').should('exist')
     cy.get('textarea[placeholder="Title"]').should('exist')
     cy.get('[contenteditable=true]').should('exist')
 
@@ -55,7 +55,7 @@ describe('New discussion drafts', () => {
     // Create the draft. A draft is only persisted once a space is chosen.
     cy.get('textarea[placeholder="Title"]').type('My Draft Discussion{enter}')
     cy.get('[contenteditable=true]').click().type(draftContent)
-    cy.contains('button[aria-haspopup="listbox"]', 'Select Space').click()
+    cy.contains('button', 'Select space').click()
     cy.get('[role="option"]').contains(spaceTitle).click()
     // Retries until an autosave carrying the content has completed.
     cy.wrap(null).should(() => expect(draftContentSaved, 'draft content autosaved').to.be.true)
@@ -160,6 +160,34 @@ describe('New discussion drafts', () => {
     cy.contains('Late edit.').should('exist')
   })
 
+  it('does not auto-save an emptied body over a stored draft', () => {
+    createStoredDraft()
+    cy.url().then((composerUrl) => {
+      // Reopen it so the body comes back from storage, as a draft does on a later visit.
+      cy.visit(composerUrl)
+      cy.contains('Stored draft body.').should('exist')
+
+      // One stray undo or select-all + delete empties the body; the title stays.
+      cy.get('[contenteditable=true]').click().clear()
+      cy.get('textarea[placeholder="Title"]').type(' edited')
+      // Longer than the autosave debounce, so a save that should not happen would have.
+      cy.wait(1500)
+
+      cy.visit(composerUrl)
+      cy.contains('Stored draft body.').should('exist')
+    })
+  })
+
+  it('publishes a title-only discussion when the body is cleared on purpose', () => {
+    createStoredDraft()
+    cy.get('[contenteditable=true]').click().clear()
+    cy.button('Publish').click()
+
+    cy.url().should('include', `/community/${community}/space/${space}/discussion/`)
+    cy.contains('Stored Draft Title').should('exist')
+    cy.contains('Stored draft body.').should('not.exist')
+  })
+
   it('reports a failed publish to the server', () => {
     createStoredDraft()
     cy.intercept(
@@ -182,7 +210,33 @@ describe('New discussion drafts', () => {
     cy.viewport('iphone-6')
     cy.visit(`/g/community/${community}/new-discussion`)
 
-    cy.contains('New Discussion').should('exist')
+    cy.contains('New discussion').should('exist')
     cy.button('Publish').should('be.visible')
+  })
+
+  it('keeps breathing room below the caret while typing a long discussion', () => {
+    cy.viewport(1000, 600)
+    cy.visit(`/g/community/${community}/new-discussion`)
+
+    const paragraphs = Array.from({ length: 40 }, (_, index) => `Line ${index + 1}{enter}`).join('')
+    cy.get('[aria-label="Discussion content"]')
+      .should('have.attr', 'contenteditable', 'true')
+      .click()
+      .type(`${paragraphs}Last line`)
+
+    cy.get('[data-slot="desktop-shell-content"] > * > [data-reka-scroll-area-viewport]').then(
+      ($shell) => {
+        const shell = $shell[0]
+        cy.get('[aria-label="Discussion content"] p')
+          .last()
+          .then(($lastLine) => {
+            const clearance =
+              shell.getBoundingClientRect().bottom - $lastLine[0].getBoundingClientRect().bottom
+
+            expect(shell.scrollTop, 'shell scrolled while typing').to.be.greaterThan(0)
+            expect(clearance, 'space below caret').to.be.at.least(140)
+          })
+      },
+    )
   })
 })
