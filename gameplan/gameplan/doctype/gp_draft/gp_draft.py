@@ -34,7 +34,7 @@ class GPDraft(Document):
 
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
-	def schedule(self, scheduled_at):
+	def schedule(self, scheduled_at: str | datetime):
 		"""Publish this discussion draft later. The row stays a draft — still editable, still
 		auto-saved — with a time on it; `publish_due_drafts` turns it into a discussion at
 		that minute, as this user."""

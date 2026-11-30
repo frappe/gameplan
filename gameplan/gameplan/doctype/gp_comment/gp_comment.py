@@ -139,7 +139,7 @@ class GPComment(HasAttachments, HasMentions, HasReactions, HasTags, Document):
 
 	@frappe.whitelist()
 	@with_stored_document
-	def get_revisions(self, fieldname="content"):
+	def get_revisions(self, fieldname: str = "content"):
 		"""Return the edit history of `fieldname` (default: content) on this comment."""
 		return get_document_revisions(self.doctype, self.name, fieldname)
 
