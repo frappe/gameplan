@@ -52,7 +52,7 @@
             label="Accepted answer"
           >
             <template #prefix>
-              <span class="lucide-badge-check h-3.5 w-3.5" />
+              <span class="lucide-badge-check size-2.5" />
             </template>
           </Badge>
           <span v-if="isUpdating" class="italic text-ink-gray-5"> &nbsp;&middot; Sending… </span>
