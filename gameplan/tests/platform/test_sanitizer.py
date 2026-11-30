@@ -44,5 +44,13 @@ class TestSanitizeContent(FrappeTestCase):
 		other = sanitize_content('<iframe src="https://evil.example/page"></iframe>')
 		self.assertNotIn("evil.example", other)
 
+	def test_images_without_a_usable_src_are_removed(self):
+		# What the editor sends for an upload that has not finished, or failed
+		self.assertEqual(sanitize_content('<p>x<img width="600" loading="true"></p>'), "<p>x</p>")
+		self.assertEqual(sanitize_content('<p><img src="blob:http://localhost/abc"></p>'), "<p></p>")
+		self.assertEqual(sanitize_content('<img data-src="/private/files/x.png">'), "")
+		kept = '<img src="/private/files/photo.png" width="300">'
+		self.assertEqual(sanitize_content(kept), kept)
+
 	def test_html_to_text_strips_tags_and_unescapes(self):
 		self.assertEqual(html_to_text("<p>Tom &amp; <b>Jerry</b></p>"), "Tom & Jerry")

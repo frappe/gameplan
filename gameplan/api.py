@@ -24,6 +24,7 @@ def require_admin():
 
 @frappe.whitelist(allow_guest=True)
 def get_user_info(user=None):
+	"""Return Gameplan users with role, profile and recent activity counts. Pass `user` for one."""
 	if frappe.session.user == "Guest":
 		frappe.throw("Authentication failed", exc=frappe.AuthenticationError)
 
@@ -61,7 +62,13 @@ def get_user_info(user=None):
 	).run(as_dict=1)
 	comment_count_map = {c.owner: c.count for c in comment_counts}
 
-	roles = frappe.db.get_all("Has Role", filters={"parenttype": "User"}, fields=["role", "parent"])
+	roles = frappe.db.get_all(
+		"Has Role",
+		filters={"parenttype": "User", "role": ["in", GAMEPLAN_ROLES]},
+		fields=["role", "parent"],
+	)
+	# GAMEPLAN_ROLES is ordered by privilege, so after sorting the last role per user wins.
+	role_map = {r.parent: r.role for r in sorted(roles, key=lambda r: GAMEPLAN_ROLES.index(r.role))}
 	user_profiles = frappe.db.get_all(
 		"GP User Profile",
 		fields=[
@@ -75,6 +82,9 @@ def get_user_info(user=None):
 			"pinned_spaces",
 			"quick_reaction_emojis",
 			"sidebar_badge_style",
+			"show_all_discussions",
+			"space_sidebar_sort",
+			"hide_inactive_spaces",
 			"email_digest_frequency",
 			"email_digest_day_of_week",
 			"email_digest_last_sent_on",
@@ -100,15 +110,13 @@ def get_user_info(user=None):
 				user.pinned_spaces = user_profile.pinned_spaces
 				user.quick_reaction_emojis = user_profile.quick_reaction_emojis
 				user.sidebar_badge_style = user_profile.sidebar_badge_style
+				user.show_all_discussions = user_profile.show_all_discussions
+				user.space_sidebar_sort = user_profile.space_sidebar_sort
+				user.hide_inactive_spaces = user_profile.hide_inactive_spaces
 				user.email_digest_frequency = user_profile.email_digest_frequency
 				user.email_digest_day_of_week = user_profile.email_digest_day_of_week
 				user.email_digest_last_sent_on = user_profile.email_digest_last_sent_on
-		user_roles = [r.role for r in roles if r.parent == user.name]
-		user.role = None
-		# GAMEPLAN_ROLES is ordered by privilege, so the last match is the effective role.
-		for role in GAMEPLAN_ROLES:
-			if role in user_roles:
-				user.role = role
+		user.role = role_map.get(user.name)
 
 		# Add discussion and comment counts
 		user.discussions_count_3m = discussion_count_map.get(user.name, 0)
@@ -125,6 +133,7 @@ def get_user_info(user=None):
 @frappe.whitelist(methods=["POST"])
 @validate_type
 def invite_by_email(emails: str, role: str, projects: list = None):
+	"""Invite comma-separated `emails` with a Gameplan `role`, optionally to `projects`. Admin only."""
 	require_admin()
 	if role not in GAMEPLAN_ROLES:
 		frappe.throw(_("Invalid role: {0}").format(role), frappe.ValidationError)
@@ -134,6 +143,7 @@ def invite_by_email(emails: str, role: str, projects: list = None):
 @frappe.whitelist(methods=["POST"])
 @validate_type
 def change_user_role(user: str, role: str):
+	"""Change `user`'s Gameplan role. Admin only. Returns the updated user info."""
 	require_admin()
 	if role not in GAMEPLAN_ROLES:
 		frappe.throw(_("Invalid role: {0}").format(role), frappe.ValidationError)
@@ -153,6 +163,7 @@ def change_user_role(user: str, role: str):
 @frappe.whitelist(methods=["POST"])
 @validate_type
 def disable_user(user: str):
+	"""Disable the account of `user`. Admin only."""
 	require_admin()
 
 	user_doc = frappe.get_doc("User", user)
@@ -267,6 +278,7 @@ def emails_holding_a_gameplan_role(email_list: list) -> list:
 
 @frappe.whitelist()
 def unread_notifications():
+	"""Return the current user's unread notification count."""
 	return unread_notification_count(frappe.session.user)
 
 
@@ -276,11 +288,7 @@ def unread_notifications():
 def accept_invitation(key: str = None):
 	invitation = get_invitation(key)
 	if not invitation or invitation.status not in ("Pending", "Accepted"):
-		frappe.respond_as_web_page(
-			_("This invitation link is no longer valid"),
-			_("Ask the person who invited you to send a new invitation."),
-			http_status_code=404,
-		)
+		redirect_to_invalid_invitation("expired")
 		return
 
 	if invitation.status == "Pending":
@@ -292,13 +300,7 @@ def accept_invitation(key: str = None):
 		# password link in place of the first one.
 		location = invitation.get_password_link()
 	else:
-		frappe.respond_as_web_page(
-			_("This invitation link is no longer valid"),
-			_("This invitation has already been accepted. Sign in to continue."),
-			http_status_code=410,
-			primary_action="/login",
-			primary_label=_("Sign in"),
-		)
+		redirect_to_invalid_invitation("accepted")
 		return
 
 	frappe.db.commit()  # nosemgrep: frappe-manual-commit
@@ -307,18 +309,29 @@ def accept_invitation(key: str = None):
 	frappe.local.response["location"] = location
 
 
-@frappe.whitelist()
-def get_unsplash_photos(keyword=None):
-	from gameplan.unsplash import get_by_keyword, get_list
+def redirect_to_invalid_invitation(reason: str):
+	"""Explain a dead invitation link on Gameplan's own page, /g/invitation-invalid.
 
-	if keyword:
-		return get_by_keyword(keyword)
+	A signed-in user without a Gameplan role cannot open /g (`require_app_access`), so
+	they get Frappe's message page instead. Other apps on the site are left alone.
+	"""
+	from gameplan.roles import has_app_access
 
-	return frappe.cache().get_value("unsplash_photos", generator=get_list)
+	if frappe.session.user != "Guest" and not has_app_access():
+		frappe.respond_as_web_page(
+			_("This invitation link is no longer valid"),
+			_("Ask the person who invited you to send a new one."),
+			http_status_code=404,
+		)
+		return
+
+	frappe.local.response["type"] = "redirect"
+	frappe.local.response["location"] = f"/g/invitation-invalid?reason={reason}"
 
 
 @frappe.whitelist(methods=["POST"])
 def mark_all_notifications_as_read():
+	"""Mark all of the current user's notifications as read."""
 	Notification = frappe.qb.DocType("GP Notification")
 	(
 		frappe.qb.update(Notification)
@@ -330,6 +343,7 @@ def mark_all_notifications_as_read():
 
 @frappe.whitelist(methods=["POST"])
 def onboarding(community, space, icon, emails, is_private=0):
+	"""Create the first Community and Space on a new site and invite `emails` (list)."""
 	# Onboarding sets up a brand-new site. After that, communities and invitations go
 	# through their own screens and checks.
 	if not gameplan.is_new_site():
@@ -361,6 +375,7 @@ def onboarding(community, space, icon, emails, is_private=0):
 
 @frappe.whitelist()
 def search_sqlite(query, filters=None):
+	"""Full-text search discussions and comments. `filters` is an optional dict."""
 	from gameplan.search_sqlite import GameplanSearch
 
 	search = GameplanSearch()
