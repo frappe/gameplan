@@ -201,7 +201,7 @@
                 variant="outline"
                 side="bottom"
                 :options="sortOptions"
-                :model-value="sortBy"
+                :model-value="shownSort"
                 @update:model-value="updateSort"
               />
             </div>
@@ -233,7 +233,7 @@
                         class="ms-1"
                         variant="ghost"
                         size="xs"
-                        label="Clear filters"
+                        label="Reset"
                         @click="clearFilters"
                       />
                     </template>
@@ -397,6 +397,7 @@ interface SearchResultItem {
   // Comments only: the title of the discussion the comment is on.
   reference_title?: string
   modified: number
+  comments_count?: number
   author: string
   score: number
 }
@@ -445,7 +446,13 @@ const feedbackGiven = ref(false)
 const activeFilters = ref<SearchFilters>({})
 const sortBy = ref('')
 
-const sortOptions = [{ label: 'Relevance', value: '' }, ...discussionSortChoices]
+// With no query there is nothing to rank, so results come in the server's default order.
+const NO_QUERY_SORT = 'last_post_at desc'
+const sortOptions = computed(() => [
+  { label: 'Relevance', value: '', disabled: !query.value },
+  ...discussionSortChoices,
+])
+const shownSort = computed(() => sortBy.value || (query.value ? '' : NO_QUERY_SORT))
 
 const OPTION_LIMIT = 100
 
@@ -970,7 +977,11 @@ function isSearchResultVisible(item: SearchResultItem) {
 function resultMeta(item: SearchResultItem) {
   const type = item.doctype.replace('GP ', '')
   const space = item.project ? getSpace(item.project)?.title : undefined
-  return [useUser(item.author).full_name, type, space].filter(Boolean).join(' · ')
+  const replies =
+    sortBy.value === 'comments_count desc' && ['GP Discussion', 'GP Task'].includes(item.doctype)
+      ? `${item.comments_count ?? 0} ${item.comments_count === 1 ? 'reply' : 'replies'}`
+      : undefined
+  return [useUser(item.author).full_name, type, space, replies].filter(Boolean).join(' · ')
 }
 
 // relativeTimestamp() reads a site-time string, but the index stores Unix seconds.

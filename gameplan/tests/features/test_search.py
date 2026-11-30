@@ -4,6 +4,7 @@ import sqlite3
 from unittest.mock import patch
 
 import frappe
+from frappe.search.sqlite_search import update_doc_index
 from frappe.tests.utils import FrappeTestCase
 
 from gameplan.api import search_sqlite
@@ -694,24 +695,32 @@ class TestSearchIndexLifecycle(IsolatedSearchIndex, GameplanTestCase):
 
 		self.assertEqual([result["id"] for result in results], [f"GP Discussion:{discussion.name}"])
 
-	def test_date_sorts_put_the_stronger_match_first_within_a_day(self):
+	def test_date_sorts_follow_time_strictly_and_break_ties_by_relevance(self):
 		strong = self.create_discussion("Daybreakneedle planning", "daybreakneedle is the whole topic here")
 		weak = self.create_discussion(
 			"Weekly sync notes",
 			"a long update that mentions daybreakneedle once among many other unrelated words",
 		)
-		frappe.db.set_value(
-			"GP Discussion", strong.name, "last_post_at", "2024-05-01 10:00:00", update_modified=False
-		)
-		frappe.db.set_value(
-			"GP Discussion", weak.name, "last_post_at", "2024-05-01 11:00:00", update_modified=False
-		)
-		drain_search_index_queue()
+		strong_id, weak_id = f"GP Discussion:{strong.name}", f"GP Discussion:{weak.name}"
 
+		def search_at(strong_time, weak_time, sort_by):
+			for doc, value in ((strong, strong_time), (weak, weak_time)):
+				frappe.db.set_value("GP Discussion", doc.name, "last_post_at", value, update_modified=False)
+				update_doc_index(frappe.get_doc("GP Discussion", doc.name))
+			drain_search_index_queue()
+			return self.discussion_ids(self.search_as(self.member, "daybreakneedle", sort_by=sort_by))
+
+		# Same day, the weaker match is newer: time wins over relevance.
+		self.assertEqual(
+			search_at("2024-05-01 10:00:00", "2024-05-01 11:00:00", "last_post_at desc"), [weak_id, strong_id]
+		)
+		self.assertEqual(
+			search_at("2024-05-01 10:00:00", "2024-05-01 11:00:00", "last_post_at asc"), [strong_id, weak_id]
+		)
+		# Same timestamp: the stronger match comes first in both directions.
 		for sort_by in ("last_post_at desc", "last_post_at asc"):
-			ids = self.discussion_ids(self.search_as(self.member, "daybreakneedle", sort_by=sort_by))
-
-			self.assertEqual(ids, [f"GP Discussion:{strong.name}", f"GP Discussion:{weak.name}"])
+			ids = search_at("2024-05-01 10:00:00", "2024-05-01 10:00:00", sort_by)
+			self.assertEqual(ids, [strong_id, weak_id])
 
 	def test_every_search_mode_escapes_indexed_markup(self):
 		payload = "&lt;img src=x onerror=alert(1)&gt;"

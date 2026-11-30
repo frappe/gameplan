@@ -19,7 +19,7 @@ from frappe.search.sqlite_search import (
 	SQLiteSearch,
 	SQLiteSearchIndexMissingError,
 )
-from frappe.utils import cint, cstr, escape_html, flt, get_datetime
+from frappe.utils import cint, cstr, escape_html, get_datetime
 
 from gameplan.gameplan.doctype.gp_discussion.api import SORT_DIRECTIONS
 from gameplan.permissions import project_access_criterion
@@ -32,8 +32,6 @@ SORT_COLUMNS = {
 	"comments_count": "comments_count",
 }
 DEFAULT_SORT_BY = "last_post_at desc"
-DATE_SORT_COLUMNS = frozenset({"modified", "creation"})
-SECONDS_PER_DAY = 86400
 CONTENT_PREVIEW_LENGTH = 300
 # Fields the search page can filter on. Any other key is refused.
 SEARCH_FILTER_FIELDS = frozenset({"owner", "project", "team", "doctype", "tags"})
@@ -472,7 +470,10 @@ class GameplanSearch(SQLiteSearch):
 		params.extend(filter_params)
 
 		if sort_column:
+			# Strict order by the sort column; relevance only breaks ties.
 			order_by = f"CAST({sort_column} AS REAL) {sort_direction.upper()}"
+			if fts_query:
+				order_by += ", bm25_score"
 			params.append(MAX_SEARCH_RESULTS)
 		else:
 			order_by = "bm25_score"
@@ -490,11 +491,9 @@ class GameplanSearch(SQLiteSearch):
 
 	def _process_search_results(self, raw_results, query):
 		results = super()._process_search_results(raw_results, query)
-		sort_column, sort_direction = getattr(self, "_sort", (None, None))
-		if sort_column:
-			descending = sort_direction == "desc"
-			by_day = bool(query) and sort_column in DATE_SORT_COLUMNS
-			results.sort(key=lambda result: self._sort_key(result, sort_column, descending, by_day))
+		if getattr(self, "_sort", (None, None))[0]:
+			# The parent reorders by relevance; keep the SQL order instead.
+			results.sort(key=lambda result: result["original_rank"])
 			for rank, result in enumerate(results, 1):
 				result["modified_rank"] = rank
 		for result in results:
@@ -505,13 +504,6 @@ class GameplanSearch(SQLiteSearch):
 
 	def _escape_marked(self, text):
 		return escape_html(cstr(text)).replace(MARK_START, "<mark>").replace(MARK_END, "</mark>")
-
-	def _sort_key(self, result, sort_column, descending, by_day):
-		value = flt(result.get(sort_column))
-		sign = -1 if descending else 1
-		if by_day:
-			return (sign * (value // SECONDS_PER_DAY), -flt(result.get("score")), sign * value)
-		return (sign * value,)
 
 	def _build_select(self, title_only, has_match):
 		select_fields = ["doc_id"]
