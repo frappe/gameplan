@@ -271,9 +271,9 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 				"reference_name": self.name,
 				"highlighted_at": ("is", "set"),
 			},
-			fields=["name", "owner"],
+			pluck="name",
 		):
-			self.clear_highlight(current.name, current.owner)
+			self.clear_highlight(current)
 		frappe.db.set_value(
 			"GP Comment",
 			comment,
@@ -292,7 +292,10 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 		reply = self.get_reply(comment)
 		if not reply.highlighted_at:
 			return
-		self.clear_highlight(comment, reply.owner)
+		self.clear_highlight(comment)
+		self.log_activity(
+			"Comment Unhighlighted", data={"comment": cstr(comment), "comment_owner": reply.owner}
+		)
 
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
@@ -373,14 +376,13 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 			frappe.throw(_("This comment does not belong to this discussion"))
 		return reply
 
-	def clear_highlight(self, comment, owner):
+	def clear_highlight(self, comment):
 		frappe.db.set_value(
 			"GP Comment",
 			comment,
 			{"highlighted_by": None, "highlighted_at": None},
 			update_modified=False,
 		)
-		self.log_activity("Comment Unhighlighted", data={"comment": cstr(comment), "comment_owner": owner})
 
 	def get_highlighted_reply(self):
 		reply = frappe.db.get_value(

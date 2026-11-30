@@ -77,7 +77,7 @@ class TestHighlightedComments(DiscussionLifecycleTestCase):
 		self.assertEqual(self.highlighted(), [cstr(other.name)])
 		self.assertEqual(
 			[activity.action for activity in self.activities()],
-			["Comment Highlighted", "Comment Unhighlighted", "Comment Highlighted"],
+			["Comment Highlighted", "Comment Highlighted"],
 		)
 
 	def test_highlighting_the_same_reply_again_changes_nothing(self):
