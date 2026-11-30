@@ -378,7 +378,8 @@ class GameplanSearch(SQLiteSearch):
 			if query:
 				# Call parent search with the converted filters
 				result = super().search(query, title_only, filters)
-			elif not self._has_filters(filters):
+			elif not self._has_filters(filters) and not self._sort[0]:
+				# With no query, a filter or an explicit sort browses; neither returns nothing.
 				return self._empty_search_result(title_only, filters)
 			else:
 				if not self._sort[0]:

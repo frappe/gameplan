@@ -684,6 +684,16 @@ class TestSearchIndexLifecycle(IsolatedSearchIndex, GameplanTestCase):
 
 		self.assertEqual(self.search_as(self.member, ""), [])
 
+	def test_a_sort_alone_lists_every_visible_post_in_that_order(self):
+		quiet = self.create_discussion("Quiet browse thread", "No replies here")
+		busy = self.create_discussion("Busy browse thread", "Most replies here")
+		create_comment(busy, content="A reply", owner=self.member)
+		drain_search_index_queue()
+
+		ids = self.discussion_ids(self.search_as(self.member, "", sort_by="comments_count desc"))
+
+		self.assertLess(ids.index(f"GP Discussion:{busy.name}"), ids.index(f"GP Discussion:{quiet.name}"))
+
 	def test_unrecognised_sort_falls_back_to_relevance(self):
 		discussion = self.create_discussion(
 			"Fallback sort thread",

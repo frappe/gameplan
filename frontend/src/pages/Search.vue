@@ -202,6 +202,7 @@
                 side="bottom"
                 :options="sortOptions"
                 :model-value="shownSort"
+                placeholder="Sort"
                 @update:model-value="updateSort"
               />
             </div>
@@ -452,7 +453,11 @@ const sortOptions = computed(() => [
   { label: 'Relevance', value: '', disabled: !query.value },
   ...discussionSortChoices,
 ])
-const shownSort = computed(() => sortBy.value || (query.value ? '' : NO_QUERY_SORT))
+// With no query and no filters nothing is listed yet, so no sort is shown as picked.
+const shownSort = computed(() => {
+  if (sortBy.value || query.value) return sortBy.value
+  return hasActiveFilters() ? NO_QUERY_SORT : null
+})
 
 const OPTION_LIMIT = 100
 
@@ -558,7 +563,7 @@ const search = useCall<SearchResponse, SearchParams>({
   immediate: false,
   onSuccess(response) {
     searchResponse.value = response
-    if (query.value || hasActiveFilters()) {
+    if (query.value || hasActiveFilters() || sortBy.value) {
       saveSearchState(query.value, response)
     }
   },
@@ -757,7 +762,7 @@ const submit = debounce(function (text?: string) {
 
   const searchQuery = text || query.value
   router.replace({
-    query: searchQuery || hasActiveFilters() ? { q: searchQuery } : {},
+    query: searchQuery || hasActiveFilters() || sortBy.value ? { q: searchQuery } : {},
   })
 
   const params: SearchParams = { query: searchQuery }
@@ -780,7 +785,7 @@ function clearSearch() {
   feedbackGiven.value = false
   clearStoredSearches()
   router.replace({ query: {} })
-  if (hasActiveFilters()) {
+  if (hasActiveFilters() || sortBy.value) {
     submit()
   } else {
     searchResponse.value = null
