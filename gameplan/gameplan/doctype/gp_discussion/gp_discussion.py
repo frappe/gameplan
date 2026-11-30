@@ -399,7 +399,7 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 		return {
 			"name": cstr(reply.name),
 			"owner": reply.owner,
-			"content": html_to_text_preview(reply.content, 300),
+			"content": html_to_text_preview(reply.content.replace("><", "> <"), 500),
 			"highlighted_by": reply.highlighted_by,
 			"highlighted_at": reply.highlighted_at,
 		}
