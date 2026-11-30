@@ -31,13 +31,14 @@
           @update:model-value="updateOption(i, $event)"
         >
           <template v-if="option.title" #suffix>
-            <Button
-              variant="ghost"
-              size="xs"
-              icon="lucide-x"
-              :label="`Remove option ${i + 1}`"
+            <button
+              type="button"
+              class="-me-0.5 grid size-5 place-content-center rounded text-ink-gray-5 hover:text-ink-gray-8 focus:outline-none focus-visible:ring-2 focus-visible:ring-outline-gray-3"
+              :aria-label="`Remove option ${i + 1}`"
               @click="removeOption(i)"
-            />
+            >
+              <span class="lucide-x size-4" aria-hidden="true" />
+            </button>
           </template>
         </TextInput>
       </div>
