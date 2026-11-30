@@ -342,9 +342,12 @@ function backLink(view: EditorView, id: string, editor: Editor) {
   button.type = 'button'
   button.className = 'footnote-back-link'
   button.contentEditable = 'false'
-  button.textContent = '↩'
-  button.title = 'Back to text'
-  button.setAttribute('aria-label', 'Back to text')
+  button.title = 'Back to reference'
+  button.setAttribute('aria-label', 'Back to reference')
+  const icon = document.createElement('span')
+  icon.className = 'lucide-corner-left-up size-3.5'
+  icon.setAttribute('aria-hidden', 'true')
+  button.append(icon)
   button.addEventListener('mousedown', (event) => event.preventDefault())
   button.addEventListener('click', (event) => {
     event.preventDefault()

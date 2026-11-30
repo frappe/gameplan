@@ -225,7 +225,7 @@ body {
 }
 
 .ProseMirror ol[data-type='footnotes'] {
-  @apply mt-8 border-t border-outline-gray-1 pt-4 text-[0.875em] text-ink-gray-7;
+  @apply mt-6 border-t border-outline-gray-1 pt-3 text-[0.875em] text-ink-gray-7;
 }
 
 .ProseMirror ol[data-type='footnotes'] li p {
@@ -233,5 +233,5 @@ body {
 }
 
 .footnote-back-link {
-  @apply ml-1 rounded-1 px-0.5 text-ink-gray-5 hover:bg-surface-gray-2 hover:text-ink-gray-8;
+  @apply ml-1 inline-flex size-5 items-center justify-center rounded-1 align-[-0.3em] text-ink-gray-5 hover:bg-surface-gray-2 hover:text-ink-gray-8;
 }
