@@ -18,7 +18,7 @@ import { isAnonymousVisitor } from '@/utils/publicAccess'
 import { sessionUserFromCookie } from '@/utils/sessionCookie'
 import { usePager } from './usePager'
 
-export type EmailDigestFrequency = 'Off' | 'Weekly'
+export type EmailDigestFrequency = 'Off' | 'Daily' | 'Weekly'
 export type EmailDigestDayOfWeek =
   | 'Monday'
   | 'Tuesday'
@@ -59,6 +59,7 @@ export interface UserInfo {
   email_digest_frequency?: EmailDigestFrequency
   email_digest_day_of_week?: EmailDigestDayOfWeek
   email_digest_last_sent_on?: string
+  follow_discussions?: 0 | 1
   bio: string
   role: 'Gameplan Admin' | 'Gameplan Member' | 'Gameplan Guest'
   isGuest?: boolean

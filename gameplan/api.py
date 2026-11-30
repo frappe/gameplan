@@ -125,6 +125,7 @@ def user_info_rows(names):
 			"email_digest_frequency",
 			"email_digest_day_of_week",
 			"email_digest_last_sent_on",
+			"follow_discussions",
 		],
 		filters={"user": ["in", [u.name for u in users]]},
 	)
@@ -156,6 +157,7 @@ def user_info_rows(names):
 				user.email_digest_frequency = user_profile.email_digest_frequency
 				user.email_digest_day_of_week = user_profile.email_digest_day_of_week
 				user.email_digest_last_sent_on = user_profile.email_digest_last_sent_on
+				user.follow_discussions = user_profile.follow_discussions
 		user.role = role_map.get(user.name)
 
 		if user.name == frappe.session.user:
@@ -659,6 +661,9 @@ def mark_all_notifications_as_read():
 	notify_notification_count_changed(frappe.session.user)
 
 
+NEW_PROFILE_DEFAULTS_KEY = "gameplan_new_profile_defaults"
+
+
 @frappe.whitelist(methods=["POST"])
 def onboarding(
 	community: str,
@@ -667,6 +672,7 @@ def onboarding(
 	emails: list[str] | str,
 	*,
 	visibility: str = VISIBILITY_GENERAL,
+	email_digest: bool = False,
 ):
 	"""Create the first Community and Space with a visibility tier, then invite `emails`."""
 	# Onboarding sets up a brand-new site. After that, communities and invitations go
@@ -694,6 +700,13 @@ def onboarding(
 	project = frappe.get_doc(
 		doctype="GP Project", title=space, icon=icon, team=team.name, visibility=visibility
 	).insert()
+
+	# A new site starts people on following what they join, and on the daily digest if the
+	# creator chose it. Profiles made from here on take these. Sites set up before this
+	# existed have no default, so their people keep both off.
+	profile_defaults = {"follow_discussions": 1, "email_digest_frequency": "Daily" if email_digest else "Off"}
+	frappe.db.set_default(NEW_PROFILE_DEFAULTS_KEY, frappe.as_json(profile_defaults))
+	frappe.db.set_value("GP User Profile", {"user": frappe.session.user}, profile_defaults)
 
 	# The signup creator invites their first teammates. The creator may not be an admin
 	# yet, so this skips invite_by_email's admin check. The guard above limits it to a new

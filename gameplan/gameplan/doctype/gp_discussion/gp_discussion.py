@@ -9,6 +9,7 @@ from frappe.model.document import Document
 from frappe.utils import cstr
 
 from gameplan import badges
+from gameplan.discussion_follow import follow_on_participation, is_following, set_following
 from gameplan.gameplan.doctype.gp_notification.gp_notification import GPNotification
 from gameplan.gameplan.doctype.gp_unread_record.gp_unread_record import GPUnreadRecord
 from gameplan.mixins.activity import HasActivity
@@ -38,7 +39,7 @@ THREAD_POLLS = {"comment": ("is", "not set"), "opening_post": 0}
 class GPDiscussion(Moderatable, HasActivity, HasAttachments, HasMentions, HasReactions, HasTags, Document):
 	# Class Configuration
 	# GP Activity is removed in on_trash, not here. See remove_all_activities.
-	on_delete_cascade = ["GP Comment", "GP Discussion Visit", "GP Poll"]
+	on_delete_cascade = ["GP Comment", "GP Discussion Visit", "GP Discussion Subscription", "GP Poll"]
 	on_delete_set_null = ["GP Notification"]
 	activities = [
 		"Discussion Closed",
@@ -94,6 +95,7 @@ class GPDiscussion(Moderatable, HasActivity, HasAttachments, HasMentions, HasRea
 		)
 		d.last_unread_poll = polls[0] if polls else None
 		d.is_bookmarked = self.is_bookmarked_by_current_user()
+		d.is_following = is_following(frappe.session.user, self.name)
 		d.views = frappe.db.count("GP Discussion Visit", {"discussion": str(self.name)})
 		d.highlighted_reply = self.get_highlighted_reply()
 		return for_viewer(self.doctype, d)
@@ -106,6 +108,7 @@ class GPDiscussion(Moderatable, HasActivity, HasAttachments, HasMentions, HasRea
 	def after_insert(self):
 		self.update_discussions_count()
 		GPUnreadRecord.create_unread_records_for_discussion(self)
+		follow_on_participation(self.owner, self.name)
 
 	def on_trash(self):
 		self.remove_all_bookmarks()
@@ -185,6 +188,12 @@ class GPDiscussion(Moderatable, HasActivity, HasAttachments, HasMentions, HasRea
 		from gameplan.guest_payload import for_guest
 
 		return for_guest(reactions)
+
+	@frappe.whitelist(methods=["POST"])
+	@with_stored_document
+	def set_following(self, following: bool):
+		set_following(frappe.session.user, self.name, following)
+		return {"is_following": is_following(frappe.session.user, self.name)}
 
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
