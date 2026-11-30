@@ -212,7 +212,6 @@
           </div>
           <button
             v-if="highlightedReply && !editingPost"
-            ref="highlightCard"
             type="button"
             class="mt-6 block w-full rounded-6 border border-outline-gray-2 px-4 py-4 text-start transition-colors hover:bg-surface-gray-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-outline-gray-3 sm:px-5"
             @click="commentsArea?.scrollToCommentById(highlightedReply.name)"
@@ -249,7 +248,6 @@
           :highlighted-reply="highlightedReply?.name"
           @highlight-comment="highlightComment"
           @unhighlight-comment="unhighlightComment"
-          @show-highlight="showHighlightCard"
           @new-activity="onNewActivity"
           ref="commentsArea"
           @composer-resize="scheduleScrollToTopPlacement"
@@ -976,7 +974,6 @@ const canMoveOrPinDiscussion = computed(() =>
 )
 const canHighlightComments = computed(() => canHighlightComment(discussion.doc, useSessionUser()))
 const highlightedReply = computed(() => discussion.doc?.highlighted_reply ?? null)
-const highlightCard = useTemplateRef<HTMLElement>('highlightCard')
 const activityVersion = computed(
   () => `${discussion.doc?.modified}|${highlightedReply.value?.highlighted_at ?? ''}`,
 )
@@ -991,10 +988,6 @@ function unhighlightComment(comment: string) {
 
 function onNewActivity(action: string) {
   if (action === 'Comment Highlighted' || action === 'Comment Unhighlighted') discussion.reload()
-}
-
-function showHighlightCard() {
-  highlightCard.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
 }
 
 function toggleBookmark() {

@@ -50,7 +50,6 @@
           :highlighted-reply="highlightedReply"
           @highlight="emit('highlight-comment', String(item.name))"
           @unhighlight="emit('unhighlight-comment', String(item.name))"
-          @show-highlight="emit('show-highlight')"
         />
         <Activity
           :class="[
@@ -323,7 +322,6 @@ const emit = defineEmits<{
   reopen: []
   'highlight-comment': [comment: string]
   'unhighlight-comment': [comment: string]
-  'show-highlight': []
   'new-activity': [action: string]
 }>()
 

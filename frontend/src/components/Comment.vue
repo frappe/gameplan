@@ -43,18 +43,18 @@
           <Tooltip v-if="comment.edited_at" :text="fullTimestamp(comment.edited_at)">
             <span class="text-ink-gray-5"> &nbsp;&middot; Edited </span>
           </Tooltip>
-          <button
+          <Badge
             v-if="isHighlighted"
-            type="button"
-            class="ml-2 inline-flex align-middle"
-            @click="emit('show-highlight')"
+            class="ml-2 align-middle"
+            theme="gray"
+            variant="subtle"
+            size="md"
+            label="Accepted answer"
           >
-            <Badge theme="gray" variant="subtle" size="md" label="Accepted answer">
-              <template #prefix>
-                <span class="lucide-badge-check h-3.5 w-3.5" />
-              </template>
-            </Badge>
-          </button>
+            <template #prefix>
+              <span class="lucide-badge-check h-3.5 w-3.5" />
+            </template>
+          </Badge>
           <span v-if="isUpdating" class="italic text-ink-gray-5"> &nbsp;&middot; Sending… </span>
         </div>
       </div>
@@ -161,7 +161,6 @@ const props = defineProps<Props>()
 const emit = defineEmits<{
   highlight: []
   unhighlight: []
-  'show-highlight': []
 }>()
 const isHighlighted = computed(() => props.highlightedReply === String(props.comment.name))
 const showRevisionsDialog = ref(false)
