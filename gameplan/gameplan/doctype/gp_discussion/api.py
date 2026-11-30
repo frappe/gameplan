@@ -80,7 +80,12 @@ def parse_filters(filters) -> dict:
 
 
 @frappe.whitelist()
-def get_discussions(filters=None, order_by=None, start=None, limit=None):
+def get_discussions(
+	filters: dict | list | str | None = None,
+	order_by: str | None = None,
+	start: int | str | None = None,
+	limit: int | None = None,
+):
 	"""List discussions in Spaces the user can access, newest activity first by default."""
 	if not frappe.has_permission("GP Discussion", "read"):
 		frappe.throw("Insufficient Permission for GP Discussion", frappe.PermissionError)

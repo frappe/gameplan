@@ -43,6 +43,18 @@
           <Tooltip v-if="comment.edited_at" :text="fullTimestamp(comment.edited_at)">
             <span class="text-ink-gray-5"> &nbsp;&middot; Edited </span>
           </Tooltip>
+          <Badge
+            v-if="isHighlighted"
+            class="ml-2 align-middle"
+            theme="gray"
+            variant="subtle"
+            size="md"
+            label="Accepted answer"
+          >
+            <template #prefix>
+              <span class="lucide-badge-check size-2.5" />
+            </template>
+          </Badge>
           <span v-if="isUpdating" class="italic text-ink-gray-5"> &nbsp;&middot; Sending… </span>
         </div>
       </div>
@@ -141,9 +153,16 @@ interface Props {
   bookmarks?: ReturnType<typeof useList<GPBookmark>>
   // Space the comment's thread belongs to, for community-admin delete moderation.
   space?: Space | null
+  canHighlight?: boolean
+  highlightedReply?: string | null
 }
 
 const props = defineProps<Props>()
+const emit = defineEmits<{
+  highlight: []
+  unhighlight: []
+}>()
+const isHighlighted = computed(() => props.highlightedReply === String(props.comment.name))
 const showRevisionsDialog = ref(false)
 const isEditing = ref(false)
 const isUpdating = ref(false)
@@ -273,6 +292,22 @@ const dropdownOptions = computed(() => [
     icon: isBookmarked.value ? 'lucide-bookmark-minus' : 'lucide-bookmark',
     onClick: () => runBookmark(isBookmarked.value ? 'remove_bookmark' : 'add_bookmark'),
     condition: () => Boolean(props.bookmarks) && (isBookmarked.value || !props.comment.deleted_at),
+  },
+  {
+    label: 'Accept as answer',
+    icon: 'lucide-badge-check',
+    onClick: () => emit('highlight'),
+    condition: () =>
+      props.canHighlight &&
+      !isHighlighted.value &&
+      !props.comment.deleted_at &&
+      !props.readOnlyMode,
+  },
+  {
+    label: 'Remove accepted answer',
+    icon: 'lucide-badge-x',
+    onClick: () => emit('unhighlight'),
+    condition: () => props.canHighlight && isHighlighted.value && !props.readOnlyMode,
   },
   {
     label: 'Delete…',

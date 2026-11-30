@@ -102,7 +102,7 @@ def get_list(
 	limit: int = 20,
 	group_by: str = None,
 	parent: str = None,
-	debug=False,
+	debug: bool = False,
 ):
 	doctype = "GP Task"
 	check_permissions(doctype, parent)

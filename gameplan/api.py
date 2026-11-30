@@ -23,7 +23,7 @@ def require_admin():
 
 
 @frappe.whitelist(allow_guest=True)
-def get_user_info(user=None):
+def get_user_info(user: str | None = None):
 	"""Return Gameplan users with role, profile and recent activity counts. Pass `user` for one."""
 	if frappe.session.user == "Guest":
 		frappe.throw("Authentication failed", exc=frappe.AuthenticationError)
@@ -342,7 +342,7 @@ def mark_all_notifications_as_read():
 
 
 @frappe.whitelist(methods=["POST"])
-def onboarding(community, space, icon, emails, is_private=0):
+def onboarding(community: str, space: str, icon: str, emails: list[str] | str, is_private: bool = 0):
 	"""Create the first Community and Space on a new site and invite `emails` (list)."""
 	# Onboarding sets up a brand-new site. After that, communities and invitations go
 	# through their own screens and checks.
@@ -374,8 +374,11 @@ def onboarding(community, space, icon, emails, is_private=0):
 
 
 @frappe.whitelist()
-def search_sqlite(query=None, filters=None, sort_by=None):
-	"""Full-text search discussions and comments. `filters` is an optional dict. `sort_by` is a discussion sort such as `last_post_at desc`; leave it empty for relevance."""
+def search_sqlite(
+	query: str | None = None, filters: dict | str | None = None, sort_by: str | None = None
+):
+	"""Full-text search discussions and comments. `filters` is an optional dict.
+	`sort_by` is a discussion sort such as `last_post_at desc`; leave it empty for relevance."""
 	from gameplan.search_sqlite import GameplanSearch
 
 	search = GameplanSearch()
