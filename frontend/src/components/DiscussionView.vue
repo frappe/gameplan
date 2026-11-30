@@ -26,7 +26,7 @@
       </span>
     </PageHeader>
     <div class="discussion-container">
-      <div v-if="discussion.loading">
+      <div v-if="discussion.loading && !discussion.doc">
         <div
           class="sticky -top-px z-[1] flex w-full items-center bg-surface-base pb-2 pt-2 sm:top-0 sm:pt-14"
         >
@@ -991,11 +991,11 @@ const activityVersion = computed(
 )
 
 function highlightComment(comment: string) {
-  discussion.highlightComment.submit({ comment }).then(() => discussion.reload())
+  discussion.highlightComment.submit({ comment })
 }
 
 function unhighlightComment(comment: string) {
-  discussion.unhighlightComment.submit({ comment }).then(() => discussion.reload())
+  discussion.unhighlightComment.submit({ comment })
 }
 
 function onNewActivity(action: string) {
