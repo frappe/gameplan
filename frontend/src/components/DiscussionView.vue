@@ -203,6 +203,13 @@
               @change="onPostEditorChange"
             />
           </div>
+          <div class="mt-3" v-show="!editingPost">
+            <Reactions
+              doctype="GP Discussion"
+              :name="discussion.doc.name"
+              :read-only-mode="readOnlyMode"
+            />
+          </div>
           <div v-if="highlightedReply && !editingPost" class="mt-6">
             <div
               ref="highlightCard"
@@ -233,13 +240,6 @@
                 <p class="!my-0 line-clamp-3">{{ highlightedReply.content }}</p>
               </div>
             </div>
-          </div>
-          <div class="mt-3" v-show="!editingPost">
-            <Reactions
-              doctype="GP Discussion"
-              :name="discussion.doc.name"
-              :read-only-mode="readOnlyMode"
-            />
           </div>
         </div>
         <CommentsArea
