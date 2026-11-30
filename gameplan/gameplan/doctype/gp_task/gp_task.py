@@ -64,6 +64,9 @@ class GPTask(HasMentions, HasActivity, Document):
 	def on_trash(self):
 		if not self.flags.from_gameplan_delete_cascade:
 			check_if_space_is_archived(self, action="delete", content_type="tasks")
+
+	def after_delete(self):
+		# Not in on_trash: that runs before the row is deleted, so the count would still include it.
 		self.update_tasks_count()
 
 	def update_tasks_count(self):
@@ -97,7 +100,7 @@ def get_list(
 	limit: int = 20,
 	group_by: str = None,
 	parent: str = None,
-	debug=False,
+	debug: bool = False,
 ):
 	doctype = "GP Task"
 	check_permissions(doctype, parent)

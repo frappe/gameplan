@@ -34,7 +34,7 @@ class GPDraft(Document):
 
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
-	def schedule(self, scheduled_at):
+	def schedule(self, scheduled_at: str | datetime):
 		"""Publish this discussion draft later. The row stays a draft — still editable, still
 		auto-saved — with a time on it; `publish_due_drafts` turns it into a discussion at
 		that minute, as this user."""
@@ -90,9 +90,12 @@ class GPDraft(Document):
 		target.check_permission("write")
 		self.move_attachments_to(target)
 
-		cleaned = remove_query_params_from_images(target.content or "")
-		if cleaned != target.content:
-			target.content = cleaned
+		# a task keeps its text in description, the other targets in content
+		field = "description" if reference_doctype == "GP Task" else "content"
+		text = target.get(field) or ""
+		cleaned = remove_query_params_from_images(text)
+		if cleaned != text:
+			target.set(field, cleaned)
 			target.save()
 
 		self.delete()
