@@ -129,7 +129,10 @@ function updateScrollFades() {
           <EditorContent
             ref="editorContent"
             :editor="e"
-            :class="editorClass"
+            :class="[
+              editorClass,
+              editable && maxHeight && '[scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
+            ]"
             :style="scrollStyle"
             @scroll="updateScrollFades"
           />
