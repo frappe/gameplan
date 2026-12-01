@@ -182,7 +182,7 @@ const actionOptions = computed<DropdownOptions>(() => [
 // Flatten the groups: the palette has no notion of a section, and its own grouping
 // puts every one of these under "Community" anyway.
 const paletteActions = computed(() =>
-  actionOptions.value.flatMap((group) => ('options' in group ? group.options ?? [] : [group])),
+  actionOptions.value.flatMap((group) => ('options' in group ? (group.options ?? []) : [group])),
 )
 
 useCommandPaletteCommands(
