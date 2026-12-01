@@ -82,6 +82,8 @@ import { useOwnedRouteWrites } from '@/composables/useOwnedRouteWrites'
 import { isPublicVisitor } from '@/utils/publicAccess'
 import { whenOnline } from '@/data/online'
 
+defineOptions({ inheritAttrs: false })
+
 const props = defineProps<{
   communityId: string
   spaceId: string
