@@ -50,7 +50,7 @@ describe('Weighted auto-hide', () => {
 
       cy.visit(`/g/community/${ids.community}/moderation`)
       cy.contains('button', /^Reports$/).click()
-      cy.get('[data-testid="auto-hide-status"]').should('contain.text', 'reach a weight of 6')
+      cy.get('[data-testid="auto-hide-status"]').should('contain.text', 'reports add up to 6')
       cy.get('[data-testid="moderation-row"]')
         .first()
         .should('contain.text', 'Welcome thread')

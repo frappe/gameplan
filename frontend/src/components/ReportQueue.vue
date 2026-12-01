@@ -12,8 +12,8 @@
   <!-- Nothing about auto-hide shows while a Community has it off. -->
   <p v-if="autoHide?.enabled" class="pb-3 text-p-sm text-ink-gray-6" data-testid="auto-hide-status">
     <template v-if="autoHide.enabled && autoHide.levels_enabled">
-      Auto-hide is on. A post is hidden until review when its Spam and Abuse reports reach a weight
-      of {{ autoHide.threshold }}.
+      Auto-hide is on. A post is hidden until review once its spam and abuse reports add up to
+      {{ autoHide.threshold }}.
     </template>
     <template v-else>Auto-hide is paused while trust levels are off.</template>
     <template v-if="!autoHide.can_edit"> Community admins change it.</template>
