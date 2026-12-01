@@ -1,9 +1,13 @@
 import { resetData } from '../../support/seed'
 
-function row(name: string) {
-  return cy
-    .get('[data-testid="trust-level-list"] [data-testid="moderation-row"]')
-    .filter(`:contains("${name}")`)
+function levelFilter(label: string) {
+  cy.get('[aria-label="Trust level"]:visible').click()
+  cy.contains('[role="option"]', label).click()
+}
+
+function userAction(name: string, action: string) {
+  cy.get(`button[aria-label="Actions for ${name}"]:visible`).click()
+  cy.contains('[role="menuitem"]', action).click()
 }
 
 function confirm(reason: string, button: string) {
@@ -21,40 +25,36 @@ describe('Trust levels', () => {
       cy.get('[role="tab"]').should('not.exist')
       cy.get('[data-testid="trust-levels-switch"] [role="switch"]').click()
       cy.contains('[role="tab"]', 'Regular').should('be.visible')
-      cy.contains('button', /^\s*Save\s*$/).click()
+      // The mobile header has its own hidden Save, so click the visible one.
+      cy.button('Save').click()
       cy.contains('Changes saved').should('be.visible')
-      cy.visit('/g/moderation?scope=site&tab=trust-levels')
+      // Levels live on Admin settings > Users now.
+      cy.visit('/g/admin-settings?tab=users')
 
       // No job worker runs here, so the first calculation has not reached anyone yet.
-      cy.contains('[role="radio"]', 'Not calculated').click()
-      row('Second Member').should('contain.text', 'Level not calculated yet')
-      cy.contains('[role="radio"]', 'All').click()
+      levelFilter('Not worked out')
+      cy.contains('.truncate:visible', 'Second Member').should('exist')
+      levelFilter('All levels')
 
-      row('Second Member').find('button[aria-label="More actions"]').click()
-      cy.contains('[role="menuitem"]', 'Show requirements').click()
-      cy.get('[data-testid="trust-requirements"]')
-        .should('contain.text', 'For Basic')
-        .and('contain.text', 'discussions entered')
+      userAction('Second Member', 'Show requirements')
+      cy.get('[role="dialog"]').should('contain.text', 'For Basic').and('contain.text', 'entered')
+      cy.get('body').type('{esc}')
+      cy.get('[role="dialog"]').should('not.exist')
 
-      row('Second Member')
-        .contains('button', /^\s*Change\s*$/)
-        .click()
+      userAction('Second Member', 'Change trust level')
       cy.get('[role="dialog"]').contains('button', '0 New').click()
       cy.contains('[role="option"]', '3 Regular').click()
       confirm('Long-time contributor', 'Change level')
       cy.contains('Level changed to Regular.').should('be.visible')
-      row('Second Member').should('contain.text', 'Regular')
 
-      row('Second Member').find('button[aria-label="More actions"]').click()
-      cy.contains('[role="menuitem"]', 'Lock level').click()
+      userAction('Second Member', 'Lock trust level')
       confirm('Keep while we review', 'Lock')
-      row('Second Member').should('contain.text', 'Locked')
+      cy.contains('Level locked.').should('be.visible')
 
-      cy.contains('[role="radio"]', 'Regular').click()
-      cy.get('[data-testid="trust-level-list"] [data-testid="moderation-row"]').should(
-        'have.length',
-        1,
-      )
+      levelFilter('Regular')
+      cy.get('button[aria-label^="Actions for"]:visible').should('have.length', 1)
+      cy.get('button[aria-label="Actions for Second Member"]:visible').should('exist')
+      cy.contains(':visible', /^\s*Locked\s*$/).should('exist')
 
       cy.visit(`/g/community/${ids.community}/moderation`)
       cy.contains('button', 'Approval settings').click()
