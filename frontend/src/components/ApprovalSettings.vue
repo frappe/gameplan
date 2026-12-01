@@ -40,19 +40,21 @@
       Changes affect future submissions. Existing pending submissions still need a decision.
     </p>
     <section class="mt-6 border-t border-outline-gray-1 pt-5" aria-labelledby="auto-hide-title">
-      <h3 id="auto-hide-title" class="text-base font-medium text-ink-gray-8">Auto-hide</h3>
-      <p class="mt-1 text-p-sm text-ink-gray-6">
-        Hide a post until review when its Spam and Abuse reports reach a weight. New and Basic
-        members count 1, Contributors 2, Regulars, Leaders and Community staff 3. Posts by Community
-        staff never hide.
-      </p>
-      <Checkbox
-        v-model="autoHideEnabled"
-        class="mt-3"
-        label="Hide reported posts automatically"
-        :disabled="loading || saving || (!levelsEnabled && !autoHideEnabled)"
-        data-testid="auto-hide-switch"
-      />
+      <div class="flex items-start justify-between gap-4">
+        <div>
+          <h3 id="auto-hide-title" class="text-base font-medium text-ink-gray-8">Auto-hide</h3>
+          <p class="mt-1 text-p-sm text-ink-gray-6">
+            Hide a post until review when enough members report it as spam or abuse. Reports from
+            trusted members count more. Posts by Community staff are never hidden.
+          </p>
+        </div>
+        <Switch
+          v-model="autoHideEnabled"
+          aria-label="Hide reported posts automatically"
+          :disabled="loading || saving || (!levelsEnabled && !autoHideEnabled)"
+          data-testid="auto-hide-switch"
+        />
+      </div>
       <p v-if="!levelsEnabled" class="mt-2 text-p-sm text-ink-gray-6">
         Auto-hide needs trust levels. A global admin turns them on under Site administration.
         <template v-if="autoHideEnabled">Until then, auto-hide is paused.</template>
@@ -94,7 +96,17 @@
 </template>
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Button, Checkbox, Dialog, ErrorMessage, Select, TextInput, call, toast } from 'frappe-ui'
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  ErrorMessage,
+  Select,
+  Switch,
+  TextInput,
+  call,
+  toast,
+} from 'frappe-ui'
 import { extractServerMessage } from '@/utils'
 const props = defineProps<{ communityId: string }>()
 const levelPolicies = [

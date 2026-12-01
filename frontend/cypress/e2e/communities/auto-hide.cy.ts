@@ -36,7 +36,7 @@ describe('Weighted auto-hide', () => {
       cy.get('[data-testid="auto-hide-status"]').should('not.exist')
 
       approvalSettings(ids)
-      cy.contains('label', 'Hide reported posts automatically').click()
+      cy.get('[data-testid="auto-hide-switch"]').click()
       cy.get('[data-testid="auto-hide-threshold"]').should('have.value', '6')
       cy.contains('button', 'Save approval policy').click()
       cy.contains('Approval policy saved.').should('be.visible')
