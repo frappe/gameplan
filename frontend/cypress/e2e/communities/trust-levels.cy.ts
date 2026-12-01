@@ -67,7 +67,9 @@ describe('Trust levels', () => {
       cy.visit('/g/submissions')
       cy.get('[data-testid="my-trust-level"]')
         .should('contain.text', 'Regular')
-        .and('contain.text', 'To stay a Regular')
+        .find('button')
+        .click()
+      cy.get('[role="dialog"]').should('contain.text', 'To stay a Regular')
       cy.visit('/g/notifications')
       cy.contains('You are now a Regular').should('be.visible')
 
