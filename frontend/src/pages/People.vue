@@ -249,9 +249,15 @@
                       {{ user.bio }}
                     </div>
                     <div class="mt-1.5 flex items-center space-x-1 text-base text-ink-gray-5">
-                      <span>{{ user.discussions_count }} posts</span>
+                      <span>
+                        {{ user.discussions_count }}
+                        {{ user.discussions_count === 1 ? 'post' : 'posts' }}
+                      </span>
                       <span class="text-ink-gray-4">&middot;</span>
-                      <span>{{ user.comments_count }} replies</span>
+                      <span>
+                        {{ user.comments_count }}
+                        {{ user.comments_count === 1 ? 'reply' : 'replies' }}
+                      </span>
                     </div>
                   </div>
                 </ListCell>
