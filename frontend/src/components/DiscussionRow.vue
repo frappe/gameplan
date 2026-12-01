@@ -72,7 +72,7 @@
           </Tooltip>
           <div class="mt-1.5 flex items-center justify-end space-x-3">
             <Tooltip text="Ongoing poll" v-if="discussion.ongoing_polls?.length">
-              <span class="lucide-bar-chart-2 h-4 w-4 -rotate-90" />
+              <span class="lucide-bar-chart-2 h-4 w-4 -rotate-90 text-ink-gray-5" />
             </Tooltip>
             <Tooltip v-if="discussion.unread">
               <!-- Amber is deliberate and owner-requested. Known AA trade: white on amber-600 is
