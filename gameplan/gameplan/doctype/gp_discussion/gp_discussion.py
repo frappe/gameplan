@@ -8,6 +8,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cstr
 
+from gameplan import badges
 from gameplan.gameplan.doctype.gp_notification.gp_notification import GPNotification
 from gameplan.gameplan.doctype.gp_unread_record.gp_unread_record import GPUnreadRecord
 from gameplan.mixins.activity import HasActivity
@@ -401,6 +402,8 @@ class GPDiscussion(Moderatable, HasActivity, HasAttachments, HasMentions, HasRea
 		self.log_activity(
 			"Comment Highlighted", data={"comment": cstr(comment), "comment_owner": reply.owner}
 		)
+		# The write above skips the reply's hooks, so queue its author for Helper here.
+		badges.queue(reply.owner)
 
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document

@@ -284,6 +284,15 @@ class TestQueue(BadgeTestCase):
 		self.assertIn("welcome", self.badges(self.member))
 		self.assertFalse(frappe.cache.smembers(QUEUE))
 
+	def test_accepting_an_answer_queues_its_author_for_helper(self):
+		reply = create_comment(self.discussion, owner=self.second_member)
+		frappe.cache.delete_value(QUEUE)
+		with patch("gameplan.badges.rules.HELPER", (("helper", 1),)), self.as_user(self.member):
+			frappe.get_doc("GP Discussion", self.discussion.name).highlight_comment(str(reply.name))
+			with patch("frappe.db.commit"):
+				process_queue()
+		self.assertIn("helper", self.badges(self.second_member))
+
 	def test_deleting_a_user_deletes_their_badges(self):
 		from gameplan.badges import on_user_trash
 
