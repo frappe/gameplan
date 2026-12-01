@@ -51,13 +51,34 @@
         v-if="autoHideEnabled"
         v-model="threshold"
         class="mt-4"
-        label="Report weight that hides a post"
         type="number"
         :min="3"
         :max="30"
         :disabled="loading || saving"
         data-testid="auto-hide-threshold"
-      />
+      >
+        <template #label>
+          <span class="inline-flex items-center gap-1">
+            Report weight that hides a post
+            <Tooltip v-if="weightRows.length" :hover-delay="200">
+              <button
+                type="button"
+                class="lucide-info size-3.5 text-ink-gray-5"
+                aria-label="What each report counts"
+                data-testid="report-weights"
+              />
+              <template #content>
+                <div class="py-0.5">
+                  <div class="font-medium">Each report counts</div>
+                  <div v-for="row in weightRows" :key="row.names" class="mt-0.5 opacity-80">
+                    {{ row.names }}: {{ row.weight }}
+                  </div>
+                </div>
+              </template>
+            </Tooltip>
+          </span>
+        </template>
+      </TextInput>
     </section>
     <ErrorMessage
       v-if="error"
@@ -92,9 +113,11 @@ import {
   Select,
   Switch,
   TextInput,
+  Tooltip,
   call,
   toast,
 } from 'frappe-ui'
+import { LEVEL_NAMES } from '@/data/trustLevels'
 import { extractServerMessage } from '@/utils'
 const props = defineProps<{ communityId: string }>()
 const levelPolicies = [
@@ -117,7 +140,23 @@ const thresholdValid = computed(() => {
   const number = Number(threshold.value)
   return Number.isInteger(number) && number >= 3 && number <= 30
 })
-type AutoHideSettings = { enabled: number; threshold: number }
+type AutoHideSettings = {
+  enabled: number
+  threshold: number
+  weights: { levels: number[]; staff: number }
+}
+const weights = ref<AutoHideSettings['weights'] | null>(null)
+// Levels with the same weight share a line: "New, Basic: 1".
+const weightRows = computed(() => {
+  if (!weights.value) return []
+  const rows: { names: string; weight: number }[] = []
+  weights.value.levels.forEach((weight, level) => {
+    const last = rows.at(-1)
+    if (last?.weight === weight) last.names += `, ${LEVEL_NAMES[level]}`
+    else rows.push({ names: LEVEL_NAMES[level], weight })
+  })
+  return [...rows, { names: 'Community staff', weight: weights.value.staff }]
+})
 async function show() {
   open.value = true
   error.value = null
@@ -134,6 +173,7 @@ async function show() {
     ])
     autoHideEnabled.value = Boolean(autoHide.enabled)
     threshold.value = String(autoHide.threshold)
+    weights.value = autoHide.weights
     levelsEnabled.value = Boolean(levels.levels_enabled)
     minLevel.value = levels.min_level
     loaded.value = true
