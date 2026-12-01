@@ -88,10 +88,7 @@ export function relativeTimestamp(timestamp: string | Dayjs): string {
   if (now.diff(instant, 'day') < 3) {
     return instant.fromNow()
   }
-  if (now.diff(instant, 'year') < 1) {
-    return time.format('D MMM')
-  }
-  return time.format('D MMM YYYY')
+  return time.format(time.year() === dayjsLocal().year() ? 'D MMM' : 'D MMM YYYY')
 }
 
 /** The full date and time for the Tooltip next to a `relativeTimestamp()`. */
