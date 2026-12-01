@@ -209,7 +209,7 @@ const spaceActions = computed(() => [
         onClick: () => copyToClipboard(window.location.href),
       },
       {
-        label: 'Mark all as read…',
+        label: 'Mark all as read',
         icon: 'lucide-check',
         onClick: () =>
           currentSpace.value && markAllAsRead([props.spaceId], currentSpace.value.title),
@@ -232,13 +232,13 @@ const spaceActions = computed(() => [
     hideLabel: true,
     options: [
       {
-        label: 'Settings…',
+        label: 'Settings',
         icon: 'lucide-settings',
         onClick: () => showCommunitiesSettings(currentSpace.value?.team, 'spaces'),
         condition: () => canManageCurrentCommunity.value,
       },
       {
-        label: 'Manage access…',
+        label: 'Manage access',
         icon: 'lucide-users',
         onClick: () => (showSpaceAccessDialog.value = true),
         condition: () => canManageAccess.value,
@@ -256,7 +256,7 @@ const spaceActions = computed(() => [
     hideLabel: true,
     options: [
       {
-        label: 'Archive…',
+        label: 'Archive',
         icon: 'lucide-archive',
         onClick: () =>
           currentSpace.value && archiveSpace(currentSpace.value, { fromSpacePage: true }),

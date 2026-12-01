@@ -69,7 +69,7 @@ const options = computed(() => [
     condition: () => !asPage && !props.community.archived_at && isGameplanAdmin(),
   },
   {
-    label: 'Merge into...',
+    label: 'Merge into',
     icon: 'lucide-merge',
     onClick: () => (showMergeDialog.value = true),
     condition: () => !props.community.archived_at,
