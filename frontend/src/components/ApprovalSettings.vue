@@ -2,10 +2,7 @@
   <Button variant="subtle" icon-left="lucide-settings-2" @click="show">Approval settings</Button>
   <Dialog v-model:open="open" title="Community post approval" :dismissible="!saving">
     <p class="mb-4 text-base text-ink-gray-6">
-      Review new contributors' discussions and replies before publication. Community staff are
-      exempt.<template v-if="!levelsEnabled">
-        Existing published contributions count toward the threshold.</template
-      >
+      Review posts from new members before they go live. Community staff are exempt.
     </p>
     <template v-if="levelsEnabled">
       <Select
@@ -15,10 +12,6 @@
         :disabled="loading || saving"
         data-testid="approval-level"
       />
-      <p class="mt-2 text-p-sm text-ink-gray-6">
-        Trust levels are on for the site, so levels decide who needs approval here. A global admin
-        sets the level requirements under Site administration.
-      </p>
     </template>
     <Checkbox
       v-else
@@ -36,16 +29,12 @@
       :max="100"
       :disabled="loading || saving"
     />
-    <p class="mt-3 text-base text-ink-gray-5">
-      Changes affect future submissions. Existing pending submissions still need a decision.
-    </p>
     <section class="mt-6 border-t border-outline-gray-1 pt-5" aria-labelledby="auto-hide-title">
       <div class="flex items-start justify-between gap-4">
         <div>
           <h3 id="auto-hide-title" class="text-base font-medium text-ink-gray-8">Auto-hide</h3>
           <p class="mt-1 text-p-sm text-ink-gray-6">
-            Hide a post until review when enough members report it as spam or abuse. Reports from
-            trusted members count more. Posts by Community staff are never hidden.
+            Hide a post until review once enough members report it as spam or abuse.
           </p>
         </div>
         <Switch
@@ -56,8 +45,7 @@
         />
       </div>
       <p v-if="!levelsEnabled" class="mt-2 text-p-sm text-ink-gray-6">
-        Auto-hide needs trust levels. A global admin turns them on under Site administration.
-        <template v-if="autoHideEnabled">Until then, auto-hide is paused.</template>
+        Needs trust levels, which a global admin turns on in Admin settings.
       </p>
       <TextInput
         v-if="autoHideEnabled"
