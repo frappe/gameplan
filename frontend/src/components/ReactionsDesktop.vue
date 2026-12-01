@@ -12,7 +12,7 @@
         </button>
       </template>
       <div class="inline-flex p-1">
-        <div class="grid grid-cols-10 items-center gap-0.5">
+        <div class="grid items-center gap-0.5" :style="pickerGrid">
           <Button
             v-for="emoji in standardEmojis"
             :key="emoji"
@@ -79,6 +79,9 @@ const props = defineProps<{
 
 const showTooltips = computed(() => !props.readOnlyMode)
 const isPickerOpen = ref(false)
+const pickerGrid = computed(() => ({
+  gridTemplateColumns: `repeat(${Math.min(props.standardEmojis.length, 10)}, auto)`,
+}))
 
 function selectEmoji(emoji: string) {
   props.toggleReaction(emoji)

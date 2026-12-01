@@ -34,7 +34,7 @@
     </div>
     <BottomSheet v-if="canOpenModal" title="Reactions" v-model:open="show">
       <div class="border-b px-4 pb-4">
-        <div class="grid grid-cols-5 items-center justify-center gap-2">
+        <div class="grid items-center justify-center gap-2" :style="pickerGrid">
           <Motion
             as="button"
             v-for="emoji in standardEmojis"
@@ -105,6 +105,9 @@ const props = defineProps<{
 const canOpenModal = computed(() => !props.readOnlyMode)
 
 let show = ref(false)
+const pickerGrid = computed(() => ({
+  gridTemplateColumns: `repeat(${Math.min(props.standardEmojis.length, 6)}, minmax(0, 1fr))`,
+}))
 
 function hasUserReacted(emoji: string) {
   return props.reactionsCount[emoji]?.userReacted
