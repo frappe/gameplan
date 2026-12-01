@@ -39,7 +39,7 @@
             No badge matches "{{ search.trim() }}".
           </p>
           <div v-for="group in groups" :key="group.title" class="mt-4">
-            <div class="flex items-center justify-between pb-1.5 pr-[13px]">
+            <div class="flex items-center justify-between pb-1.5 pe-[13px]">
               <h3 class="text-xs font-medium uppercase tracking-wide text-ink-gray-5">
                 {{ group.title }}
               </h3>
@@ -255,6 +255,6 @@ load()
 </script>
 <style scoped>
 .unsaved-dot {
-  @apply ml-1.5 inline-block size-1.5 rounded-full bg-surface-gray-7 align-middle;
+  @apply ms-1.5 inline-block size-1.5 rounded-full bg-surface-gray-7 align-middle;
 }
 </style>

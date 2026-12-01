@@ -25,13 +25,13 @@
                   <template v-if="badgeFor(option.value)" #suffix>
                     <span
                       v-if="typeof badgeFor(option.value) === 'number'"
-                      class="mr-2 text-xs text-ink-gray-5"
+                      class="me-2 text-xs text-ink-gray-5"
                     >
                       {{ badgeFor(option.value) }}
                     </span>
                     <span
                       v-else
-                      class="mr-2 size-1.5 rounded-full bg-surface-gray-7"
+                      class="me-2 size-1.5 rounded-full bg-surface-gray-7"
                       aria-label="New activity"
                     />
                   </template>
@@ -128,7 +128,7 @@
                     </ModerationRow>
                     <div
                       v-if="selected === item.name"
-                      class="mb-3 ml-10 max-h-96 overflow-y-auto rounded-5 bg-surface-gray-1 p-4"
+                      class="mb-3 ms-10 max-h-96 overflow-y-auto rounded-5 bg-surface-gray-1 p-4"
                     >
                       <CommentEditor :value="previewContent" :editable="false" />
                     </div>
@@ -178,7 +178,7 @@
                     <Button variant="solid" icon-left="lucide-user-x" @click="banUser">Ban</Button>
                     <Button @click="cleanupOpen = true">Remove all posts</Button>
                   </template>
-                  <p v-else class="ml-auto text-p-sm text-ink-gray-6">
+                  <p v-else class="ms-auto text-p-sm text-ink-gray-6">
                     {{
                       bans.length ? `${bans.length}${hasMore ? '+' : ''} active` : 'No active bans'
                     }}

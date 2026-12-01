@@ -9,7 +9,7 @@
     >
       <template #prefix><span class="lucide-search w-4 text-ink-gray-5" /></template>
     </TextInput>
-    <div class="ml-auto flex items-center gap-2">
+    <div class="ms-auto flex items-center gap-2">
       <Select
         v-if="levelsEnabled"
         v-model="levelFilter"
@@ -35,7 +35,7 @@
   </div>
   <button
     v-if="pendingInvites.data?.length"
-    class="mt-4 flex w-full items-center justify-between gap-3 rounded-4 bg-surface-gray-2 px-3 py-2 text-left transition-colors hover:bg-surface-gray-3"
+    class="mt-4 flex w-full items-center justify-between gap-3 rounded-4 bg-surface-gray-2 px-3 py-2 text-start transition-colors hover:bg-surface-gray-3"
     @click="showInviteDialog = true"
   >
     <span class="flex items-center gap-2 text-base text-ink-gray-7">

@@ -189,11 +189,26 @@ import { captureError } from '@/utils/errorReporting'
 import { isAnonymousVisitor } from '@/utils/publicAccess'
 import { confirmDelete } from '@/utils/confirmDelete'
 
+// Only the fields this component reads, so the task timeline can pass its slimmer rows.
+type CommentRow = Pick<
+  GPComment,
+  | 'name'
+  | 'content'
+  | 'owner'
+  | 'creation'
+  | 'edited_at'
+  | 'deleted_at'
+  | 'hidden_at'
+  | 'auto_hidden'
+  | 'spam_removed_at'
+  | 'reference_doctype'
+>
+
 interface Props {
-  comment: GPComment
+  comment: CommentRow
   readOnlyMode?: boolean
   highlight?: boolean
-  comments: ReturnType<typeof useList<GPComment>>
+  comments: Pick<ReturnType<typeof useList<GPComment>>, 'reload' | 'delete'>
   bookmarks?: ReturnType<typeof useList<GPBookmark>>
   // Space the comment's thread belongs to, for community-admin delete moderation.
   space?: Space | null
@@ -403,7 +418,7 @@ const runBookmark = (method: 'add_bookmark' | 'remove_bookmark') =>
       captureError(error, { action: method.replace('_', '-'), comment: props.comment.name }),
     )
 
-const copyLink = (comment: GPComment) => {
+const copyLink = (comment: CommentRow) => {
   const location = window.location
   const url = `${location.origin}${location.pathname}?comment=${comment.name}`
   copyToClipboard(url)

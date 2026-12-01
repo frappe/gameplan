@@ -15,6 +15,22 @@
         Mark all as read
       </Button>
     </div>
+  </PageHeader>
+
+  <div class="body-container" :style="{ '--toolbar-height': `${toolbarHeight}px` }">
+    <div
+      ref="toolbarEl"
+      class="sticky top-0 z-30 -mx-3 flex flex-wrap items-center gap-3 bg-surface-base px-7 pb-3 pt-4 sm:-mx-5 sm:flex-nowrap sm:px-8 sm:pt-5"
+    >
+      <TabButtons class="shrink-0" :options="tabOptions" v-model="activeTab" />
+      <div
+        v-if="reserveFilters"
+        :class="!showFilters && 'invisible'"
+        class="-mx-4 w-[calc(100%+2rem)] overflow-x-auto px-4 py-0.5 sm:mx-0 sm:ms-auto sm:w-auto sm:min-w-0 sm:px-0"
+      >
+        <NotificationFilters class="w-max" />
+      </div>
+    </div>
 
     <template v-if="isInitialLoading">
       <ListRowSkeleton

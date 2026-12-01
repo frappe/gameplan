@@ -124,6 +124,6 @@ function settingFor(field: string) {
 </script>
 <style scoped>
 .unsaved-dot {
-  @apply ml-1.5 inline-block size-1.5 rounded-full bg-surface-gray-7 align-middle;
+  @apply ms-1.5 inline-block size-1.5 rounded-full bg-surface-gray-7 align-middle;
 }
 </style>

@@ -24,7 +24,7 @@
          a coarse pointer keeps the enlarged tap areas below from meeting. -->
     <div
       v-if="interactive || canEdit"
-      class="absolute right-3 top-3 z-20 flex items-center gap-2 [@media(pointer:coarse)]:gap-5"
+      class="absolute end-3 top-3 z-20 flex items-center gap-2 [@media(pointer:coarse)]:gap-5"
     >
       <Button
         v-if="interactive"
@@ -116,8 +116,8 @@
         <!-- Favourite badges sit at the top right, clear of the owner's edit button. -->
         <ProfileBadgeCoins
           v-if="showBadgeCoins"
-          class="-my-1 ml-auto shrink-0"
-          :class="{ 'mr-8': canEdit }"
+          class="-my-1 ms-auto shrink-0"
+          :class="{ 'me-8': canEdit }"
         />
       </div>
       <p :class="textClass">{{ textCardBody }}</p>

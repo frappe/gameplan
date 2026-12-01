@@ -25,7 +25,7 @@
       <div v-if="changing" class="space-y-1.5 rounded border border-outline-gray-2 px-3 py-2.5">
         <div class="text-base-medium text-ink-gray-8">What this changes</div>
         <div v-if="impactLoading" class="text-p-sm text-ink-gray-5">Working it out…</div>
-        <ul v-else class="list-disc space-y-1 pl-4 text-p-sm text-ink-gray-7">
+        <ul v-else class="list-disc space-y-1 ps-4 text-p-sm text-ink-gray-7">
           <li v-for="line in impactLines" :key="line">{{ line }}</li>
         </ul>
       </div>

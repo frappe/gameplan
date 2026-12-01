@@ -22,7 +22,7 @@
         >
           <template #prefix><span class="lucide-search w-4 text-ink-gray-5" /></template>
         </TextInput>
-        <Button class="ml-auto" variant="solid" icon-left="lucide-shield-ban" @click="startRestrict"
+        <Button class="ms-auto" variant="solid" icon-left="lucide-shield-ban" @click="startRestrict"
           >Restrict</Button
         >
       </div>
@@ -188,7 +188,7 @@
       </template>
     </RestrictionDialog>
     <Dialog v-model:open="historyOpen" title="Account history">
-      <ScrollArea class="h-96" viewport-class="h-96 pr-3">
+      <ScrollArea class="h-96" viewport-class="h-96 pe-3">
         <!-- An empty or failed load must not look like a blank box: say which it is. -->
         <p
           v-if="historyLoading && !history.length"

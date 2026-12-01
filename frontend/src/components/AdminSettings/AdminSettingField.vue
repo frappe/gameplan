@@ -253,7 +253,7 @@ function removeEmoji(index: number) {
 <style scoped>
 .unsaved-dot,
 .unsaved-row > :deep(div:first-child > :first-child::after) {
-  @apply ml-1.5 inline-block size-1.5 rounded-full bg-surface-gray-7 align-middle;
+  @apply ms-1.5 inline-block size-1.5 rounded-full bg-surface-gray-7 align-middle;
 }
 .unsaved-row > :deep(div:first-child > :first-child::after) {
   content: '';

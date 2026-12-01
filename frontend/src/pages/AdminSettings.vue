@@ -35,7 +35,7 @@
             >
               <template v-if="sectionHasChanges(item)" #suffix>
                 <span
-                  class="mr-2 size-1.5 rounded-full bg-surface-gray-7"
+                  class="me-2 size-1.5 rounded-full bg-surface-gray-7"
                   aria-label="Unsaved changes"
                 />
               </template>
@@ -125,7 +125,7 @@
                   (!!setting.max && pageChanges.includes(setting.max))
                 "
                 :class="{
-                  'ml-1 !border-t-0 border-l border-outline-gray-2 !py-2.5 pl-4': setting.parent,
+                  'ms-1 !border-t-0 border-s border-outline-gray-2 !py-2.5 ps-4': setting.parent,
                 }"
                 @save="saveImage(setting)"
               />

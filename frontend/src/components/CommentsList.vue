@@ -160,26 +160,30 @@ const draftData = draft.data
 const isDraftLoading = draft.isLoading
 
 const newMessagesFrom = ref(props.newCommentsFrom)
-const highlightedItem = ref(null)
-const newCommentEditor = ref(null)
+// A rendered row remembers its element so a link to it can scroll there.
+type Scrollable = { $el?: HTMLElement }
+const highlightedItem = ref<Scrollable | null>(null)
+const newCommentEditor = ref<InstanceType<typeof CommentEditor> | null>(null)
 
-const comments = useList<
-  Pick<
-    GPComment,
-    | 'name'
-    | 'content'
-    | 'owner'
-    | 'creation'
-    | 'modified'
-    | 'edited_at'
-    | 'deleted_at'
-    | 'hidden_at'
-    | 'auto_hidden'
-    | 'spam_removed_at'
-    | 'reference_doctype'
-    | 'reference_name'
-  >
->({
+type ListComment = Pick<
+  GPComment,
+  | 'name'
+  | 'content'
+  | 'owner'
+  | 'creation'
+  | 'modified'
+  | 'edited_at'
+  | 'deleted_at'
+  | 'hidden_at'
+  | 'auto_hidden'
+  | 'spam_removed_at'
+  | 'reference_doctype'
+  | 'reference_name'
+>
+// `transform` tags each row, so the timeline can tell comments from activities.
+type TimelineComment = ListComment & { doctype: 'GP Comment' }
+
+const comments = useList<ListComment>({
   doctype: 'GP Comment',
   cacheKey: ['Comments', props.doctype, props.name],
   fields: [
@@ -209,7 +213,9 @@ const comments = useList<
     // Reconnect and socket refreshes must preserve the reader's scroll position.
     if (positionedFor === String(props.name)) return
     if (route.query.comment) {
-      const comment = comments.data?.find((c) => c.name === route.query.comment)
+      const comment = timelineItems.value.find(
+        (item) => item.doctype === 'GP Comment' && item.name === route.query.comment,
+      )
       if (!comment) return
       scrollToItem(comment)
     } else {
@@ -321,14 +327,14 @@ const groupedActivities = computed(() => {
 })
 
 const timelineItems = computed(() => {
-  let items: Array<GPComment | GroupedActivity> = []
+  let items: Array<(TimelineComment | GroupedActivity) & Scrollable> = []
   if (comments.data?.length) {
-    items = items.concat(comments.data)
+    items = items.concat(comments.data as TimelineComment[])
   }
   if (groupedActivities.value?.length) {
     items = items.concat(groupedActivities.value)
   }
-  return items.sort((a, b) => new Date(a.creation) - new Date(b.creation))
+  return items.sort((a, b) => new Date(a.creation).getTime() - new Date(b.creation).getTime())
 })
 
 const commentEmpty = computed(() => {
@@ -356,7 +362,7 @@ function resetCommentState() {
 }
 
 // ...existing methods converted to functions...
-async function scrollToItem(item) {
+async function scrollToItem(item: Scrollable | null | undefined) {
   if (!item) return
   await nextTick()
   if (item.$el) {
@@ -430,7 +436,7 @@ function onNewCommentChange(content: string) {
   draftData.value.content = content
 }
 
-function setItemRef($component: any, item: any) {
+function setItemRef($component: any, item: Scrollable) {
   if ($component?.$el) {
     item.$el = $component.$el
   }
@@ -439,7 +445,7 @@ function setItemRef($component: any, item: any) {
 watch(showCommentBox, (val) => {
   if (val) {
     nextTick(() => {
-      newCommentEditor.value?.editor.commands.focus()
+      newCommentEditor.value?.editor?.commands.focus()
       scrollToEnd()
     })
   }
