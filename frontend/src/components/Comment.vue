@@ -499,7 +499,7 @@ const dropdownOptions = computed(() => [
     condition: () => props.canHighlight && isHighlighted.value && !props.readOnlyMode,
   },
   {
-    label: 'Delete…',
+    label: 'Delete',
     icon: 'lucide-trash',
     theme: 'red' as const,
     onClick: () => {

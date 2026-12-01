@@ -1329,13 +1329,13 @@ const actionGroups = computed<DiscussionAction[][]>(() => [
     },
     discussion.doc?.pinned_at
       ? {
-          label: 'Unpin discussion…',
+          label: 'Unpin discussion',
           icon: 'lucide-arrow-down-left',
           onClick: confirmUnpin,
           condition: () => canPinDiscussion.value,
         }
       : {
-          label: 'Pin discussion…',
+          label: 'Pin discussion',
           icon: 'lucide-arrow-up-left',
           onClick: () => (pinDialog.show = true),
           condition: () => canPinDiscussion.value,
@@ -1343,18 +1343,24 @@ const actionGroups = computed<DiscussionAction[][]>(() => [
   ],
   [
     {
-      label: 'Report…',
+      label: 'Report',
       icon: 'lucide-flag',
       onClick: () => (showReport.value = true),
       condition: () => canReport(discussion.doc, space.value),
     },
     {
-      label: 'Revisions…',
+      label: 'Revisions',
       icon: 'lucide-rotate-ccw',
       onClick: () => (showRevisionsDialog.value = true),
+      hideInHeader: true,
     },
     {
-      label: 'Move to…',
+      label: 'References',
+      icon: 'lucide-corner-down-right',
+      onClick: () => (showBacklinksDialog.value = true),
+    },
+    {
+      label: 'Move to',
       icon: 'lucide-folder-input',
       onClick: () => (discussionMoveDialog.show = true),
       condition: () => canRetitleDiscussion.value,
@@ -1363,7 +1369,7 @@ const actionGroups = computed<DiscussionAction[][]>(() => [
   // Moderation, for the Space's moderators.
   [
     {
-      label: 'Slow mode…',
+      label: 'Slow mode',
       icon: 'lucide-timer',
       onClick: () => (showSlowMode.value = true),
       condition: () => canModerateSpace(space.value, useSessionUser()),
@@ -1400,19 +1406,19 @@ const actionGroups = computed<DiscussionAction[][]>(() => [
   [
     discussion.doc?.closed_at
       ? {
-          label: 'Re-open discussion…',
+          label: 'Re-open discussion',
           icon: 'lucide-unlock',
           onClick: confirmReopen,
           condition: () => canCloseDiscussion.value,
         }
       : {
-          label: 'Close discussion…',
+          label: 'Close discussion',
           icon: 'lucide-lock',
           onClick: confirmClose,
           condition: () => canCloseDiscussion.value,
         },
     {
-      label: 'Delete…',
+      label: 'Delete',
       icon: 'lucide-trash',
       theme: 'red',
       onClick: confirmDeleteDiscussion,

@@ -235,7 +235,7 @@ describe('Discussion actions', () => {
   it('moves a discussion to another space', () => {
     visitSeededDiscussion()
 
-    cy.selectDropdownOption('Discussion options', 'Move to…')
+    cy.selectDropdownOption('Discussion options', 'Move to')
     // "General" is the only other space in the seeded community.
     cy.selectCombobox('Select a space', 'General')
     cy.button('Move to General').click()

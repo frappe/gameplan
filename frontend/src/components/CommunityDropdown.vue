@@ -153,7 +153,7 @@ const actionOptions = computed<DropdownOptions>(() => [
         onClick: copyCommunityLink,
       },
       {
-        label: 'Mark all as read...',
+        label: 'Mark all as read',
         icon: 'lucide-check',
         onClick: openMarkAllAsReadDialog,
       },
@@ -164,7 +164,7 @@ const actionOptions = computed<DropdownOptions>(() => [
     hideLabel: true,
     options: [
       {
-        label: 'Merge into...',
+        label: 'Merge into',
         icon: 'lucide-merge',
         onClick: () => (showMergeDialog.value = true),
         condition: () => canManageCurrentCommunity.value,
