@@ -101,7 +101,7 @@
         type="number"
         :min="0"
         class="w-24"
-        placeholder="No max"
+        placeholder="Max"
         :aria-label="`${setting.label} maximum`"
         @update:model-value="maxModel = stored($event)"
       />

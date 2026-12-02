@@ -226,13 +226,6 @@ export const adminSections: AdminSection[] = [
             default: [],
             description: 'The set new members start with. They can change their own',
           },
-          {
-            key: 'onboarding_enabled',
-            label: 'Onboarding',
-            type: 'switch',
-            default: true,
-            description: 'Show new members a short welcome tour',
-          },
         ],
       },
       {
@@ -318,7 +311,7 @@ export const adminSections: AdminSection[] = [
             type: 'number',
             default: 0,
             description: 'Fewest and most characters a title can have',
-            placeholder: 'No min',
+            placeholder: 'Min',
             max: 'max_title_length',
           },
           {
@@ -326,7 +319,7 @@ export const adminSections: AdminSection[] = [
             label: 'Longest title',
             type: 'number',
             default: 0,
-            placeholder: 'No max',
+            placeholder: 'Max',
             inline: true,
           },
           {
@@ -335,7 +328,7 @@ export const adminSections: AdminSection[] = [
             type: 'number',
             default: 0,
             description: 'Fewest characters a post needs',
-            placeholder: 'No min',
+            placeholder: 'Min',
           },
           {
             key: 'posting_limits_enabled',
