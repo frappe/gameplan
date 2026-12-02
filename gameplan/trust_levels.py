@@ -97,7 +97,8 @@ def config():
 	# A field added after the settings were saved has no stored value yet: use its default,
 	# since zero would refuse every post for the New limits.
 	return frappe._dict(
-		enabled=cint(doc.enabled),
+		# The demo replay posts as brand-new accounts, so levels stay out of its way.
+		enabled=cint(doc.enabled) and not frappe.flags.seeding_demo,
 		**{
 			field: default if doc.get(field) is None else cint(doc.get(field))
 			for field, (default, _, _) in SETTINGS.items()
