@@ -51,7 +51,7 @@ describe('Timed moderation restrictions', () => {
     cy.contains('button', /^Restrict$/).click()
     cy.get('input[placeholder="Find an account by name or email"]').type('Outsider')
     cy.contains('[role="option"]', /Outsider/).click()
-    cy.get('[role="dialog"]').contains("can't post anywhere").should('be.visible')
+    cy.get('[role="dialog"]').contains("Can read, but can't post").should('be.visible')
     confirm('Cooling off')
     cy.get('[data-testid="moderation-row"]').first().should('contain.text', 'Silenced')
     cy.get('button[aria-label="More actions"]').first().click()
@@ -79,10 +79,13 @@ describe('Timed moderation restrictions', () => {
         is_moderator: 1,
       })
       cy.switchUser('secondMember')
-      cy.visit(`/g/moderation?community=${community}&scope=site`)
+      cy.visit(`/g/moderation?community=${community}`)
       cy.contains('Community bans').should('be.visible')
       cy.contains('button', 'Account restrictions').should('not.exist')
       cy.get('input[placeholder="Find an account by name or email"]').should('not.exist')
+      // Whole-site restrictions live in Admin settings, which only global admins can open.
+      cy.visit('/g/admin-settings?tab=account-restrictions')
+      cy.contains('Silenced accounts can sign in and read').should('not.exist')
     })
   })
   it('keeps paged users mounted and searches beyond the loaded page', () => {

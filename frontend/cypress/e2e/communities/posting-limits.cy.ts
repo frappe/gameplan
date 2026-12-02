@@ -10,33 +10,28 @@ const configure = (enabled = 1) =>
   })
 
 describe('Site posting limits', () => {
-  it('lets global admins configure limits in site-wide moderation', () => {
+  it('lets global admins configure limits in Admin settings', () => {
     resetData('onboarded')
+    // The old moderation tab now redirects to Admin settings > Posting rules.
     cy.visit('/g/moderation?scope=site&tab=posting-limits')
-    cy.contains('header:visible', 'Posting limits').should('be.visible')
-    cy.get('#moderation-sidebar [data-slot="sidebar-item"][data-state="active"]').should(
-      'have.length',
-      1,
-    )
-    cy.contains('button', 'Account restrictions').click()
-    cy.contains('No active restrictions').should('be.visible')
-    cy.get('#moderation-sidebar').contains('button', 'Posting limits').click()
-    cy.contains('header:visible', 'Posting limits').should('be.visible')
+    cy.location('search').should('include', 'tab=posting')
+    cy.contains('Posting rate').should('be.visible')
     cy.get('[aria-label="Discussions per hour"]').should('not.exist')
-    cy.get('[role="switch"]').first().should('have.attr', 'aria-checked', 'false').click()
-    cy.get('[aria-label="Discussions per hour"]').should('have.value', '5').clear().type('3')
-    cy.get('[role="switch"]').first().click()
+    cy.get('[aria-label="Posting rate"]').should('have.attr', 'aria-checked', 'false').click()
+    cy.get('[aria-label="Discussions per hour"]:visible').clear().type('3')
+    cy.get('[aria-label="Posting rate"]').click()
     cy.get('[aria-label="Discussions per hour"]').should('not.exist')
-    cy.get('[role="switch"]').first().click()
-    cy.get('[aria-label="Discussions per hour"]').should('have.value', '3')
-    cy.contains('button', /^Save$/).click()
-    cy.contains('Posting limits saved').should('be.visible')
+    cy.get('[aria-label="Posting rate"]').click()
+    cy.get('[aria-label="Discussions per hour"]:visible').should('have.value', '3')
+    cy.button('Save').click()
+    cy.contains('Changes saved').should('be.visible')
     cy.request('/api/method/gameplan.posting_limits.settings')
       .its('body.message.discussions_hour')
       .should('eq', 3)
     cy.switchUser('member')
-    cy.visit('/g/moderation')
-    cy.contains('button', /^Posting limits$/).should('not.exist')
+    cy.request({ url: '/api/method/gameplan.posting_limits.settings', failOnStatusCode: false })
+      .its('status')
+      .should('eq', 403)
   })
 
   it('keeps a limited reply draft and refreshes its wait on focus', () => {

@@ -29,6 +29,7 @@ describe('Settings entry points', () => {
     cy.iconButton('Gameplan menu').click()
     cy.contains('[role="menuitem"]', 'Apps').click()
 
-    cy.contains('[role="menu"] a[href="/app"]', 'Desk').should('be.visible')
+    // Apps open with a full page load from a menu item, not a link.
+    cy.contains('[role="menu"] [role="menuitem"]', 'Desk').should('be.visible')
   })
 })

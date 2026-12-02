@@ -68,8 +68,9 @@ describe('Watched words', () => {
       cy.request('/api/method/gameplan.watched_words.download?community=' + ids.community).then(
         ({ body }) => {
           expect(body)
-            .to.include('word,rule,case_sensitive')
-            .and.include('spamword,Block,no')
+            // The export quotes every field, so "buy, now" survives a round trip.
+            .to.include('"word","rule","case_sensitive"')
+            .and.include('"spamword","Block","no"')
             .and.include('forbiddenphrase')
         },
       )

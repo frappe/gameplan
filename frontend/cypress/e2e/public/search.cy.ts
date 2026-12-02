@@ -20,8 +20,9 @@ describe('Public forum search', () => {
       expect(JSON.stringify(response?.body)).not.to.include('@example.com')
     })
     cy.contains('a', 'Welcome to Open Source').should('be.visible')
-    cy.contains('button', 'Author').should('not.exist')
-    cy.contains('button', 'Tags').should('not.exist')
+    // Visitors filter by author handle and tag. Emails stay out of the response above.
+    cy.contains('button', 'Author').should('be.visible')
+    cy.contains('button', 'Tags').should('be.visible')
     cy.contains('Helpful?').should('not.exist')
     cy.contains('button', 'Type').click()
     cy.contains('[role="option"]', 'Discussion').should('be.visible')

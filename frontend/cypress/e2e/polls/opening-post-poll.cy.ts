@@ -69,7 +69,8 @@ describe('Poll in the opening post', () => {
       discussion = String(ids.discussion)
     })
     cy.loginAs('member')
-    cy.intercept('PUT', '/api/v2/document/GP%20Discussion/*').as('savePost')
+    // Edits go through the watched-words check, which saves or holds them.
+    cy.intercept('POST', '**/gameplan.watched_word_edits.submit').as('savePost')
     const openPost = () =>
       cy.then(() => cy.visit(`/g/community/${community}/space/${space}/discussion/${discussion}`))
     openPost()

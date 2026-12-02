@@ -15,6 +15,8 @@ describe('Task visit tracking', () => {
       community = String(ids.community)
       space = String(ids.space)
     })
+    // Tasks and Pages are off by default, and the Space hides its task list while they are.
+    cy.request('PUT', '/api/v2/document/GP%20Settings/GP%20Settings', { enable_tasks_and_pages: 1 })
     // Titles share no word, so one palette query can name exactly one of them. Both need a
     // description: the search indexer skips a document whose content field is empty, and an
     // unindexed task never reaches the palette.
