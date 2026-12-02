@@ -1,4 +1,4 @@
-import { dayjsLocal, toast } from 'frappe-ui'
+import { dayjs, dayjsLocal, toast, type Dayjs } from 'frappe-ui'
 
 export interface ImgDimensions {
   width: number
@@ -66,14 +66,37 @@ export function getPlatform(): 'win' | 'mac' | 'linux' | undefined {
   }
 }
 
-export function relativeTimestamp(timestamp: string): string {
-  if (dayjsLocal().diff(timestamp, 'day') < 3) {
-    return dayjsLocal(timestamp).fromNow()
+/**
+ * The same moment as `time`, as a plain dayjs object, for measuring time elapsed.
+ * Elapsed time does not depend on the timezone, and diffing timezone-aware objects is
+ * slow, which adds up in a list that does it for every row.
+ */
+export function plainInstant(time: Dayjs): Dayjs {
+  return dayjs(time.valueOf())
+}
+
+/** "3 hours ago" for a server timestamp. Same text as `dayjsLocal(timestamp).fromNow()`. */
+export function timeAgo(timestamp: string, withoutSuffix = false): string {
+  return plainInstant(dayjsLocal(timestamp)).fromNow(withoutSuffix)
+}
+
+/** Takes a server timestamp, or one already converted with `dayjsLocal`. */
+export function relativeTimestamp(timestamp: string | Dayjs): string {
+  const time = typeof timestamp === 'string' ? dayjsLocal(timestamp) : timestamp
+  const instant = plainInstant(time)
+  const now = dayjs()
+  if (now.diff(instant, 'day') < 3) {
+    return instant.fromNow()
   }
-  if (dayjsLocal().diff(timestamp, 'year') < 1) {
-    return dayjsLocal(timestamp).format('D MMM')
+  if (now.diff(instant, 'year') < 1) {
+    return time.format('D MMM')
   }
-  return dayjsLocal(timestamp).format('D MMM YYYY')
+  return time.format('D MMM YYYY')
+}
+
+/** The full date and time for the Tooltip next to a `relativeTimestamp()`. */
+export function fullTimestamp(timestamp: string): string {
+  return dayjsLocal(timestamp).format('D MMM YYYY [at] h:mm A')
 }
 
 /**
@@ -94,6 +117,59 @@ export function isEditorContentEmpty(content: string | null | undefined): boolea
     .replace(/&nbsp;/gi, ' ')
     .trim()
   return stripped.length === 0
+}
+
+/**
+ * True while editor HTML holds an image, video or file that is still uploading.
+ * The editor inserts the upload as a placeholder marked `loading="true"`, with no
+ * src until the upload ends. Saving it then stores an empty image that never shows.
+ */
+export function hasPendingUpload(html: string | null | undefined): boolean {
+  return Boolean(html && /<[^>]+\sloading="true"/.test(html))
+}
+
+/**
+ * One readable sentence about a failed request, to put in front of a person.
+ *
+ * Frappe's own message is used when it reads as a sentence, without the exception name
+ * in front ("PermissionError: You cannot…" becomes "You cannot…"). Everything else becomes
+ * `fallback`: "Internal Server Error", tracebacks, empty responses, and JavaScript errors
+ * such as "Failed to fetch". Write `fallback` as the failure in plain words
+ * ("Could not load discussions.").
+ */
+export function errorText(error: unknown, fallback: string): string {
+  const sentence = serverLines(error).map(withoutExceptionName).find(isReadable)
+  return sentence ? asSentence(sentence) : fallback
+}
+
+// The lines the server wrote for a person. frappe-ui's v1 requests (`useCall`,
+// `createResource`) put them on `messages`; the v2 composables (`useDoc`, `useList`)
+// throw an error with the exception name on `type` and "<type>: <text>" on `message`.
+function serverLines(error: unknown): string[] {
+  if (typeof error === 'string') return error.split('\n')
+  if (!(error instanceof Error)) return []
+  const { messages, type } = error as Error & { messages?: unknown; type?: unknown }
+  if (Array.isArray(messages)) {
+    return messages
+      .filter((message): message is string => typeof message === 'string')
+      .flatMap((message) => stripHtml(message).split('\n'))
+  }
+  if (typeof type === 'string') return stripHtml(error.message).split('\n')
+  return []
+}
+
+function withoutExceptionName(line: string): string {
+  return line.replace(/^(?:[\w.]+\.)?[A-Z]\w*(?:Error|Exception)\b:?\s*/, '').trim()
+}
+
+function isReadable(line: string): boolean {
+  if (!line.includes(' ') || line.length > 300) return false
+  return !/internal server error|traceback/i.test(line)
+}
+
+function asSentence(line: string): string {
+  const capitalized = line.charAt(0).toUpperCase() + line.slice(1)
+  return /[.!?]$/.test(capitalized) ? capitalized : `${capitalized}.`
 }
 
 /**

@@ -2,28 +2,40 @@
 # MIT License. See license.txt
 import hashlib
 import re
+import sqlite3
 import time
 from collections import Counter
 
 import frappe
 from frappe import _
 from frappe.search.sqlite_search import (
+	MAX_RERANK_CANDIDATES,
+	MAX_SEARCH_RESULTS,
 	MIN_RECENCY_BOOST,
 	RECENCY_DECAY_RATE,
 	RECENT_HOURS_BOOST,
 	RECENT_MONTH_BOOST,
 	RECENT_QUARTER_BOOST,
 	RECENT_WEEK_BOOST,
+	SNIPPET_LENGTH,
 	SQLiteSearch,
 	SQLiteSearchIndexMissingError,
 )
-from frappe.utils import cstr
+from frappe.utils import cint, cstr, escape_html, get_datetime
 
 import gameplan
+from gameplan.gameplan.doctype.gp_discussion.api import SORT_DIRECTIONS
 from gameplan.permissions import project_access_criterion
 
 INDEX_BUILD_FLAG = "discussions_index_in_progress"
 
+SORT_COLUMNS = {
+	"last_post_at": "modified",
+	"creation": "creation",
+	"comments_count": "comments_count",
+}
+DEFAULT_SORT_BY = "last_post_at desc"
+CONTENT_PREVIEW_LENGTH = 300
 # Fields the search page can filter on. Any other key is refused.
 SEARCH_FILTER_FIELDS = frozenset({"owner", "project", "team", "doctype", "tags"})
 # Filter counts cover the newest rows a member can see, and are kept for a few minutes.
@@ -31,6 +43,8 @@ FACET_SAMPLE_ROWS = 200_000
 FACET_CACHE_SECONDS = 300
 # A filter list longer than this is not usable, and the browser has to download all of it.
 FACET_MAX_OPTIONS = 1000
+MARK_START = "\x02"
+MARK_END = "\x03"
 
 
 class GameplanSearch(SQLiteSearch):
@@ -55,25 +69,48 @@ class GameplanSearch(SQLiteSearch):
 			"reference_doctype",
 			"reference_name",
 			"content_hash",
+			"creation",
+			"comments_count",
 		],
 		"tokenizer": "unicode61 remove_diacritics 2 tokenchars '-_'",
 	}
 
 	INDEXABLE_DOCTYPES = {
 		"GP Discussion": {
-			"fields": ["name", "title", "content", {"modified": "last_post_at"}, "project", "team", "owner"],
+			"fields": [
+				"name",
+				"title",
+				"content",
+				{"modified": "last_post_at"},
+				"creation",
+				"comments_count",
+				"project",
+				"team",
+				"owner",
+			],
 		},
 		"GP Task": {
-			"fields": ["name", "title", {"content": "description"}, "modified", "project", "team", "owner"],
+			"fields": [
+				"name",
+				"title",
+				{"content": "description"},
+				"modified",
+				"creation",
+				"comments_count",
+				"project",
+				"team",
+				"owner",
+			],
 		},
 		"GP Page": {
-			"fields": ["name", "title", "content", "modified", "project", "team", "owner"],
+			"fields": ["name", "title", "content", "modified", "creation", "project", "team", "owner"],
 		},
 		"GP Comment": {
 			"fields": [
 				"name",
 				"content",
 				"modified",
+				"creation",
 				"reference_doctype",
 				"reference_name",
 				"owner",
@@ -95,6 +132,10 @@ class GameplanSearch(SQLiteSearch):
 		return any(
 			row["name"] == "content_hash" for row in self.sql("PRAGMA table_info(search_fts)", read_only=True)
 		)
+
+	def raise_if_not_indexed(self):
+		if not self.index_exists():
+			raise GameplanSearchIndexMissingError
 
 	def prepare_document(self, doc):
 		"""Prepare a document for indexing with Gameplan-specific handling."""
@@ -118,6 +159,9 @@ class GameplanSearch(SQLiteSearch):
 			# Use cached tags lookup instead of individual queries
 			tags = self._get_tags_for_document(doc.doctype, doc.name)
 			document["tags"] = " ".join(tags) if tags else None
+
+		document["creation"] = get_datetime(doc.creation).timestamp()
+		document["comments_count"] = cint(getattr(doc, "comments_count", 0))
 
 		return document
 
@@ -348,7 +392,7 @@ class GameplanSearch(SQLiteSearch):
 		# The shared vocabulary retains removed text, including hidden replies.
 		return query, None
 
-	def search(self, query, title_only=False, filters=None):
+	def search(self, query, title_only=False, filters=None, sort_by=None):
 		"""
 		Enhanced search method that handles tag filtering using LIKE operations.
 		"""
@@ -362,6 +406,7 @@ class GameplanSearch(SQLiteSearch):
 				frappe.ValidationError,
 			)
 		self._requested_projects = filters.get("project")
+		self._sort = self._parse_sort_by(sort_by)
 		try:
 			# Convert tag filters to LIKE filters for the parent search
 			if "tags" in filters:
@@ -370,21 +415,191 @@ class GameplanSearch(SQLiteSearch):
 					# Convert to LIKE filter format for space-separated tag matching
 					filters["tags"] = ["LIKE", tag_filters]
 
-			# Call parent search with the converted filters
-			response = super().search(query, title_only, filters)
-			# Recheck live state: an asynchronous index update may still contain removed text.
+			if query:
+				result = super().search(query, title_only, filters)
+			elif not self._has_filters(filters) and not self._sort[0]:
+				# With no query, a filter or an explicit sort browses; neither returns nothing.
+				return self._empty_search_result(title_only, filters)
+			else:
+				if not self._sort[0]:
+					self._sort = self._parse_sort_by(DEFAULT_SORT_BY)
+				result = self._search_without_query(title_only, filters)
+			# The async index may still contain text removed by moderation.
 			if not (gameplan.is_anonymous() or gameplan.is_guest()):
 				from gameplan.moderation import filter_removed_search_results
 
-				response["results"] = filter_removed_search_results(response["results"])
+				result["results"] = filter_removed_search_results(result["results"])
 				# Counts come from raw index rows, which can include removed posts.
-				matches = len(response["results"])
-				response["summary"].update(
+				matches = len(result["results"])
+				result["summary"].update(
 					total_matches=matches, returned_matches=matches, filtered_matches=matches
 				)
-			return response
 		finally:
 			del self._requested_projects
+			del self._sort
+		self._add_reference_titles(result.get("results", []))
+		return result
+
+	def _add_reference_titles(self, results):
+		"""Set `reference_title` on comment results: the title of the post the comment is on."""
+		names_by_doctype = {}
+		for row in results:
+			if row.get("doctype") == "GP Comment" and row.get("reference_doctype"):
+				names_by_doctype.setdefault(row["reference_doctype"], set()).add(row["reference_name"])
+
+		titles = {}
+		for doctype, names in names_by_doctype.items():
+			# Results are already limited to spaces the user can see, so their parents are too.
+			for name, title in frappe.get_all(
+				doctype, filters={"name": ("in", list(names))}, fields=["name", "title"], as_list=True
+			):
+				titles[(doctype, cstr(name))] = title
+
+		for row in results:
+			key = (row.get("reference_doctype"), cstr(row.get("reference_name")))
+			if key in titles:
+				row["reference_title"] = titles[key]
+
+	def _has_filters(self, filters):
+		return any((filters or {}).values())
+
+	def _parse_sort_by(self, sort_by):
+		tokens = cstr(sort_by).split()
+		if len(tokens) != 2:
+			return None, None
+
+		column = SORT_COLUMNS.get(tokens[0])
+		direction = tokens[1].lower()
+		if not column or direction not in SORT_DIRECTIONS:
+			return None, None
+
+		return column, direction
+
+	def _search_without_query(self, title_only, filters):
+		if not self.is_search_enabled():
+			return self._empty_search_result(title_only, filters)
+
+		self.raise_if_not_indexed()
+		start_time = time.time()
+		all_filters = {**filters, **self.get_search_filters()}
+
+		try:
+			raw_results = self._execute_search_query(None, title_only, all_filters)
+		except sqlite3.Error as e:
+			frappe.log_error(f"Search query failed: {e}")
+			raw_results = []
+
+		results = self._process_search_results(raw_results, "")
+		return {
+			"results": results,
+			"summary": {
+				"duration": round(time.time() - start_time, 3),
+				"total_matches": len(raw_results),
+				"returned_matches": len(raw_results),
+				"corrected_words": None,
+				"corrected_query": None,
+				"title_only": title_only,
+				"filtered_matches": len(results),
+				"applied_filters": filters,
+			},
+		}
+
+	def _execute_search_query(self, fts_query, title_only, filters):
+		sort_column, sort_direction = getattr(self, "_sort", (None, None))
+		select_clause, params = self._build_select(title_only, bool(fts_query))
+		filter_conditions, filter_params = self._build_filter_conditions(filters)
+
+		conditions = []
+		if fts_query:
+			conditions.append("search_fts MATCH ?")
+			params.append(fts_query)
+			if title_only:
+				conditions.append("title MATCH ?")
+				params.append(fts_query)
+		conditions.extend(filter_conditions)
+		params.extend(filter_params)
+
+		if sort_column:
+			# Strict order by the sort column; relevance only breaks ties.
+			order_by = f"CAST({sort_column} AS REAL) {sort_direction.upper()}"
+			if fts_query:
+				order_by += ", bm25_score"
+			params.append(MAX_SEARCH_RESULTS)
+		else:
+			order_by = "bm25_score"
+			params.append(max(MAX_SEARCH_RESULTS, MAX_RERANK_CANDIDATES))
+
+		where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+		sql = f"""
+			SELECT {select_clause}
+			FROM search_fts
+			{where_clause}
+			ORDER BY {order_by}
+			LIMIT ?
+		"""
+		return self.sql(sql, tuple(params), read_only=True)
+
+	def _process_search_results(self, raw_results, query):
+		results = super()._process_search_results(raw_results, query)
+		if getattr(self, "_sort", (None, None))[0]:
+			# The parent reorders by relevance; keep the SQL order instead.
+			results.sort(key=lambda result: result["original_rank"])
+			for rank, result in enumerate(results, 1):
+				result["modified_rank"] = rank
+		for result in results:
+			for field in ("title", "content"):
+				if result.get(field):
+					result[field] = self._escape_marked(result[field])
+		return results
+
+	def _escape_marked(self, text):
+		return escape_html(cstr(text)).replace(MARK_START, "<mark>").replace(MARK_END, "</mark>")
+
+	def _build_select(self, title_only, has_match):
+		select_fields = ["doc_id"]
+		params = []
+
+		if has_match:
+			title_index = self._get_text_field_column_index("title")
+			select_fields.append(f"highlight(search_fts, {title_index}, ?, ?) as title")
+			params.extend((MARK_START, MARK_END))
+		else:
+			select_fields.append("title")
+
+		if has_match and not title_only:
+			content_index = self._get_text_field_column_index("content")
+			select_fields.append(f"snippet(search_fts, {content_index}, ?, ?, '...', ?) as content")
+			params.extend((MARK_START, MARK_END, SNIPPET_LENGTH))
+		else:
+			select_fields.append("substr(content, 1, ?) as content")
+			params.append(CONTENT_PREVIEW_LENGTH)
+
+		select_fields.extend(field for field in self.schema["metadata_fields"] if field != "doc_id")
+		select_fields.append("bm25(search_fts) as bm25_score" if has_match else "NULL as bm25_score")
+		select_fields.append("title as original_title")
+
+		return ", ".join(select_fields), params
+
+	def _build_filter_conditions(self, filters):
+		conditions = []
+		params = []
+
+		for field, values in filters.items():
+			if not values:
+				if isinstance(values, list):
+					conditions.append("1=0")
+			elif not isinstance(values, list):
+				conditions.append(f"{field} = ?")
+				params.append(values)
+			elif len(values) == 2 and values[0] == "LIKE":
+				conditions.append("(" + " OR ".join([f"{field} LIKE ?"] * len(values[1])) + ")")
+				params.extend(f"%{value}%" for value in values[1])
+			else:
+				placeholders = ",".join(["?"] * len(values))
+				conditions.append(f"{field} IN ({placeholders})")
+				params.extend(values)
+
+		return conditions, params
 
 	def get_filter_options(self):
 		"""

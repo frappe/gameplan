@@ -72,6 +72,7 @@ PUBLIC_FIELDS = {
 		"deleted_at",
 		"hidden_at",
 		"spam_removed_at",
+		"highlighted_at",
 	},
 	"GP Poll": {
 		"title",
@@ -79,6 +80,7 @@ PUBLIC_FIELDS = {
 		"anonymous",
 		"discussion",
 		"comment",
+		"opening_post",
 		"total_votes",
 		"stopped_at",
 	},
@@ -89,7 +91,7 @@ AUTHOR_FIELDS = {
 	"GP Team": {"owner"},
 	"GP Project": {"owner"},
 	"GP Discussion": {"owner", "last_post_by", "closed_by", "pinned_by"},
-	"GP Comment": {"owner"},
+	"GP Comment": {"owner", "highlighted_by"},
 	"GP Poll": {"owner"},
 }
 

@@ -3,7 +3,10 @@
 
 """Contracts and access guards for Gameplan's cross-cutting API endpoints."""
 
+import importlib
+import inspect
 import json
+import pkgutil
 from unittest.mock import patch
 
 import frappe
@@ -61,6 +64,26 @@ class TestUITestHelperHTTPMethods(GameplanTestCase):
 	def test_ui_test_mutations_are_post_only(self):
 		for endpoint in (reset, rebuild_search_index, create_invitation):
 			self.assertEqual(declared_http_methods(endpoint), {"POST"})
+
+
+class TestWhitelistedMethodsAreTyped(GameplanTestCase):
+	def test_every_argument_is_annotated(self):
+		# hooks.py sets require_type_annotated_api_methods, so an unannotated argument
+		# fails every call to its method. Import every module so each method is registered.
+		for module in pkgutil.walk_packages(gameplan.__path__, "gameplan."):
+			if ".tests" not in module.name and ".patches" not in module.name:
+				importlib.import_module(module.name)
+
+		untyped = [
+			f"{fn.__module__}.{fn.__qualname__}({name})"
+			for fn in frappe.whitelisted
+			if fn.__module__.startswith("gameplan.")
+			for name, param in inspect.signature(fn).parameters.items()
+			if name not in ("self", "cls")
+			and param.kind not in (param.VAR_POSITIONAL, param.VAR_KEYWORD)
+			and param.annotation is param.empty
+		]
+		self.assertEqual(untyped, [])
 
 
 # Saved before any test patches it, so a test can check the real new-site rule.
