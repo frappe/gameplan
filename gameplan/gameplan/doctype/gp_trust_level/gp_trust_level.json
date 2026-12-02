@@ -38,7 +38,7 @@
   {
    "fieldname": "grace_until",
    "fieldtype": "Datetime",
-   "label": "Regular grace period ends",
+   "label": "Level 3 grace period ends",
    "read_only": 1
   }
  ],
@@ -56,5 +56,5 @@
  "states": [],
  "autoname": "field:user",
  "naming_rule": "By fieldname",
- "description": "A member's site-wide trust level, 0 New to 4 Leader. Written only by gameplan.trust_levels."
+ "description": "A member's site-wide trust level, 0 to 4. Written only by gameplan.trust_levels."
 }

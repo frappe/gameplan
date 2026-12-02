@@ -178,8 +178,8 @@ const LEADER = 4
  * What the signed-in member may do to a discussion, reply or poll. Mirror of backend
  * `post_actions` (gameplan/permissions.py, D136). With forum mode off, everyone who may edit
  * content in a Space may also retitle, move, close and pin it, except guests, who never move
- * or pin. With it on, authors edit and close their own posts, Regulars retitle and move, and
- * Leaders, Community staff and global admins do everything. `retitle` covers moving.
+ * or pin. With it on, authors edit and close their own posts, Level 3 members retitle and move,
+ * and Level 4 members, Community staff and global admins do everything. `retitle` covers moving.
  */
 export function postActions(
   content: ContentDoc,
@@ -198,7 +198,7 @@ export function postActions(
   return []
 }
 
-/** In forum mode, Leaders, Community staff and global admins manage everyone's posts. */
+/** In forum mode, Level 4 members, Community staff and global admins manage everyone's posts. */
 export function managesPosts(space: Space | null | undefined, user: PermissionUser) {
   if (!user.name || isGuest(user)) return false
   return isGlobalAdmin(user) || canModerateSpace(space, user) || siteSettings.trust_level >= LEADER

@@ -122,8 +122,8 @@ import { extractServerMessage } from '@/utils'
 const props = defineProps<{ communityId: string }>()
 const levelPolicies = [
   { label: 'Nobody', value: '' },
-  { label: 'New members', value: 'Basic' },
-  { label: 'New and Basic members', value: 'Contributor' },
+  { label: 'Level 0 members', value: 'Level 1' },
+  { label: 'Level 0 and Level 1 members', value: 'Level 2' },
 ]
 const loaded = ref(false)
 const open = ref(false),
@@ -146,7 +146,7 @@ type AutoHideSettings = {
   weights: { levels: number[]; staff: number }
 }
 const weights = ref<AutoHideSettings['weights'] | null>(null)
-// Levels with the same weight share a line: "New, Basic: 1".
+// Levels with the same weight share a line: "Level 0, Level 1: 1".
 const weightRows = computed(() => {
   if (!weights.value) return []
   const rows: { names: string; weight: number }[] = []

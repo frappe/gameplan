@@ -24,11 +24,8 @@ KINDS = {
 	"edit": ("edits_day", "make", "edit", "edits"),
 	"report": ("reports_day", "submit", "report", "reports"),
 }
-MULTIPLIER_FIELDS = {
-	"Contributor": "contributor_daily_multiplier",
-	"Regular": "regular_daily_multiplier",
-	"Leader": "leader_daily_multiplier",
-}
+# Level number: its daily multiplier setting.
+MULTIPLIER_FIELDS = {2: "level2_daily_multiplier", 3: "level3_daily_multiplier", 4: "level4_daily_multiplier"}
 DAY = timedelta(days=1)
 
 
@@ -89,10 +86,9 @@ def limit_for(kind, user, target):
 
 
 def multiplier(user):
-	from gameplan.trust_levels import LEVELS, config, level_of
+	from gameplan.trust_levels import config, level_of
 
-	level = level_of(user)
-	field = MULTIPLIER_FIELDS.get(LEVELS[level]) if level is not None else None
+	field = MULTIPLIER_FIELDS.get(level_of(user))
 	return max(1, config()[field]) if field else 1
 
 

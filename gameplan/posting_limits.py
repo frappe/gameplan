@@ -123,14 +123,14 @@ def policy():
 def check_caps(doc):
 	"""Refuse a forum post body over a site content cap. Callers apply the staff exemption."""
 	from gameplan.new_user_limits import count_post_contents
-	from gameplan.trust_levels import REGULAR, level_of
+	from gameplan.trust_levels import LEVEL_3, level_of
 
 	config = policy()
 	if not config["caps_enabled"]:
 		return
 	level = level_of()
-	if level is not None and level >= REGULAR:
-		# Regulars and Leaders skip the content caps (D116).
+	if level is not None and level >= LEVEL_3:
+		# Level 3 members and Level 4 members skip the content caps (D116).
 		return
 	counts = count_post_contents(doc.content)
 	for field, (key, singular, plural) in CAPS.items():
@@ -145,12 +145,12 @@ def allowance(kind, *, for_update=False):
 	config = policy()
 	if not config["enabled"] or gameplan.is_admin():
 		return result
-	from gameplan.trust_levels import CONTRIBUTOR, level_of
+	from gameplan.trust_levels import LEVEL_2, level_of
 
 	prefix = "discussions" if kind == "discussion" else "replies"
 	level = level_of()
 	# Members and above may post twice as often (D116).
-	factor = 2 if level is not None and level >= CONTRIBUTOR else 1
+	factor = 2 if level is not None and level >= LEVEL_2 else 1
 	limits = [
 		(config[f"{prefix}_hour"] * factor, 3600, "hour"),
 		(config[f"{prefix}_day"] * factor, 86400, "24 hours"),

@@ -15,7 +15,7 @@ from gameplan.tests.fixtures import (
 	create_page,
 	create_space,
 )
-from gameplan.trust_levels import LEADER, REGULAR, set_level
+from gameplan.trust_levels import LEVEL_3, LEVEL_4, set_level
 from gameplan.trust_levels import save_settings as save_trust_settings
 
 
@@ -117,27 +117,27 @@ class TestAuthors(ForumModeTestCase):
 			self.reply(self.second_member)
 
 
-class TestRegular(ForumModeTestCase):
-	def test_a_regular_retitles_and_moves_but_does_not_edit_close_or_pin(self):
-		self.levels(member=REGULAR)
+class TestLevel3(ForumModeTestCase):
+	def test_level_3_retitles_and_moves_but_does_not_edit_close_or_pin(self):
+		self.levels(member=LEVEL_3)
 		self.edit(self.member, title="Clearer title")
 		self.act(self.member, "move_to_project", self.other_space.name)
 		self.refused(self.edit, self.member, content="<p>Rewritten</p>")
 		self.refused(self.act, self.member, "close_discussion")
 		self.refused(self.act, self.member, "pin_discussion", "Space")
 
-	def test_a_regular_retitles_through_the_editor_and_the_body_is_kept(self):
+	def test_level_3_retitles_through_the_editor_and_the_body_is_kept(self):
 		from gameplan.watched_word_edits import submit
 
-		self.levels(member=REGULAR)
+		self.levels(member=LEVEL_3)
 		thread = frappe.get_doc("GP Discussion", self.thread.name)
 		with self.as_user(self.member):
 			submit("GP Discussion", str(thread.name), str(thread.modified), "<p>Rewritten</p>", "New title")
 		saved = frappe.get_doc("GP Discussion", thread.name)
 		self.assertEqual((saved.title, saved.content), ("New title", thread.content))
 
-	def test_levels_off_takes_the_regular_powers_away(self):
-		self.levels(member=REGULAR)
+	def test_levels_off_takes_the_level_3_powers_away(self):
+		self.levels(member=LEVEL_3)
 		with self.as_user(self.admin), patch("frappe.enqueue"):
 			save_trust_settings(0)
 		self.refused(self.edit, self.member, title="Retitled")
@@ -154,8 +154,8 @@ class TestTrusted(ForumModeTestCase):
 		reply = create_comment(self.thread, owner=self.second_member)
 		self.edit(user, doc=reply, content="<p>Edited reply</p>")
 
-	def test_a_leader_manages_every_post(self):
-		self.levels(member=LEADER)
+	def test_level_4_manages_every_post(self):
+		self.levels(member=LEVEL_4)
 		self.assert_manages(self.member)
 
 	def test_community_staff_manage_every_post(self):
@@ -166,5 +166,5 @@ class TestTrusted(ForumModeTestCase):
 		self.assert_manages(self.admin)
 
 	def test_guests_never_manage_posts(self):
-		self.levels(guest=LEADER)
+		self.levels(guest=LEVEL_4)
 		self.refused(self.act, self.guest, "close_discussion")

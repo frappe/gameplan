@@ -19,7 +19,7 @@
         />
       </TabList>
     </Tabs>
-    <h2 v-else class="text-lg-semibold text-ink-gray-8">New account limits</h2>
+    <h2 v-else class="text-lg-semibold text-ink-gray-8">Level 0 limits</h2>
     <div :class="enabled ? 'pt-5' : 'pt-1'">
       <p class="text-p-base text-ink-gray-6">
         <template v-if="!enabled">
@@ -92,7 +92,7 @@ const props = defineProps<{
 const toggle = computed(() => props.settings.find((s) => s.key === `${trustPrefix}enabled`)!)
 const enabled = computed(() => Boolean(draft[toggle.value.key]))
 const level = ref('1')
-// With levels off only the New limits apply, and only to Guests in public Spaces.
+// With levels off only the Level 0 limits apply, and only to Guests in public Spaces.
 const shown = computed(() => (enabled.value ? Number(level.value) : 0) as LevelNumber)
 const group = computed(() => SETTING_GROUPS.find((item) => item.title === LEVEL_NAMES[shown.value]))
 
@@ -107,7 +107,7 @@ const sections = computed(
 
 const startingSentence = computed(() => {
   const name = (field: string) => LEVEL_NAMES[Number(draft[trustPrefix + field]) || 0]
-  return `New accounts start at ${name('new_start_level')}. Invited accounts start at ${name('invited_start_level')}.`
+  return `People who sign up start at ${name('signup_start_level')}. Invited accounts start at ${name('invited_start_level')}.`
 })
 
 function settingFor(field: string) {

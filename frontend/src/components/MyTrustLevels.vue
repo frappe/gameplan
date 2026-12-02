@@ -8,10 +8,7 @@
       @click="open = true"
     >
       <span class="text-base text-ink-gray-9">{{ LEVEL_NAMES[progress.level] }}</span>
-      <span class="flex items-center gap-2">
-        <Badge :label="`Level ${progress.level}`" />
-        <span class="lucide-chevron-right size-4 text-ink-gray-5" aria-hidden="true" />
-      </span>
+      <span class="lucide-chevron-right size-4 text-ink-gray-5" aria-hidden="true" />
     </button>
     <Dialog v-model:open="open" :title="LEVEL_NAMES[progress.level]">
       <p class="mb-3 text-p-sm text-ink-gray-7">{{ levelDescriptions[progress.level] }}</p>
@@ -20,7 +17,7 @@
   </section>
 </template>
 <script setup lang="ts">
-import { Badge, Dialog, useCall } from 'frappe-ui'
+import { Dialog, useCall } from 'frappe-ui'
 import { computed, ref } from 'vue'
 import TrustRequirements from '@/components/TrustRequirements.vue'
 import { LEVEL_NAMES, levelDescriptions, type LevelProgress } from '@/data/trustLevels'

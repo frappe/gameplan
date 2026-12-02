@@ -19,11 +19,11 @@ from gameplan.tests.fixtures import (
 	create_user,
 )
 from gameplan.trust_levels import (
-	BASIC,
-	CONTRIBUTOR,
-	LEADER,
-	NEW,
-	REGULAR,
+	LEVEL_0,
+	LEVEL_1,
+	LEVEL_2,
+	LEVEL_3,
+	LEVEL_4,
 	add_visit_days,
 	backfill,
 	check_user,
@@ -38,21 +38,21 @@ from gameplan.trust_levels import (
 )
 
 SMALL = {
-	"basic_entered": 2,
-	"basic_days": 2,
-	"basic_accepted": 1,
-	"contributor_days": 3,
-	"contributor_given": 1,
-	"contributor_received": 1,
-	"contributor_replied": 2,
-	"contributor_entered": 3,
-	"regular_days": 3,
-	"regular_replied": 2,
-	"regular_entered_percent": 50,
-	"regular_given": 1,
-	"regular_received": 2,
-	"regular_received_users": 2,
-	"regular_max_removed": 0,
+	"level1_entered": 2,
+	"level1_days": 2,
+	"level1_accepted": 1,
+	"level2_days": 3,
+	"level2_given": 1,
+	"level2_received": 1,
+	"level2_replied": 2,
+	"level2_entered": 3,
+	"level3_days": 3,
+	"level3_replied": 2,
+	"level3_entered_percent": 50,
+	"level3_given": 1,
+	"level3_received": 2,
+	"level3_received_users": 2,
+	"level3_max_removed": 0,
 }
 
 
@@ -104,7 +104,7 @@ class TrustLevelTestCase(GameplanTestCase):
 			user=user.name,
 		).insert(ignore_permissions=True)
 
-	def earn_basic(self, user=None):
+	def earn_level_1(self, user=None):
 		user = user or self.member
 		self.visit(user, 2)
 		self.visit_days(user, 2)
@@ -112,7 +112,7 @@ class TrustLevelTestCase(GameplanTestCase):
 
 	def earn_member(self, user=None):
 		user = user or self.member
-		mine = self.earn_basic(user)
+		mine = self.earn_level_1(user)
 		self.visit_more(user, 3)
 		self.visit_days(user, 3)
 		self.react(user, self.discussions[0])
@@ -154,12 +154,12 @@ class TestSettings(TrustLevelTestCase):
 			with self.as_user(user), self.assertRaises(frappe.PermissionError):
 				save_settings(1)
 		self.turn_on()
-		self.assertEqual(level_of(self.member.name), NEW)
+		self.assertEqual(level_of(self.member.name), LEVEL_0)
 		with self.as_user(self.admin):
-			self.assertEqual(get_settings()["defaults"]["regular_window"], 100)
+			self.assertEqual(get_settings()["defaults"]["level3_window"], 100)
 
 	def test_requirements_stay_inside_their_ranges(self):
-		for values in ({"regular_window": 10}, {"basic_days": -1}, {"regular_days": 200}):
+		for values in ({"level3_window": 10}, {"level1_days": -1}, {"level3_days": 200}):
 			with (
 				self.subTest(values=values),
 				self.as_user(self.admin),
@@ -184,15 +184,15 @@ class TestEarlyLevels(TrustLevelTestCase):
 		super().setUp()
 		self.turn_on()
 
-	def test_basic_needs_entered_discussions_visit_days_and_an_accepted_post(self):
+	def test_level_1_needs_entered_discussions_visit_days_and_an_accepted_post(self):
 		self.visit(self.member, 2)
 		self.visit_days(self.member, 2)
 		check_user(self.member.name)
-		self.assertEqual(self.level(), NEW)
+		self.assertEqual(self.level(), LEVEL_0)
 		create_discussion("Mine", self.space, owner=self.member)
 		check_user(self.member.name)
-		self.assertEqual(self.level(), BASIC)
-		self.assertIn("You are now Basic", self.notifications()[0])
+		self.assertEqual(self.level(), LEVEL_1)
+		self.assertIn("You are now at Level 1", self.notifications()[0])
 
 	def test_a_removed_post_does_not_count_as_accepted(self):
 		self.visit(self.member, 2)
@@ -200,10 +200,10 @@ class TestEarlyLevels(TrustLevelTestCase):
 		mine = create_discussion("Mine", self.space, owner=self.member)
 		mine.db_set("hidden_at", frappe.utils.now())
 		check_user(self.member.name)
-		self.assertEqual(self.level(), NEW)
+		self.assertEqual(self.level(), LEVEL_0)
 
 	def test_member_needs_every_requirement_and_own_reactions_do_not_count(self):
-		mine = self.earn_basic()
+		mine = self.earn_level_1()
 		self.visit_more(self.member, 3)
 		self.visit_days(self.member, 3)
 		self.react(self.member, self.discussions[0])
@@ -211,19 +211,19 @@ class TestEarlyLevels(TrustLevelTestCase):
 		create_comment(self.discussions[0], owner=self.member)
 		create_comment(self.discussions[1], owner=self.member)
 		check_user(self.member.name)
-		self.assertEqual(self.level(), BASIC)
+		self.assertEqual(self.level(), LEVEL_1)
 		self.react(self.outsider, mine)
 		check_user(self.member.name)
-		self.assertEqual(self.level(), CONTRIBUTOR)
+		self.assertEqual(self.level(), LEVEL_2)
 
 	def test_replies_count_once_per_discussion(self):
 		self.earn_member()
-		self.assertEqual(level_of(self.member.name), CONTRIBUTOR)
+		self.assertEqual(level_of(self.member.name), LEVEL_2)
 		cfg = frappe._dict(get_settings())
-		replied = next(r for r in requirements(self.member.name, CONTRIBUTOR, cfg) if r["key"] == "replied")
+		replied = next(r for r in requirements(self.member.name, LEVEL_2, cfg) if r["key"] == "replied")
 		self.assertEqual(replied["actual"], 2)
 		create_comment(self.discussions[0], owner=self.member)
-		replied = next(r for r in requirements(self.member.name, CONTRIBUTOR, cfg) if r["key"] == "replied")
+		replied = next(r for r in requirements(self.member.name, LEVEL_2, cfg) if r["key"] == "replied")
 		self.assertEqual(replied["actual"], 2)
 
 	def test_an_accepted_post_checks_the_author_again(self):
@@ -232,7 +232,7 @@ class TestEarlyLevels(TrustLevelTestCase):
 		level_of(self.member.name)
 		with self.as_user(self.member):
 			create_discussion("Published", self.space)
-		self.assertEqual(self.level(), BASIC)
+		self.assertEqual(self.level(), LEVEL_1)
 
 	def test_the_first_visit_of_a_day_is_recorded_once(self):
 		with self.as_user(self.member), patch("gameplan.trust_levels.record_visit_day") as record:
@@ -240,7 +240,7 @@ class TestEarlyLevels(TrustLevelTestCase):
 			record_visit()
 		self.assertEqual(record.call_count, 1)
 
-	def test_a_visit_day_can_earn_basic(self):
+	def test_a_visit_day_can_earn_level_1(self):
 		self.visit(self.member, 2)
 		self.visit_days(self.member, 1)
 		frappe.db.delete("GP Visit Day", {"user": self.member.name, "day": str(utc_now().date())})
@@ -250,75 +250,75 @@ class TestEarlyLevels(TrustLevelTestCase):
 		with self.as_user(self.member):
 			record_visit()
 		self.assertEqual(frappe.db.count("GP Visit Day", {"user": self.member.name}), 2)
-		self.assertEqual(self.level(), BASIC)
+		self.assertEqual(self.level(), LEVEL_1)
 
 	def test_a_silenced_member_is_not_promoted(self):
 		level_of(self.member.name)
 		with self.as_user(self.admin):
 			set_restriction(self.member.name, 1, "Spam", kind="Silence", duration_seconds=3600)
-		self.earn_basic()
+		self.earn_level_1()
 		check_user(self.member.name)
-		self.assertEqual(self.level(), NEW)
+		self.assertEqual(self.level(), LEVEL_0)
 
 
-class TestRegular(TrustLevelTestCase):
+class TestLevel3(TrustLevelTestCase):
 	def setUp(self):
 		super().setUp()
 		self.turn_on()
 		mine = self.earn_member()
 		self.react(self.second_member, mine)
-		self.assertEqual(level_of(self.member.name), CONTRIBUTOR)
+		self.assertEqual(level_of(self.member.name), LEVEL_2)
 
 	def test_the_nightly_job_promotes_a_member_who_meets_every_requirement(self):
 		self.run_jobs(nightly)
-		self.assertEqual(self.level(), REGULAR)
+		self.assertEqual(self.level(), LEVEL_3)
 		self.assertTrue(frappe.db.get_value("GP Trust Level", self.member.name, "grace_until"))
-		self.assertEqual(len(self.logs("Regular Promotion")), 1)
-		self.assertIn("You are now a Regular", self.notifications()[0])
+		self.assertEqual(len(self.logs("Level 3 Promotion")), 1)
+		self.assertIn("You are now at Level 3", self.notifications()[0])
 
-	def test_a_recent_ban_or_a_removed_post_blocks_regular(self):
+	def test_a_recent_ban_or_a_removed_post_blocks_level_3(self):
 		frappe.get_doc(
 			doctype="GP Moderation Log", user=self.member.name, action="Ban", community=self.community.name
 		).insert(ignore_permissions=True)
 		self.run_jobs(nightly)
-		self.assertEqual(self.level(), CONTRIBUTOR)
+		self.assertEqual(self.level(), LEVEL_2)
 		frappe.db.delete("GP Moderation Log", {"user": self.member.name})
 		comment = create_comment(self.discussions[2], owner=self.member)
 		comment.db_set("hidden_at", frappe.utils.now())
 		self.run_jobs(nightly)
-		self.assertEqual(self.level(), CONTRIBUTOR)
+		self.assertEqual(self.level(), LEVEL_2)
 
 	def test_only_members_who_visited_since_yesterday_are_candidates(self):
 		frappe.db.delete("GP Visit Day", {"user": self.member.name})
 		old = utc_now().date() - timedelta(days=10)
 		add_visit_days(self.member.name, [str(old - timedelta(days=offset)) for offset in range(3)])
 		self.run_jobs(nightly)
-		self.assertEqual(self.level(), CONTRIBUTOR)
+		self.assertEqual(self.level(), LEVEL_2)
 
-	def test_a_regular_drops_to_member_only_after_the_grace_period(self):
+	def test_level_3_drops_to_level_2_only_after_the_grace_period(self):
 		self.run_jobs(nightly)
 		frappe.db.delete("GP Reaction", {"user": self.member.name})
 		self.run_jobs(nightly)
-		self.assertEqual(self.level(), REGULAR)
+		self.assertEqual(self.level(), LEVEL_3)
 		frappe.db.set_value("GP Trust Level", self.member.name, "grace_until", utc_now() - timedelta(days=1))
 		self.run_jobs(nightly)
-		self.assertEqual(self.level(), CONTRIBUTOR)
-		self.assertEqual(len(self.logs("Regular Demotion")), 1)
-		self.assertIn("become a Regular again", self.notifications()[0])
+		self.assertEqual(self.level(), LEVEL_2)
+		self.assertEqual(len(self.logs("Level 3 Demotion")), 1)
+		self.assertIn("reach Level 3 again", self.notifications()[0])
 
 	def test_a_lock_keeps_the_level(self):
 		with self.as_user(self.admin):
 			set_lock(self.member.name, 1, "Keep for now")
 		self.run_jobs(nightly)
-		self.assertEqual(self.level(), CONTRIBUTOR)
+		self.assertEqual(self.level(), LEVEL_2)
 
 	def test_a_job_past_its_time_budget_continues_as_a_new_job(self):
-		from gameplan.trust_levels import promote_regulars
+		from gameplan.trust_levels import promote_to_level_3
 
 		with patch("frappe.db.commit"), patch("frappe.enqueue") as enqueue:
-			promote_regulars(budget=-1)
+			promote_to_level_3(budget=-1)
 		self.assertEqual(enqueue.call_args.kwargs["after"], self.member.name)
-		self.assertEqual(self.level(), REGULAR)
+		self.assertEqual(self.level(), LEVEL_3)
 
 
 class TestManualChanges(TrustLevelTestCase):
@@ -328,17 +328,17 @@ class TestManualChanges(TrustLevelTestCase):
 
 	def test_only_global_admins_change_or_lock_a_level_with_a_reason(self):
 		with self.as_user(self.second_member), self.assertRaises(frappe.PermissionError):
-			set_level(self.member.name, LEADER, "Helps a lot")
+			set_level(self.member.name, LEVEL_4, "Helps a lot")
 		with self.as_user(self.admin):
 			with self.assertRaises(frappe.ValidationError):
-				set_level(self.member.name, LEADER, "")
-			set_level(self.member.name, LEADER, "Helps a lot")
+				set_level(self.member.name, LEVEL_4, "")
+			set_level(self.member.name, LEVEL_4, "Helps a lot")
 			set_lock(self.member.name, 1, "Keep it")
-		self.assertEqual(self.level(), LEADER)
+		self.assertEqual(self.level(), LEVEL_4)
 		self.assertEqual(
 			[log.level for log in self.logs("Level Changed")]
 			+ [log.action for log in self.logs("Level Locked")],
-			["Leader", "Level Locked"],
+			["Level 4", "Level Locked"],
 		)
 		with self.as_user(self.admin):
 			history = account_history(self.member.name)
@@ -346,17 +346,17 @@ class TestManualChanges(TrustLevelTestCase):
 
 	def test_global_admins_cannot_be_given_a_level(self):
 		with self.as_user(self.admin), self.assertRaises(frappe.ValidationError):
-			set_level(self.admin.name, BASIC, "Test")
+			set_level(self.admin.name, LEVEL_1, "Test")
 
 	def test_a_lock_stops_the_daily_check(self):
 		with self.as_user(self.admin):
 			set_lock(self.member.name, 1, "Hold")
-		self.earn_basic()
+		self.earn_level_1()
 		check_user(self.member.name)
-		self.assertEqual(self.level(), NEW)
+		self.assertEqual(self.level(), LEVEL_0)
 
 	def test_deleting_an_account_deletes_its_level_and_visit_days(self):
-		self.earn_basic(self.outsider)
+		self.earn_level_1(self.outsider)
 		level_of(self.outsider.name)
 		frappe.delete_doc("User", self.outsider.name, force=True, ignore_permissions=True)
 		self.assertFalse(frappe.db.exists("GP Trust Level", self.outsider.name))
@@ -371,16 +371,16 @@ class TestBackfill(TrustLevelTestCase):
 		self.turn_on()
 		self.run_jobs(backfill)
 		self.assertGreaterEqual(frappe.db.count("GP Visit Day", {"user": self.member.name}), 2)
-		self.assertEqual(self.level(), BASIC)
+		self.assertEqual(self.level(), LEVEL_1)
 		self.assertEqual(self.notifications(), [])
 		self.assertIsNone(self.level(self.admin))
 
 	def test_the_first_calculation_never_lowers_a_level(self):
 		self.turn_on()
 		with self.as_user(self.admin):
-			set_level(self.member.name, CONTRIBUTOR, "Known contributor")
+			set_level(self.member.name, LEVEL_2, "Known contributor")
 		self.run_jobs(backfill)
-		self.assertEqual(self.level(), CONTRIBUTOR)
+		self.assertEqual(self.level(), LEVEL_2)
 
 
 class TestStartingLevels(TrustLevelTestCase):
@@ -396,12 +396,12 @@ class TestStartingLevels(TrustLevelTestCase):
 	def test_new_and_invited_accounts_start_at_their_own_levels(self):
 		self.turn_on()
 		invited = self.invite("invited-start@example.com")
-		self.assertEqual(level_of(self.member.name), NEW)
-		self.assertEqual(level_of(invited.name), BASIC)
-		self.turn_on(new_start_level=BASIC, invited_start_level=CONTRIBUTOR)
+		self.assertEqual(level_of(self.member.name), LEVEL_0)
+		self.assertEqual(level_of(invited.name), LEVEL_1)
+		self.turn_on(signup_start_level=LEVEL_1, invited_start_level=LEVEL_2)
 		joined = create_member("joined-start@example.com", "Joined")
-		self.assertEqual(level_of(joined.name), BASIC)
-		self.assertEqual(level_of(self.invite("invited-later@example.com").name), CONTRIBUTOR)
+		self.assertEqual(level_of(joined.name), LEVEL_1)
+		self.assertEqual(level_of(self.invite("invited-later@example.com").name), LEVEL_2)
 
 	def test_the_starting_level_is_recorded_without_telling_the_member(self):
 		self.turn_on()
@@ -409,7 +409,7 @@ class TestStartingLevels(TrustLevelTestCase):
 		level_of(invited.name)
 		[entry] = self.logs("Starting Level", invited)
 		self.assertEqual(
-			(entry.previous_level, entry.level, entry.reason), ("New", "Basic", "Invited account")
+			(entry.previous_level, entry.level, entry.reason), ("Level 0", "Level 1", "Invited account")
 		)
 		self.assertEqual(self.notifications(invited), [])
 		# Starting at New records nothing.
@@ -419,14 +419,14 @@ class TestStartingLevels(TrustLevelTestCase):
 	def test_an_earned_level_above_the_starting_level_wins(self):
 		self.earn_member()
 		self.turn_on()
-		self.assertEqual(level_of(self.member.name), CONTRIBUTOR)
+		self.assertEqual(level_of(self.member.name), LEVEL_2)
 		self.assertEqual(self.logs("Starting Level"), [])
 
 	def test_a_new_setting_leaves_existing_levels_alone(self):
 		self.turn_on()
 		level_of(self.member.name)
-		self.turn_on(new_start_level=CONTRIBUTOR)
-		self.assertEqual(level_of(self.member.name), NEW)
+		self.turn_on(signup_start_level=LEVEL_2)
+		self.assertEqual(level_of(self.member.name), LEVEL_0)
 
 	def test_an_existing_account_given_access_by_invitation_is_not_invited(self):
 		self.turn_on()
@@ -435,13 +435,13 @@ class TestStartingLevels(TrustLevelTestCase):
 			frappe.get_doc(doctype="GP Invitation", email=existing.email, role="Gameplan Member").insert(
 				ignore_permissions=True
 			).accept()
-		self.assertEqual(level_of(existing.name), NEW)
+		self.assertEqual(level_of(existing.name), LEVEL_0)
 
-	def test_starting_levels_stop_at_contributor(self):
+	def test_starting_levels_stop_at_level_2(self):
 		with self.assertRaises(frappe.ValidationError):
-			self.turn_on(new_start_level=REGULAR)
+			self.turn_on(signup_start_level=LEVEL_3)
 		with self.assertRaises(frappe.ValidationError):
-			self.turn_on(invited_start_level=LEADER)
+			self.turn_on(invited_start_level=LEVEL_4)
 
 
 class TestPrivileges(TrustLevelTestCase):
@@ -454,13 +454,13 @@ class TestPrivileges(TrustLevelTestCase):
 
 	def test_a_community_holds_posts_from_members_below_its_level(self):
 		with self.as_user(self.admin):
-			set_level_policy(self.community.name, "Basic")
+			set_level_policy(self.community.name, "Level 1")
 		with self.as_user(self.member):
 			self.assertTrue(needs_approval(self.submission()))
 		with self.as_user(self.second_member):
 			self.assertFalse(needs_approval(self.submission()))
 		with self.as_user(self.admin):
-			set_level(self.member.name, BASIC, "Known")
+			set_level(self.member.name, LEVEL_1, "Known")
 		with self.as_user(self.member):
 			self.assertFalse(needs_approval(self.submission()))
 
@@ -487,14 +487,14 @@ class TestPrivileges(TrustLevelTestCase):
 				else:
 					doc.insert()
 		with self.as_user(self.admin):
-			set_level(self.member.name, BASIC, "Known")
+			set_level(self.member.name, LEVEL_1, "Known")
 		with self.as_user(self.member):
 			frappe.get_doc(
 				doctype="GP Discussion", title="Links", project=self.space.name, content=links
 			).insert()
 
-	def test_basic_gets_its_own_first_day_quota_counting_posts_made_while_new(self):
-		self.turn_on(new_first_day_discussions=1, basic_first_day_discussions=2)
+	def test_level_1_gets_its_own_first_day_quota_counting_posts_made_at_level_0(self):
+		self.turn_on(level0_first_day_discussions=1, level1_first_day_discussions=2)
 		for user in (self.member, self.second_member):
 			frappe.db.set_value("User", user.name, "creation", frappe.utils.now_datetime())
 
@@ -505,37 +505,37 @@ class TestPrivileges(TrustLevelTestCase):
 				).insert()
 
 		post(self.member)
-		with self.assertRaisesRegex(NewUserLimitError, "New accounts can post 1 discussion"):
+		with self.assertRaisesRegex(NewUserLimitError, "Level 0 accounts can post 1 discussion"):
 			post(self.member)
 		with self.as_user(self.admin):
-			set_level(self.member.name, BASIC, "Known")
+			set_level(self.member.name, LEVEL_1, "Known")
 		post(self.member)
-		with self.assertRaisesRegex(NewUserLimitError, "Accounts at Basic can post 2 discussions"):
+		with self.assertRaisesRegex(NewUserLimitError, "Level 1 accounts can post 2 discussions"):
 			post(self.member)
 		with self.as_user(self.admin):
-			set_level(self.member.name, CONTRIBUTOR, "Known")
+			set_level(self.member.name, LEVEL_2, "Known")
 		post(self.member)
 		# Community staff are exempt in their own Communities.
 		for _ in range(3):
 			post(self.second_member)
 
-	def test_regulars_skip_the_content_caps(self):
+	def test_level_3_skips_the_content_caps(self):
 		with self.as_user(self.admin):
 			save_posting_settings(0, 0, 0, 0, 0, caps_enabled=1, max_links=1)
-			set_level(self.member.name, CONTRIBUTOR, "Known")
+			set_level(self.member.name, LEVEL_2, "Known")
 		self.addCleanup(frappe.clear_cache, doctype="GP Posting Settings")
 		post = frappe._dict(content='<a href="https://a.example">a</a><a href="https://b.example">b</a>')
 		with self.as_user(self.member), self.assertRaises(frappe.ValidationError):
 			check_caps(post)
 		with self.as_user(self.admin):
-			set_level(self.member.name, REGULAR, "Known")
+			set_level(self.member.name, LEVEL_3, "Known")
 		with self.as_user(self.member):
 			check_caps(post)
 
 	def test_members_may_post_twice_as_often(self):
 		with self.as_user(self.admin):
 			save_posting_settings(1, 1, 0, 0, 0)
-			set_level(self.member.name, BASIC, "Known")
+			set_level(self.member.name, LEVEL_1, "Known")
 		self.addCleanup(frappe.clear_cache, doctype="GP Posting Settings")
 		frappe.get_doc(
 			doctype="GP Posting Event", user=self.member.name, kind="discussion", accepted_at=utc_now()
@@ -543,7 +543,7 @@ class TestPrivileges(TrustLevelTestCase):
 		with self.as_user(self.member):
 			self.assertGreater(allowance("discussion")["retry_after"], 0)
 		with self.as_user(self.admin):
-			set_level(self.member.name, CONTRIBUTOR, "Known")
+			set_level(self.member.name, LEVEL_2, "Known")
 		with self.as_user(self.member):
 			self.assertEqual(allowance("discussion")["retry_after"], 0)
 
@@ -559,26 +559,26 @@ class TestReading(TrustLevelTestCase):
 		self.visit(self.member, 2)
 		with self.as_user(self.member):
 			result = my_level()
-		self.assertEqual((result["level"], result["target"]), (NEW, BASIC))
+		self.assertEqual((result["level"], result["target"]), (LEVEL_0, LEVEL_1))
 		steps = {step["key"]: step for step in result["requirements"]}
 		self.assertEqual(steps["entered"], {"key": "entered", "required": 2, "actual": 2, "met": True})
 		self.assertFalse(steps["accepted"]["met"])
 		with self.as_user(self.admin):
 			self.assertEqual(my_level(), {"enabled": 0})
 
-	def test_a_regular_sees_what_keeps_regular(self):
+	def test_level_3_sees_what_keeps_level_3(self):
 		from gameplan.trust_levels import my_level
 
 		with self.as_user(self.admin):
-			set_level(self.member.name, REGULAR, "Known")
+			set_level(self.member.name, LEVEL_3, "Known")
 		with self.as_user(self.member):
-			self.assertEqual(my_level()["target"], REGULAR)
+			self.assertEqual(my_level()["target"], LEVEL_3)
 
 	def test_global_admins_list_levels_and_people_not_worked_out_yet(self):
 		from gameplan.trust_levels import member_levels, member_progress
 
 		with self.as_user(self.admin):
-			set_level(self.member.name, CONTRIBUTOR, "Known")
+			set_level(self.member.name, LEVEL_2, "Known")
 			everyone = member_levels()
 			members = member_levels(level="2")
 			pending = member_levels(level="pending")
@@ -593,7 +593,7 @@ class TestReading(TrustLevelTestCase):
 		self.assertNotIn(self.member.name, [row["user"] for row in pending["members"]])
 		self.assertIn(self.second_member.name, [row["user"] for row in pending["members"]])
 		self.assertEqual([row["user"] for row in found["members"]], [self.second_member.name])
-		self.assertEqual(detail["target"], REGULAR)
+		self.assertEqual(detail["target"], LEVEL_3)
 		with self.as_user(self.second_member), self.assertRaises(frappe.PermissionError):
 			member_levels()
 
@@ -601,9 +601,9 @@ class TestReading(TrustLevelTestCase):
 		from gameplan.trust_levels import community_levels
 
 		with self.as_user(self.admin):
-			set_level(self.member.name, BASIC, "Known")
+			set_level(self.member.name, LEVEL_1, "Known")
 		with self.as_user(self.second_member):
-			self.assertEqual(community_levels(self.community.name)["levels"].get(self.member.name), BASIC)
+			self.assertEqual(community_levels(self.community.name)["levels"].get(self.member.name), LEVEL_1)
 		with self.as_user(self.member), self.assertRaises(frappe.PermissionError):
 			community_levels(self.community.name)
 

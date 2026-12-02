@@ -14,7 +14,7 @@ from gameplan.tests.fixtures import (
 	create_space,
 	grant_guest_access,
 )
-from gameplan.trust_levels import CONTRIBUTOR, LEADER, REGULAR
+from gameplan.trust_levels import LEVEL_2, LEVEL_3, LEVEL_4
 from gameplan.trust_levels import save_settings as save_trust_settings
 
 POSTING = dict(enabled=0, discussions_hour=0, discussions_day=0, replies_hour=0, replies_day=0)
@@ -136,8 +136,8 @@ class TestActionLimits(GameplanTestCase):
 
 	def test_higher_levels_get_more_and_levels_off_gives_everyone_the_base(self):
 		self.limits(reactions_day=2)
-		self.set_level(self.member, CONTRIBUTOR)
-		self.set_level(self.second_member, LEADER)
+		self.set_level(self.member, LEVEL_2)
+		self.set_level(self.second_member, LEVEL_4)
 		# Levels off: the stored levels do not count.
 		self.react(self.posts[0])
 		self.react(self.posts[1])
@@ -145,7 +145,7 @@ class TestActionLimits(GameplanTestCase):
 			self.react(self.posts[2])
 
 		self.levels_on()
-		# Contributor: 2 × 1.5 = 3. Leader: 2 × 3 = 6.
+		# Level 2: 2 × 1.5 = 3. Level 4: 2 × 3 = 6.
 		self.react(self.posts[2])
 		with self.assertRaises(frappe.RateLimitExceededError) as refused:
 			self.react(self.posts[3])
@@ -158,13 +158,13 @@ class TestActionLimits(GameplanTestCase):
 
 	def test_multipliers_stay_in_range_and_never_drop_with_a_promotion(self):
 		with self.assertRaises(frappe.ValidationError):
-			self.levels_on(contributor_daily_multiplier=0.5)
+			self.levels_on(level2_daily_multiplier=0.5)
 		with self.assertRaises(frappe.ValidationError):
-			self.levels_on(leader_daily_multiplier=6)
+			self.levels_on(level4_daily_multiplier=6)
 		with self.assertRaises(frappe.ValidationError):
-			self.levels_on(regular_daily_multiplier=1.2)
-		self.levels_on(contributor_daily_multiplier=1.2, regular_daily_multiplier=1.2)
-		self.set_level(self.member, REGULAR)
+			self.levels_on(level3_daily_multiplier=1.2)
+		self.levels_on(level2_daily_multiplier=1.2, level3_daily_multiplier=1.2)
+		self.set_level(self.member, LEVEL_3)
 		self.limits(reactions_day=5)
 		for post in self.posts:
 			self.react(post)

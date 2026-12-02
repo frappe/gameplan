@@ -10,5 +10,5 @@ class GPTrustLevel(Document):
 
 
 def on_doctype_update():
-	# The nightly job reads Regulars to recheck and Members to promote.
+	# The nightly job reads Level 3 members to recheck and Level 2 members to promote.
 	frappe.db.add_index("GP Trust Level", ["level", "locked", "user"], "level_candidates")

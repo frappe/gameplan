@@ -210,7 +210,7 @@
         />
         <div v-for="row in history" :key="row.name" class="border-b border-outline-gray-2 py-4">
           <p class="text-base-medium text-ink-gray-9">
-            {{ row.action }} ·
+            {{ actionLabels[row.action] || row.action }} ·
             {{ systemActions.includes(row.action) ? 'System' : useUser(row.owner).full_name }}
           </p>
           <p class="mt-1 text-p-sm text-ink-gray-6">
@@ -305,10 +305,10 @@ type HistoryItem = {
   /** The badge, for Badge Granted and Badge Revoked. */
   title?: string
 }
-const systemActions = ['Restriction Expired', 'Regular Promotion', 'Regular Demotion']
+const systemActions = ['Restriction Expired', 'Level 3 Promotion', 'Level 3 Demotion']
 function levelTransition(row: HistoryItem) {
-  if (['Level Locked', 'Level Unlocked'].includes(row.action)) return `Level ${row.level}`
-  return `${row.previous_level || 'New'} → ${row.level}`
+  if (['Level Locked', 'Level Unlocked'].includes(row.action)) return row.level
+  return `${row.previous_level || 'Level 0'} → ${row.level}`
 }
 type Page<T> = { items: T[]; has_more: boolean; next_cursor: string }
 type Candidate = { name: string; full_name: string; user_image?: string }
@@ -419,6 +419,8 @@ const actionLabels: Record<string, string> = {
   'Lift Suspension': 'Suspension lifted',
   'Lift Silence': 'Silence lifted',
   'Restriction Expired': 'Expired',
+  'Level 3 Promotion': 'Moved up to Level 3',
+  'Level 3 Demotion': 'Moved down from Level 3',
 }
 const siteHistory = ref<SiteHistoryItem[]>([]),
   siteHistoryQuery = ref(''),

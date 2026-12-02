@@ -23,9 +23,9 @@ from gameplan.tests.fixtures import (
 from gameplan.trust_levels import LIMITS
 from gameplan.visibility import VISIBILITY_ANONYMOUS
 
-MAX_DISCUSSIONS_IN_FIRST_DAY = LIMITS["new_first_day_discussions"][0]
-MAX_REPLIES_IN_FIRST_DAY = LIMITS["new_first_day_replies"][0]
-MAX_MEDIA = LIMITS["new_max_media"][0]
+MAX_DISCUSSIONS_IN_FIRST_DAY = LIMITS["level0_first_day_discussions"][0]
+MAX_REPLIES_IN_FIRST_DAY = LIMITS["level0_first_day_replies"][0]
+MAX_MEDIA = LIMITS["level0_max_media"][0]
 
 IMAGE = '<img src="/files/a.png">'
 VIDEO = '<video src="/files/clip.mp4"></video>'
@@ -89,16 +89,16 @@ class TestFirstDay(NewUserLimitsTestCase):
 	def setUp(self):
 		super().setUp()
 		# These tests post many replies in one discussion: only the first-day quota is under test.
-		self.set_limits(new_replies_per_discussion=1000)
+		self.set_limits(level0_replies_per_discussion=1000)
 
 	def test_configured_quotas_apply(self):
-		self.set_limits(new_first_day_discussions=1)
+		self.set_limits(level0_first_day_discussions=1)
 		self.post()
 		with self.assertRaisesRegex(NewUserLimitError, "can post 1 discussion on"):
 			self.post()
 
 	def test_a_zero_quota_allows_none(self):
-		self.set_limits(new_first_day_replies=0)
+		self.set_limits(level0_first_day_replies=0)
 		with self.assertRaisesRegex(NewUserLimitError, "cannot post replies"):
 			self.reply()
 
@@ -202,13 +202,13 @@ class TestPerPost(NewUserLimitsTestCase):
 		self.reply("<p>Clip</p>" + VIDEO)
 
 	def test_configured_limits_apply(self):
-		self.set_limits(new_max_links=1, new_max_attachments=1)
+		self.set_limits(level0_max_links=1, level0_max_attachments=1)
 		self.reply(LINK.format(n=1) + FILE)
 		with self.assertRaisesRegex(NewUserLimitError, "can add 1 link per post"):
 			self.reply(LINK.format(n=1) + LINK.format(n=2))
 
 	def test_a_zero_limit_allows_none(self):
-		self.set_limits(new_max_mentions=0)
+		self.set_limits(level0_max_mentions=0)
 		with self.assertRaisesRegex(NewUserLimitError, "cannot add mentions"):
 			self.reply(MENTION.format(n=1))
 
@@ -239,7 +239,7 @@ class TestPerPost(NewUserLimitsTestCase):
 
 class TestRepliesInARow(NewUserLimitsTestCase):
 	def test_wait_for_someone_else_to_reply(self):
-		limit = LIMITS["new_replies_per_discussion"][0]
+		limit = LIMITS["level0_replies_per_discussion"][0]
 		for _ in range(limit):
 			self.reply()
 		with self.assertRaisesRegex(NewUserLimitError, "after someone else does"):
@@ -249,11 +249,11 @@ class TestRepliesInARow(NewUserLimitsTestCase):
 
 	def test_no_limit_in_their_own_discussion(self):
 		own = self.post()
-		for _ in range(LIMITS["new_replies_per_discussion"][0] + 1):
+		for _ in range(LIMITS["level0_replies_per_discussion"][0] + 1):
 			self.reply(thread=own)
 
 	def test_a_zero_limit_allows_no_replies_in_other_discussions(self):
-		self.set_limits(new_replies_per_discussion=0)
+		self.set_limits(level0_replies_per_discussion=0)
 		with self.assertRaisesRegex(NewUserLimitError, "cannot reply"):
 			self.reply()
 
@@ -263,22 +263,22 @@ class TestSettings(NewUserLimitsTestCase):
 		from gameplan.gameplan.doctype.gp_trust_settings.patches.set_new_user_limit_defaults import execute
 
 		frappe.db.delete("Singles", {"doctype": "GP Trust Settings", "field": ["in", list(LIMITS)]})
-		frappe.db.set_single_value("GP Trust Settings", "new_max_links", 7)
+		frappe.db.set_single_value("GP Trust Settings", "level0_max_links", 7)
 		execute()
-		self.assertEqual(frappe.db.get_single_value("GP Trust Settings", "new_max_links"), 7)
-		self.assertEqual(frappe.db.get_single_value("GP Trust Settings", "new_max_media"), MAX_MEDIA)
+		self.assertEqual(frappe.db.get_single_value("GP Trust Settings", "level0_max_links"), 7)
+		self.assertEqual(frappe.db.get_single_value("GP Trust Settings", "level0_max_media"), MAX_MEDIA)
 
 	def test_basic_first_day_quotas_cannot_be_lower_than_new(self):
 		from gameplan.trust_levels import save_settings
 
 		with self.as_user(self.admin), self.assertRaisesRegex(frappe.ValidationError, "fewer than"):
-			save_settings(0, new_first_day_replies=10, basic_first_day_replies=9)
+			save_settings(0, level0_first_day_replies=10, level1_first_day_replies=9)
 
 	def test_limits_are_validated_against_their_range(self):
 		from gameplan.trust_levels import save_settings
 
 		with self.as_user(self.admin), self.assertRaises(frappe.ValidationError):
-			save_settings(0, new_max_links=101)
+			save_settings(0, level0_max_links=101)
 
 
 class TestEditWindow(NewUserLimitsTestCase):

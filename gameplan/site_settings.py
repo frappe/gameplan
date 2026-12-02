@@ -297,7 +297,7 @@ def can_start_conversations(user=None):
 	level = level_of(user)
 	if level is None:
 		return True
-	return level >= (1 if role == "Basic trust level and up" else 2)
+	return level >= (1 if role == "Level 1 and up" else 2)
 
 
 def can_invite_people(user=None):

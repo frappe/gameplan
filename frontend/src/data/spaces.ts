@@ -129,7 +129,7 @@ export function useSpacePermissions(spaceId: MaybeRefOrGetter<string | undefined
   // enough on its own — every member can read a public space they do not manage.
   const canEditSettings = computed(() => canEditSpace.value && canManageAccess.value)
   const canChangeMembership = computed(() => canEditSpace.value && !isGuestUser.value)
-  // In forum mode only Regulars and up, and Community staff, move other people's posts (D136).
+  // In forum mode only Level 3 members and up, and Community staff, move other people's posts (D136).
   const canMoveDiscussions = computed(
     () =>
       canEditSpace.value &&

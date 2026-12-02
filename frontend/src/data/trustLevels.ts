@@ -1,13 +1,13 @@
 // Site-wide trust levels that mirror Discourse (decisions D103 to D132). The server owns every
 // rule; this file names the shapes it returns and turns requirements into short sentences.
 
-export const LEVEL_NAMES = ['New', 'Basic', 'Contributor', 'Regular', 'Leader'] as const
+export const LEVEL_NAMES = ['Level 0', 'Level 1', 'Level 2', 'Level 3', 'Level 4'] as const
 
 export type LevelNumber = 0 | 1 | 2 | 3 | 4
 
 export const levelDescriptions: Record<LevelNumber, string> = {
   0: 'Posts may need approval before others see them, and there are limits on posting at first.',
-  1: 'Most new-member limits are lifted, with more posts allowed on the first day.',
+  1: 'Most Level 0 limits are lifted, with more posts allowed on the first day.',
   2: 'Can post twice as often, and gets more reactions, edits and reports each day.',
   3: 'No limits on links, images, files or mentions in a post. Can rename and move discussions where a Community allows it. Lost after a period without enough activity.',
   4: 'Only a global admin can give this level, from Manage users. Can also edit, close and pin posts where a Community allows it.',
@@ -36,8 +36,8 @@ export type MemberLevel = {
 
 export type SettingSection = { title: string; description?: string; fields: [string, string][] }
 
-/** Settings that pick a level rather than a number. Regular and Leader are never a start. */
-export const STARTING_LEVEL_FIELDS = ['new_start_level', 'invited_start_level']
+/** Settings that pick a level rather than a number. Levels 3 and 4 are never a start. */
+export const STARTING_LEVEL_FIELDS = ['signup_start_level', 'invited_start_level']
 export const STARTING_LEVEL_OPTIONS = LEVEL_NAMES.slice(0, 3).map((label, value) => ({
   label,
   value: String(value),
@@ -54,81 +54,81 @@ function dailyMultiplier(field: string): SettingSection {
 
 export const SETTING_GROUPS: { title: string; sections: SettingSection[] }[] = [
   {
-    title: 'New',
+    title: LEVEL_NAMES[0],
     sections: [
       {
         title: 'Starting level',
         description:
           'The level people start at when they sign up, or when they join through an invitation.',
         fields: [
-          ['new_start_level', 'New accounts'],
+          ['signup_start_level', 'People who sign up'],
           ['invited_start_level', 'Invited accounts'],
         ],
       },
       {
         title: 'First day limits',
         description:
-          'The most a new member can post in their first 24 hours. Polls count as replies.',
+          'The most a Level 0 member can post in their first 24 hours. Polls count as replies.',
         fields: [
-          ['new_first_day_discussions', 'Discussions'],
-          ['new_first_day_replies', 'Replies'],
+          ['level0_first_day_discussions', 'Discussions'],
+          ['level0_first_day_replies', 'Replies'],
         ],
       },
       {
         title: 'Consecutive replies',
         description:
-          'How many replies a new member can post in a row before someone else replies. Their own discussions do not count.',
-        fields: [['new_replies_per_discussion', 'Maximum replies']],
+          'How many replies a Level 0 member can post in a row before someone else replies. Their own discussions do not count.',
+        fields: [['level0_replies_per_discussion', 'Maximum replies']],
       },
       {
         title: 'Each post',
         description:
-          'The most of each a new member can add to one post. 0 means none. If the limit in Posting rules is lower, that one is used.',
+          'The most of each a Level 0 member can add to one post. 0 means none. If the limit in Posting rules is lower, that one is used.',
         fields: [
-          ['new_max_links', 'Links'],
-          ['new_max_media', 'Images and videos'],
-          ['new_max_attachments', 'Files'],
-          ['new_max_mentions', 'Mentions'],
+          ['level0_max_links', 'Links'],
+          ['level0_max_media', 'Images and videos'],
+          ['level0_max_attachments', 'Files'],
+          ['level0_max_mentions', 'Mentions'],
         ],
       },
     ],
   },
   {
-    title: 'Basic',
+    title: LEVEL_NAMES[1],
     sections: [
       {
         title: 'Visits',
         description: 'How often they must visit, counted since they joined.',
         fields: [
-          ['basic_days', 'Days visited'],
-          ['basic_entered', 'Discussions opened'],
+          ['level1_days', 'Days visited'],
+          ['level1_entered', 'Discussions opened'],
         ],
       },
       {
         title: 'Posting',
         description: 'How many of their discussions and replies must be published and not removed.',
-        fields: [['basic_accepted', 'Posts published']],
+        fields: [['level1_accepted', 'Posts published']],
       },
       {
         title: 'First day limits',
         description:
-          'The most a Basic member can post in their first 24 hours. Must be at least the New limits.',
+          'The most a Level 1 member can post in their first 24 hours. Must be at least the Level 0 limits.',
         fields: [
-          ['basic_first_day_discussions', 'Discussions'],
-          ['basic_first_day_replies', 'Replies'],
+          ['level1_first_day_discussions', 'Discussions'],
+          ['level1_first_day_replies', 'Replies'],
         ],
       },
     ],
   },
   {
-    title: 'Contributor',
+    title: LEVEL_NAMES[2],
     sections: [
       {
         title: 'Visits',
         description: 'How often they must visit, counted since they joined.',
         fields: [
-          ['contributor_days', 'Days visited'],
-          ['contributor_entered', 'Discussions opened'],
+          ['level2_days', 'Days visited'],
+          ['level2_entered', 'Discussions opened'],
         ],
       },
       {
@@ -136,24 +136,24 @@ export const SETTING_GROUPS: { title: string; sections: SettingSection[] }[] = [
         description:
           'How active they must be, counted since they joined. Several replies in one discussion count as one.',
         fields: [
-          ['contributor_replied', 'Discussions replied to'],
-          ['contributor_given', 'Reactions given'],
-          ['contributor_received', 'Reactions received'],
+          ['level2_replied', 'Discussions replied to'],
+          ['level2_given', 'Reactions given'],
+          ['level2_received', 'Reactions received'],
         ],
       },
-      dailyMultiplier('contributor_daily_multiplier'),
+      dailyMultiplier('level2_daily_multiplier'),
     ],
   },
   {
-    title: 'Regular',
+    title: LEVEL_NAMES[3],
     sections: [
       {
         title: 'Time frame',
         description:
-          'Regular looks only at recent activity. Members who fall short lose it after the grace period.',
+          'Level 3 looks only at recent activity. Members who fall short lose it after the grace period.',
         fields: [
-          ['regular_window', 'Days to look back'],
-          ['regular_grace_days', 'Grace period, days'],
+          ['level3_window', 'Days to look back'],
+          ['level3_grace_days', 'Grace period, days'],
         ],
       },
       {
@@ -161,9 +161,9 @@ export const SETTING_GROUPS: { title: string; sections: SettingSection[] }[] = [
         description:
           'Days they must visit, and the share of new discussions they must open. The cap keeps this reachable on busy sites.',
         fields: [
-          ['regular_days', 'Days visited'],
-          ['regular_entered_percent', 'Discussions opened, %'],
-          ['regular_entered_max', 'Discussions to open, at most'],
+          ['level3_days', 'Days visited'],
+          ['level3_entered_percent', 'Discussions opened, %'],
+          ['level3_entered_max', 'Discussions to open, at most'],
         ],
       },
       {
@@ -171,10 +171,10 @@ export const SETTING_GROUPS: { title: string; sections: SettingSection[] }[] = [
         description:
           'How active they must be in that time. Several replies in one discussion count as one.',
         fields: [
-          ['regular_replied', 'Discussions replied to'],
-          ['regular_given', 'Reactions given'],
-          ['regular_received', 'Reactions received'],
-          ['regular_received_users', 'From different people'],
+          ['level3_replied', 'Discussions replied to'],
+          ['level3_given', 'Reactions given'],
+          ['level3_received', 'Reactions received'],
+          ['level3_received_users', 'From different people'],
         ],
       },
       {
@@ -182,14 +182,14 @@ export const SETTING_GROUPS: { title: string; sections: SettingSection[] }[] = [
         description:
           'The most posts moderators can remove, and how long they must go without a ban, suspension or silence.',
         fields: [
-          ['regular_max_removed', 'Posts removed, at most'],
-          ['regular_restriction_days', 'Days with no restriction'],
+          ['level3_max_removed', 'Posts removed, at most'],
+          ['level3_restriction_days', 'Days with no restriction'],
         ],
       },
-      dailyMultiplier('regular_daily_multiplier'),
+      dailyMultiplier('level3_daily_multiplier'),
     ],
   },
-  { title: 'Leader', sections: [dailyMultiplier('leader_daily_multiplier')] },
+  { title: LEVEL_NAMES[4], sections: [dailyMultiplier('level4_daily_multiplier')] },
 ]
 
 export type TrustSettings = { enabled: number; ranges: Record<string, [number, number]> } & Record<
@@ -234,7 +234,7 @@ export function requirementLabel(step: Requirement, progress: LevelProgress) {
 export function progressHeading(progress: LevelProgress) {
   if (progress.target === null) return 'This is the highest level.'
   const name = LEVEL_NAMES[progress.target]
-  if (progress.level === 3) return `To stay a Regular, over the last ${progress.window} days`
+  if (progress.level === 3) return `To stay at Level 3, over the last ${progress.window} days`
   if (progress.target === 3) return `For ${name}, over the last ${progress.window} days`
   return `For ${name}`
 }

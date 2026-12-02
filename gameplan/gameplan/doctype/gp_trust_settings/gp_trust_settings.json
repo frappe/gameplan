@@ -6,45 +6,45 @@
  "engine": "InnoDB",
  "field_order": [
   "enabled",
-  "basic_section",
-  "basic_entered",
-  "basic_days",
-  "basic_accepted",
-  "contributor_section",
-  "contributor_days",
-  "contributor_given",
-  "contributor_received",
-  "contributor_replied",
-  "contributor_entered",
-  "regular_section",
-  "regular_window",
-  "regular_days",
-  "regular_replied",
-  "regular_entered_percent",
-  "regular_entered_max",
-  "regular_given",
-  "regular_received",
-  "regular_received_users",
-  "regular_max_removed",
-  "regular_restriction_days",
-  "regular_grace_days",
-  "new_limits_section",
-  "new_start_level",
+  "level1_section",
+  "level1_entered",
+  "level1_days",
+  "level1_accepted",
+  "level2_section",
+  "level2_days",
+  "level2_given",
+  "level2_received",
+  "level2_replied",
+  "level2_entered",
+  "level3_section",
+  "level3_window",
+  "level3_days",
+  "level3_replied",
+  "level3_entered_percent",
+  "level3_entered_max",
+  "level3_given",
+  "level3_received",
+  "level3_received_users",
+  "level3_max_removed",
+  "level3_restriction_days",
+  "level3_grace_days",
+  "level0_limits_section",
+  "signup_start_level",
   "invited_start_level",
-  "new_first_day_discussions",
-  "new_first_day_replies",
-  "new_replies_per_discussion",
-  "new_max_links",
-  "new_max_media",
-  "new_max_attachments",
-  "new_max_mentions",
-  "basic_limits_section",
-  "basic_first_day_discussions",
-  "basic_first_day_replies",
+  "level0_first_day_discussions",
+  "level0_first_day_replies",
+  "level0_replies_per_discussion",
+  "level0_max_links",
+  "level0_max_media",
+  "level0_max_attachments",
+  "level0_max_mentions",
+  "level1_limits_section",
+  "level1_first_day_discussions",
+  "level1_first_day_replies",
   "daily_limits_section",
-  "contributor_daily_multiplier",
-  "regular_daily_multiplier",
-  "leader_daily_multiplier"
+  "level2_daily_multiplier",
+  "level3_daily_multiplier",
+  "level4_daily_multiplier"
  ],
  "fields": [
   {
@@ -54,160 +54,160 @@
    "label": "Use trust levels"
   },
   {
-   "fieldname": "basic_section",
+   "fieldname": "level1_section",
    "fieldtype": "Section Break",
-   "label": "Basic"
+   "label": "Level 1"
   },
   {
    "default": "5",
-   "fieldname": "basic_entered",
+   "fieldname": "level1_entered",
    "fieldtype": "Int",
    "label": "Discussions entered",
    "non_negative": 1
   },
   {
    "default": "2",
-   "fieldname": "basic_days",
+   "fieldname": "level1_days",
    "fieldtype": "Int",
    "label": "Days visited",
    "non_negative": 1
   },
   {
    "default": "1",
-   "fieldname": "basic_accepted",
+   "fieldname": "level1_accepted",
    "fieldtype": "Int",
    "label": "Accepted posts",
    "non_negative": 1
   },
   {
-   "fieldname": "contributor_section",
+   "fieldname": "level2_section",
    "fieldtype": "Section Break",
-   "label": "Contributor"
+   "label": "Level 2"
   },
   {
    "default": "15",
-   "fieldname": "contributor_days",
+   "fieldname": "level2_days",
    "fieldtype": "Int",
    "label": "Days visited",
    "non_negative": 1
   },
   {
    "default": "1",
-   "fieldname": "contributor_given",
+   "fieldname": "level2_given",
    "fieldtype": "Int",
    "label": "Reactions given",
    "non_negative": 1
   },
   {
    "default": "1",
-   "fieldname": "contributor_received",
+   "fieldname": "level2_received",
    "fieldtype": "Int",
    "label": "Reactions received",
    "non_negative": 1
   },
   {
    "default": "3",
-   "fieldname": "contributor_replied",
+   "fieldname": "level2_replied",
    "fieldtype": "Int",
    "label": "Discussions replied to",
    "non_negative": 1
   },
   {
    "default": "20",
-   "fieldname": "contributor_entered",
+   "fieldname": "level2_entered",
    "fieldtype": "Int",
    "label": "Discussions entered",
    "non_negative": 1
   },
   {
-   "fieldname": "regular_section",
+   "fieldname": "level3_section",
    "fieldtype": "Section Break",
-   "label": "Regular"
+   "label": "Level 3"
   },
   {
    "default": "100",
-   "fieldname": "regular_window",
+   "fieldname": "level3_window",
    "fieldtype": "Int",
    "label": "Window in days",
    "non_negative": 1
   },
   {
    "default": "50",
-   "fieldname": "regular_days",
+   "fieldname": "level3_days",
    "fieldtype": "Int",
    "label": "Days visited in the window",
    "non_negative": 1
   },
   {
    "default": "10",
-   "fieldname": "regular_replied",
+   "fieldname": "level3_replied",
    "fieldtype": "Int",
    "label": "Discussions replied to in the window",
    "non_negative": 1
   },
   {
    "default": "25",
-   "fieldname": "regular_entered_percent",
+   "fieldname": "level3_entered_percent",
    "fieldtype": "Int",
    "label": "Percent of new discussions entered",
    "non_negative": 1
   },
   {
    "default": "500",
-   "fieldname": "regular_entered_max",
+   "fieldname": "level3_entered_max",
    "fieldtype": "Int",
    "label": "Most discussions entered required",
    "non_negative": 1
   },
   {
    "default": "30",
-   "fieldname": "regular_given",
+   "fieldname": "level3_given",
    "fieldtype": "Int",
    "label": "Reactions given in the window",
    "non_negative": 1
   },
   {
    "default": "20",
-   "fieldname": "regular_received",
+   "fieldname": "level3_received",
    "fieldtype": "Int",
    "label": "Reactions received in the window",
    "non_negative": 1
   },
   {
    "default": "5",
-   "fieldname": "regular_received_users",
+   "fieldname": "level3_received_users",
    "fieldtype": "Int",
    "label": "People the reactions come from",
    "non_negative": 1
   },
   {
    "default": "5",
-   "fieldname": "regular_max_removed",
+   "fieldname": "level3_max_removed",
    "fieldtype": "Int",
    "label": "Most posts removed by moderators in the window",
    "non_negative": 1
   },
   {
    "default": "180",
-   "fieldname": "regular_restriction_days",
+   "fieldname": "level3_restriction_days",
    "fieldtype": "Int",
    "label": "Days without a ban, suspension or silence",
    "non_negative": 1
   },
   {
    "default": "14",
-   "fieldname": "regular_grace_days",
+   "fieldname": "level3_grace_days",
    "fieldtype": "Int",
    "label": "Grace period in days",
    "non_negative": 1
   },
   {
-   "fieldname": "new_limits_section",
+   "fieldname": "level0_limits_section",
    "fieldtype": "Section Break",
-   "label": "New limits"
+   "label": "Level 0 limits"
   },
   {
-   "fieldname": "new_start_level",
+   "fieldname": "signup_start_level",
    "fieldtype": "Int",
    "label": "Starting level for new accounts",
    "default": "0",
@@ -221,70 +221,70 @@
    "non_negative": 1
   },
   {
-   "fieldname": "new_first_day_discussions",
+   "fieldname": "level0_first_day_discussions",
    "fieldtype": "Int",
-   "label": "New: discussions on the first day",
+   "label": "Level 0: discussions on the first day",
    "default": "3",
    "non_negative": 1
   },
   {
-   "fieldname": "new_first_day_replies",
+   "fieldname": "level0_first_day_replies",
    "fieldtype": "Int",
-   "label": "New: replies on the first day",
+   "label": "Level 0: replies on the first day",
    "default": "10",
    "non_negative": 1
   },
   {
-   "fieldname": "new_replies_per_discussion",
+   "fieldname": "level0_replies_per_discussion",
    "fieldtype": "Int",
-   "label": "New: maximum consecutive replies in a discussion",
+   "label": "Level 0: maximum consecutive replies in a discussion",
    "default": "3",
    "non_negative": 1
   },
   {
-   "fieldname": "new_max_links",
+   "fieldname": "level0_max_links",
    "fieldtype": "Int",
-   "label": "New: links per post",
+   "label": "Level 0: links per post",
    "default": "2",
    "non_negative": 1
   },
   {
-   "fieldname": "new_max_media",
+   "fieldname": "level0_max_media",
    "fieldtype": "Int",
-   "label": "New: images, videos and audio per post",
+   "label": "Level 0: images, videos and audio per post",
    "default": "5",
    "non_negative": 1
   },
   {
-   "fieldname": "new_max_attachments",
+   "fieldname": "level0_max_attachments",
    "fieldtype": "Int",
-   "label": "New: files per post",
+   "label": "Level 0: files per post",
    "default": "0",
    "non_negative": 1
   },
   {
-   "fieldname": "new_max_mentions",
+   "fieldname": "level0_max_mentions",
    "fieldtype": "Int",
-   "label": "New: mentions per post",
+   "label": "Level 0: mentions per post",
    "default": "2",
    "non_negative": 1
   },
   {
-   "fieldname": "basic_limits_section",
+   "fieldname": "level1_limits_section",
    "fieldtype": "Section Break",
-   "label": "Basic limits"
+   "label": "Level 1 limits"
   },
   {
-   "fieldname": "basic_first_day_discussions",
+   "fieldname": "level1_first_day_discussions",
    "fieldtype": "Int",
-   "label": "Basic: discussions on the first day",
+   "label": "Level 1: discussions on the first day",
    "default": "6",
    "non_negative": 1
   },
   {
-   "fieldname": "basic_first_day_replies",
+   "fieldname": "level1_first_day_replies",
    "fieldtype": "Int",
-   "label": "Basic: replies on the first day",
+   "label": "Level 1: replies on the first day",
    "default": "30",
    "non_negative": 1
   },
@@ -294,23 +294,23 @@
    "label": "Daily action limits"
   },
   {
-   "fieldname": "contributor_daily_multiplier",
+   "fieldname": "level2_daily_multiplier",
    "fieldtype": "Float",
-   "label": "Contributor: daily reactions, edits and reports",
+   "label": "Level 2: daily reactions, edits and reports",
    "default": "1.5",
    "precision": "1"
   },
   {
-   "fieldname": "regular_daily_multiplier",
+   "fieldname": "level3_daily_multiplier",
    "fieldtype": "Float",
-   "label": "Regular: daily reactions, edits and reports",
+   "label": "Level 3: daily reactions, edits and reports",
    "default": "2",
    "precision": "1"
   },
   {
-   "fieldname": "leader_daily_multiplier",
+   "fieldname": "level4_daily_multiplier",
    "fieldtype": "Float",
-   "label": "Leader: daily reactions, edits and reports",
+   "label": "Level 4: daily reactions, edits and reports",
    "default": "3",
    "precision": "1"
   }

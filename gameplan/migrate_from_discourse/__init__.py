@@ -598,9 +598,718 @@ def migrate_posts():
 			frappe.db.release_savepoint(savepoint)
 
 
-def process_images_in_html(doc, fieldname):
-	html = doc.get(fieldname)
-	touched = False
+def convert_user_link(soup, link, username):
+	profile = forum_users.get(username)
+	if "mention" in (link.get("class") or []):
+		if not profile:
+			link.replace_with(link.get_text())
+			return True
+		label = profile.full_name or profile.name
+		attrs = {"class": "mention", "data-type": "mention", "data-id": profile.user, "data-label": label}
+		mention = soup.new_tag("span", attrs=attrs)
+		mention.string = f"@{label}"
+		link.replace_with(mention)
+		return True
+	if not profile:
+		return False
+	link["href"] = f"/g/people/{profile.name}"
+	return True
+
+
+def convert_topic_link(link, parts):
+	ids = parts[:2] if parts[0].isdigit() else parts[1:3]
+	if not ids or not ids[0].isdigit() or not (discussion := get_mapped("topics", ids[0])):
+		return False
+	project, title = get_discussion_info(discussion)
+	href = f"/g/space/{project}/discussion/{discussion}"
+	post_number = int(ids[1]) if len(ids) > 1 and ids[1].isdigit() else 1
+	if post_number > 1 and (comment := get_comment_for_post(ids[0], post_number)):
+		href += f"?comment={comment}"
+	if link.get_text(strip=True) == link["href"]:
+		link.string = title
+	link["href"] = href
+	return True
+
+
+def get_discussion_info(discussion):
+	if discussion not in discussion_info:
+		discussion_info[discussion] = frappe.db.get_value("GP Discussion", discussion, ["project", "title"])
+	return discussion_info[discussion]
+
+
+def get_comment_for_post(topic_id, post_number):
+	rows = run_query(
+		"select id from posts where topic_id = %s and post_number = %s", (int(topic_id), post_number)
+	)
+	return rows and get_mapped("posts", rows[0].id)
+
+
+def migrate_backlinks():
+	for doctype, step in (("GP Discussion", "discussion_backlinks"), ("GP Comment", "comment_backlinks")):
+		for name in frappe.get_all(doctype, filters={"content": ("like", "%discussion/%")}, pluck="name"):
+			run_row(step, name, partial(update_backlinks, doctype, name))
+		if not config.dry_run:
+			frappe.db.commit()
+		log(f"[{step}] done {outcomes[step, 'done']} · failed {outcomes[step, 'failed']}")
+
+
+def update_backlinks(doctype, name):
+	doc = frappe.get_doc(doctype, name)
+	stored = sorted(str(row.discussion) for row in doc.backlinks)
+	doc.update_backlinks()
+	if sorted(str(row.discussion) for row in doc.backlinks) == stored:
+		return
+	writes["GP Backlink"] += len(doc.backlinks)
+	if config.dry_run:
+		return
+	frappe.db.delete("GP Backlink", {"parenttype": doctype, "parent": name})
+	for row in doc.backlinks:
+		row.db_insert()
+
+
+def migrate_messages():
+	for table in ("users", "topics", "posts"):
+		load_id_map(table)
+	load_forum_users()
+	conversations = get_pm_conversations()
+	log(f"[messages] {len(conversations)} conversations to import")
+	run_batches("messages", "pm_topics", partial(get_pm_batch, conversations), migrate_conversation)
+	enable_direct_messages(conversations)
+
+
+def get_pm_conversations():
+	topic_filter, topic_values = slice_filter("topics.id", config.topic_ids)
+	topics = run_query(
+		f"""
+		select topics.id, topics.title,
+			array(select user_id from topic_allowed_users where topic_id = topics.id) as allowed,
+			array(select distinct posts.user_id from posts where posts.topic_id = topics.id and {POST_FILTER})
+				as posters,
+			exists (select 1 from topic_allowed_groups where topic_id = topics.id) as to_group,
+			exists (select 1 from posts where posts.topic_id = topics.id and posts.user_id = %s) as has_bot
+		from topics
+		where {PM_FILTER} {topic_filter}
+		order by topics.id asc
+	""",
+		(DISCOBOT, *topic_values),
+	)
+	conversations = {}
+	for topic in topics:
+		if DISCOBOT in topic.allowed or topic.has_bot:
+			outcomes["messages", "discobot topics skipped"] += 1
+			continue
+		members = get_pm_members(topic.allowed)
+		if len(members) < PAIR:
+			members = get_pm_members([*topic.allowed, *topic.posters])
+		if len(members) < PAIR:
+			outcomes["messages", "one-person topics skipped"] += 1
+			continue
+		is_group = topic.to_group or len(members) > PAIR
+		key = ("group", topic.id) if is_group else ("pair", *members)
+		conversation = conversations.setdefault(
+			key, frappe._dict(id=topic.id, topics=[], members=members, is_group=is_group)
+		)
+		conversation.topics.append(topic)
+	return sorted(conversations.values(), key=lambda conversation: conversation.id)
+
+
+def get_pm_members(user_ids):
+	return sorted({user for user_id in user_ids if user_id > 0 and (user := get_user(user_id))})
+
+
+def get_pm_batch(conversations, last_id, limit):
+	batch.clear()
+	rows = [conversation for conversation in conversations if conversation.id > last_id][:limit]
+	if rows:
+		topic_ids = tuple(topic.id for conversation in rows for topic in conversation.topics)
+		posts = get_pm_posts(topic_ids)
+		batch.posts = group_by(posts, "topic_id")
+		batch.likes = group_by(get_likes(tuple(post.id for post in posts)), "post_id") if posts else {}
+		batch.muted = group_by(get_pm_muted(topic_ids), "topic_id")
+	return rows
+
+
+def get_pm_posts(topic_ids):
+	return run_query(
+		f"""
+		select posts.id, posts.topic_id, posts.post_number, posts.user_id, posts.reply_to_post_number,
+			{local_time("posts.created_at")} as creation, {local_time("posts.updated_at")} as modified,
+			posts.cooked as content
+		from posts
+		where posts.topic_id in %s and {POST_FILTER}
+		order by posts.topic_id asc, posts.post_number asc
+	""",
+		(topic_ids,),
+	)
+
+
+def get_pm_muted(topic_ids):
+	return run_query(
+		"""
+		select topic_users.topic_id, topic_users.user_id
+		from topic_users
+		where topic_users.topic_id in %s and topic_users.user_id > 0 and topic_users.notification_level = 0
+	""",
+		(topic_ids,),
+	)
+
+
+def migrate_conversation(conversation):
+	posts = sorted(
+		(post for topic in conversation.topics for post in batch.posts.get(topic.id, [])),
+		key=lambda post: (post.creation, post.topic_id, post.post_number),
+	)
+	key = None if conversation.is_group else direct_key(*conversation.members)
+	if key and frappe.db.exists("GP Conversation", {"direct_key": key}):
+		frappe.throw(f"A conversation already exists for {', '.join(conversation.members)}")
+
+	doc = frappe.get_doc(doctype="GP Conversation", is_group=int(conversation.is_group), direct_key=key)
+	set_new_name(doc)
+	titles = {topic.id: topic.title.strip() for topic in conversation.topics}
+	messages = {}
+	previous = None
+	for post in posts:
+		reply = (post.topic_id, post.reply_to_post_number)
+		reply_to = messages.get(reply) if reply != previous else None
+		message = make_pm_message(doc, post, titles[post.topic_id] if post.post_number == 1 else None)
+		if not message:
+			continue
+		message.reply_to = reply_to and reply_to.name
+		messages[post.topic_id, post.post_number] = message
+		previous = (post.topic_id, post.post_number)
+		log_discourse_map(message, "pm_posts", post.id)
+
+	if not messages:
+		frappe.throw("No posts left to import")
+	ordered = list(messages.values())
+	first, last = ordered[0], ordered[-1]
+	doc.update(
+		{
+			"creation": first.creation,
+			"modified": last.creation,
+			"owner": first.owner,
+			"modified_by": last.owner,
+			"last_message": last.name,
+			"last_message_at": last.creation,
+			"last_message_by": last.owner,
+			"last_message_preview": preview(last.content),
+		}
+	)
+	db_insert(doc)
+	for message in ordered:
+		db_insert(message)
+	insert_pm_members(doc, conversation, last)
+	for topic in conversation.topics:
+		log_discourse_map(doc, "pm_topics", topic.id)
+
+
+def make_pm_message(conversation, post, title):
+	owner = get_author(post.user_id)
+	doc = frappe.get_doc(
+		doctype="GP Message",
+		conversation=conversation.name and str(conversation.name),
+		creation=post.creation,
+		modified=post.modified,
+		owner=owner,
+		modified_by=owner,
+	)
+	set_new_name(doc)
+	content = post.content or ""
+	if title:
+		content = f"<p><strong>{escape(title)}</strong></p>{content}"
+	doc.content = convert_pm_html(content, doc)
+	if not summary(doc.content):
+		outcomes["messages", "empty posts skipped"] += 1
+		return
+	reactions = get_pm_reactions(post.id)
+	doc.reactions = json.dumps(reactions, ensure_ascii=False) if reactions else None
+	return doc
+
+
+def convert_pm_html(html, doc):
+	content = convert_html(html, doc, 1)
+	soup = BeautifulSoup(content, "html.parser")
+	if convert_forum_links(soup):
+		content = sanitize_content(str(soup))
+	return content
+
+
+def get_pm_reactions(post_id):
+	reactions = {}
+	for like in batch.likes.get(post_id, []):
+		if user := get_user(like.user_id):
+			users = reactions.setdefault(get_reaction_emoji(like), [])
+			if user not in users:
+				users.append(user)
+	return reactions
+
+
+def insert_pm_members(doc, conversation, last):
+	muted = {get_user(row.user_id) for topic in conversation.topics for row in batch.muted.get(topic.id, [])}
+	stamp = now()
+	rows = [
+		[
+			doc.name and str(doc.name),
+			user,
+			last.name,
+			last.name,
+			last.creation,
+			0,
+			int(user in muted),
+			0,
+			stamp,
+			stamp,
+			user,
+			user,
+		]
+		for user in conversation.members
+	]
+	bulk_insert(
+		"GP Conversation Member",
+		[
+			"conversation",
+			"user",
+			"last_message",
+			"last_read_message",
+			"last_read_at",
+			"unread_count",
+			"muted",
+			"cleared_message",
+			"creation",
+			"modified",
+			"owner",
+			"modified_by",
+		],
+		rows,
+	)
+
+
+def enable_direct_messages(conversations):
+	if config.dry_run:
+		writes["GP User Profile"] += len({user for row in conversations for user in row.members})
+		return
+	frappe.db.sql(
+		"""
+		update `tabGP User Profile` set direct_messages_enabled = 1
+		where direct_messages_enabled = 0 and user in (
+			select member.user from `tabGP Conversation Member` member
+			join `tabDiscourse ID Map` map on map.reference_doctype = 'GP Conversation'
+				and map.reference_name = member.conversation
+			where map.discourse_table = 'pm_topics'
+		)
+	"""
+	)
+	enabled = frappe.db.sql("select row_count()")[0][0]
+	frappe.db.commit()
+	log(f"[messages] direct messages turned on for {enabled} people")
+
+
+LEVEL_ROLES = {"Gameplan Member", "Gameplan Guest"}
+ADMIN_ROLES = {"Gameplan Admin", "System Manager"}
+TRUST_LEVEL_FIELDS = [
+	"owner",
+	"creation",
+	"modified",
+	"modified_by",
+	"user",
+	"level",
+	"locked",
+	"grace_until",
+]
+
+
+def migrate_trust_levels():
+	load_id_map("users")
+	grace_until = utc_now() + timedelta(days=trust_levels.config().level3_grace_days)
+	last_id = 0
+	while rows := get_trust_levels(last_id, config.batch_size):
+		last_id = rows[-1].id
+		people = {get_user(row.id): row for row in rows if get_user(row.id)}
+		people = {user: people[user] for user in users_with_levels(list(people))}
+		stamp, values = now(), []
+		for user, row in people.items():
+			locked = int(bool(config.lock_trust_levels or row.manual_locked_trust_level is not None))
+			level = min(row.trust_level, trust_levels.LEVEL_4)
+			grace = grace_until if level == trust_levels.LEVEL_3 and not locked else None
+			values.append((user, "Administrator", stamp, stamp, "Administrator", user, level, locked, grace))
+			outcomes["trust_levels", trust_levels.LEVELS[level]] += 1
+		outcomes["trust_levels", "skipped"] += len(rows) - len(people)
+		writes["GP Trust Level"] += len(values)
+		if not config.dry_run and values:
+			write_trust_levels(list(people), values)
+		log(f"[trust_levels] up to id {last_id} · {len(values)} levels set")
+	counts = " · ".join(f"{level} {outcomes['trust_levels', level]}" for level in trust_levels.LEVELS)
+	log(f"[trust_levels] {counts} · skipped {outcomes['trust_levels', 'skipped']}")
+
+
+def write_trust_levels(users, values, attempts=5):
+	for attempt in range(attempts):
+		frappe.db.commit()
+		try:
+			frappe.db.delete("GP Trust Level", {"name": ("in", users)})
+			frappe.db.bulk_insert("GP Trust Level", ["name", *TRUST_LEVEL_FIELDS], values)
+			frappe.db.commit()
+			return
+		except frappe.QueryDeadlockError:
+			frappe.db.rollback()
+			if attempt == attempts - 1:
+				raise
+			time.sleep(1)
+
+
+def get_trust_levels(last_id, limit):
+	user_filter, user_values = slice_filter("users.id", config.user_ids)
+	return run_query(
+		f"""
+		select users.id, users.trust_level, users.manual_locked_trust_level
+		from users
+		where users.id > 0 and not users.staged and users.id > %s {user_filter}
+		order by users.id asc
+		limit %s
+	""",
+		(last_id, *user_values, limit),
+	)
+
+
+def users_with_levels(users):
+	if not users:
+		return set()
+	roles = frappe.get_all(
+		"Has Role",
+		filters={"parenttype": "User", "parent": ("in", users), "role": ("in", [*LEVEL_ROLES, *ADMIN_ROLES])},
+		fields=["parent", "role"],
+	)
+	members = {row.parent for row in roles if row.role in LEVEL_ROLES}
+	admins = {row.parent for row in roles if row.role in ADMIN_ROLES} | {"Administrator"}
+	return members - admins
+
+
+def local_time(column):
+	return f"({column} at time zone 'UTC')::timestamp"
+
+
+def get_topics_batch(last_id, limit):
+	batch.clear()
+	topics = get_topics(last_id, limit)
+	if topics:
+		topic_ids = tuple(topic.id for topic in topics)
+		comments = get_comments(topic_ids)
+		post_ids = tuple([topic.post_id for topic in topics] + [comment.id for comment in comments])
+		batch.comments = group_by(comments, "topic_id")
+		batch.likes = group_by(get_likes(post_ids), "post_id")
+		batch.visits = group_by(get_visits(topic_ids), "topic_id")
+		batch.tags = group_by(get_topic_tags(topic_ids), "topic_id")
+		batch.subscriptions = group_by(get_topic_subscriptions(topic_ids), "topic_id")
+	return topics
+
+
+def group_by(rows, key):
+	groups = {}
+	for row in rows:
+		groups.setdefault(row[key], []).append(row)
+	return groups
+
+
+def get_topics(last_id, limit):
+	topic_filter, topic_values = topics_filter()
+	return run_query(
+		f"""
+		select topics.id, topics.title, topics.category_id, posts.id as post_id, posts.user_id,
+			{local_time("posts.created_at")} as creation, {local_time("posts.updated_at")} as modified,
+			posts.cooked as content
+		from topics
+		join posts on posts.topic_id = topics.id and posts.post_number = 1
+		where topics.archetype = 'regular' and topics.deleted_at is null and topics.visible
+			and topics.category_id in %s
+			and not exists (select 1 from categories where categories.topic_id = topics.id)
+			and {POST_FILTER}
+			and topics.id > %s {topic_filter}
+		order by topics.id asc
+		limit %s
+	""",
+		(tuple(get_category_ids()), last_id, *topic_values, limit),
+	)
+
+
+def get_comments(topic_ids):
+	return run_query(
+		f"""
+		select posts.id, posts.topic_id, posts.user_id, {local_time("posts.created_at")} as creation,
+			{local_time("posts.updated_at")} as modified, posts.cooked as content,
+			solved.id is not null as is_solution, solved.accepter_user_id,
+			{local_time("solved.created_at")} as solved_at
+		from posts
+		left join discourse_solved_solved_topics solved
+			on solved.answer_post_id = posts.id and solved.topic_id = posts.topic_id
+		where posts.topic_id in %s and posts.post_number > 1 and {POST_FILTER}
+		order by posts.topic_id asc, posts.post_number asc
+	""",
+		(topic_ids,),
+	)
+
+
+def get_likes(post_ids):
+	return run_query(
+		f"""
+		select post_actions.post_id, post_actions.user_id,
+			{local_time("post_actions.created_at")} as creation, reactions.reaction_value
+		from post_actions
+		left join discourse_reactions_reaction_users reaction_users
+			on reaction_users.post_id = post_actions.post_id and reaction_users.user_id = post_actions.user_id
+		left join discourse_reactions_reactions reactions on reactions.id = reaction_users.reaction_id
+		where post_actions.post_id in %s and post_actions.post_action_type_id = 2
+			and post_actions.deleted_at is null and post_actions.user_id > 0
+		union all
+		select reaction_users.post_id, reaction_users.user_id,
+			{local_time("reaction_users.created_at")} as creation, reactions.reaction_value
+		from discourse_reactions_reaction_users reaction_users
+		join discourse_reactions_reactions reactions on reactions.id = reaction_users.reaction_id
+		where reaction_users.post_id in %s and reaction_users.user_id > 0
+			and not exists (
+				select 1 from post_actions
+				where post_actions.post_id = reaction_users.post_id
+					and post_actions.user_id = reaction_users.user_id
+					and post_actions.post_action_type_id = 2 and post_actions.deleted_at is null
+			)
+		order by creation asc
+	""",
+		(post_ids, post_ids),
+	)
+
+
+def get_visits(topic_ids):
+	return run_query(
+		f"""
+		select topic_users.topic_id, topic_users.user_id,
+			{local_time("coalesce(topic_users.first_visited_at, topic_users.last_visited_at)")} as creation,
+			{local_time("topic_users.last_visited_at")} as last_visit
+		from topic_users
+		where topic_users.topic_id in %s and topic_users.user_id > 0
+			and topic_users.last_visited_at is not null
+	""",
+		(topic_ids,),
+	)
+
+
+def get_topic_tags(topic_ids):
+	return run_query(
+		"""
+		select topic_tags.topic_id, tags.name
+		from topic_tags
+		join tags on tags.id = topic_tags.tag_id
+		where topic_tags.topic_id in %s
+		order by topic_tags.topic_id asc, topic_tags.id asc
+	""",
+		(topic_ids,),
+	)
+
+
+def get_topic_subscriptions(topic_ids):
+	return run_query(
+		"""
+		select topic_users.topic_id, topic_users.user_id, topic_users.notification_level
+		from topic_users
+		where topic_users.topic_id in %s and topic_users.user_id > 0
+			and topic_users.notification_level in %s
+	""",
+		(topic_ids, tuple(TOPIC_STATES)),
+	)
+
+
+def insert_subscriptions(doc, subscriptions):
+	stamp = now()
+	rows = [
+		[user, doc.name, TOPIC_STATES[row.notification_level], stamp, stamp, user, user]
+		for row in subscriptions
+		if (user := get_user(row.user_id))
+	]
+	bulk_insert(
+		"GP Discussion Subscription",
+		["user", "discussion", "state", "creation", "modified", "owner", "modified_by"],
+		rows,
+	)
+
+
+def migrate_topic(topic):
+	project = get_project(topic.category_id)
+	if not project:
+		frappe.throw(f"Category {topic.category_id} is not migrated")
+	space = get_space(project)
+	owner = get_author(topic.user_id)
+	full_title = topic.title.strip()
+	title = shorten_title(full_title)
+	content = topic.content
+	if title != full_title:
+		content = f"<p><strong>{escape(full_title)}</strong></p>{content}"
+	doc = frappe.get_doc(
+		doctype="GP Discussion",
+		title=title,
+		slug=url_safe_slug(title),
+		project=project,
+		team=space.team,
+		creation=topic.creation,
+		modified=topic.modified,
+		owner=owner,
+		modified_by=owner,
+	)
+	set_new_name(doc)
+	doc.content = convert_html(content, doc, space.private)
+	add_tags(doc, [tag.name for tag in batch.tags.get(topic.id, [])])
+	comments = [
+		comment_doc
+		for comment in batch.comments.get(topic.id, [])
+		if (comment_doc := run_row("comments", comment.id, partial(migrate_comment, doc, space, comment)))
+	]
+	doc.update(get_discussion_meta(doc, comments))
+	db_insert(doc)
+	for row in doc.tags:
+		db_insert(row)
+	insert_reactions(doc, topic.post_id)
+	insert_visits(doc, topic.id)
+	insert_subscriptions(doc, batch.subscriptions.get(topic.id, []))
+	log_discourse_map(doc, "topics", topic.id)
+
+
+def shorten_title(title):
+	if len(title) <= TITLE_LENGTH:
+		return title
+	return title[: TITLE_LENGTH - 1].rsplit(" ", 1)[0].rstrip(" ,.;:-") + "…"
+
+
+def add_tags(doc, labels):
+	if not labels:
+		return
+	chips = []
+	for label in labels:
+		tag = get_tag(label)
+		chips.append(
+			f'<span data-tag-id="{escape(str(tag))}" data-tag-label="{escape(label)}" class="tag-item">'
+			f"#{escape(label)}</span>"
+		)
+		doc.append(
+			"tags",
+			{
+				"tag": tag,
+				"label": label,
+				"creation": doc.creation,
+				"modified": doc.modified,
+				"owner": doc.owner,
+				"modified_by": doc.owner,
+			},
+		)
+	doc.content = f"{doc.content}<p>{' '.join(chips)}</p>"
+
+
+def get_tag(label):
+	if label not in tag_ids:
+		name = frappe.db.get_value("GP Tag", {"label": label}, "name")
+		if not name:
+			tag = frappe.get_doc(doctype="GP Tag", label=label)
+			insert(tag, ignore_permissions=True)
+			name = tag.name or f"dry-run:tag:{label}"
+		remember(tag_ids, label, name)
+	return tag_ids[label]
+
+
+def migrate_comment(discussion, space, comment):
+	owner = get_author(comment.user_id)
+	doc = frappe.get_doc(
+		doctype="GP Comment",
+		reference_doctype=discussion.doctype,
+		reference_name=discussion.name,
+		creation=comment.creation,
+		modified=comment.modified,
+		owner=owner,
+		modified_by=owner,
+	)
+	if comment.is_solution:
+		doc.highlighted_by = get_author(comment.accepter_user_id)
+		doc.highlighted_at = comment.solved_at
+	set_new_name(doc)
+	doc.content = convert_html(comment.content, doc, space.private)
+	db_insert(doc)
+	insert_reactions(doc, comment.id)
+	log_discourse_map(doc, "posts", comment.id)
+	return doc
+
+
+def retry_comments(topic):
+	if "mapped_posts" not in batch:
+		comment_ids = {comment.id for comments in batch.comments.values() for comment in comments}
+		batch.mapped_posts = get_mapped_ids("posts", comment_ids) if comment_ids else set()
+	missing = [
+		comment for comment in batch.comments.get(topic.id, []) if comment.id not in batch.mapped_posts
+	]
+	if not missing:
+		return
+
+	doc = frappe.get_doc("GP Discussion", get_mapped("topics", topic.id))
+	space = get_space(doc.project)
+	for comment in missing:
+		run_row("comments", comment.id, partial(migrate_comment, doc, space, comment))
+	doc.update_last_post()
+	doc.update_post_count()
+	doc.update_participants_count()
+	db_set(doc, {field: doc.get(field) for field in DISCUSSION_META_FIELDS}, update_modified=False)
+
+
+def set_new_name(doc):
+	if not config.dry_run:
+		doc.name = frappe.db.get_next_sequence_val(doc.doctype)
+
+
+def get_discussion_meta(discussion, comments):
+	last = max(comments, key=lambda comment: comment.creation) if comments else None
+	values = (
+		len(comments),
+		len({discussion.owner, *(comment.owner for comment in comments)}),
+		last and last.doctype,
+		last and last.name,
+		(last or discussion).creation,
+		(last or discussion).owner,
+	)
+	return dict(zip(DISCUSSION_META_FIELDS, values, strict=True))
+
+
+def update_discussions_count():
+	frappe.db.sql(
+		"""
+		update `tabGP Project` set discussions_count = (
+			select count(*) from `tabGP Discussion`
+			where `tabGP Discussion`.project = `tabGP Project`.name
+		)
+	"""
+	)
+
+
+def insert_reactions(doc, post_id):
+	reactions = [
+		[user, get_reaction_emoji(like), doc.doctype, doc.name, like.creation, like.creation, user, user]
+		for like in batch.likes.get(post_id, [])
+		if (user := get_user(like.user_id))
+	]
+	fields = ["user", "emoji", "reference_doctype", "reference_name", "creation", "modified", "owner"]
+	bulk_insert("GP Reaction", [*fields, "modified_by"], reactions)
+
+
+def get_reaction_emoji(like):
+	return (like.reaction_value and get_emoji(like.reaction_value)) or LIKE_EMOJI
+
+
+def insert_visits(doc, topic_id):
+	visits = [
+		[user, doc.name, visit.last_visit, visit.creation, visit.last_visit, user, user]
+		for visit in batch.visits.get(topic_id, [])
+		if (user := get_user(visit.user_id))
+	]
+	bulk_insert(
+		"GP Discussion Visit",
+		["user", "discussion", "last_visit", "creation", "modified", "modified_by", "owner"],
+		visits,
+	)
+
+
+def convert_html(html, doc, private):
 	soup = BeautifulSoup(html, "html.parser")
 	for img in soup.find_all("img", attrs={"class": "emoji"}):
 		emoji_name = img.get("title", "::")[1:-1]

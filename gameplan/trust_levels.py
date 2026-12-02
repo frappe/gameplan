@@ -1,7 +1,7 @@
-"""Site-wide trust levels that mirror Discourse: New, Basic, Contributor, Regular and Leader.
+"""Site-wide trust levels that mirror Discourse: Level 0, Level 1, Level 2, Level 3 and Level 4.
 
-Decisions D103 to D132. A member earns Basic and Contributor from visits, discussions entered,
-reactions and replies, Regular from the same signals over a rolling window, and Leader only by
+Decisions D103 to D132. A member earns Level 1 and Level 2 from visits, discussions entered,
+reactions and replies, Level 3 from the same signals over a rolling window, and Level 4 only by
 hand. Levels are stored on GP Trust Level, one row a person, so the posting path reads one row
 by primary key. Requirements are checked once a day per member, when a post is accepted, and
 in a nightly job that reads only candidate rows. Every count stops at the number it needs.
@@ -19,63 +19,63 @@ import gameplan
 from gameplan.api import require_admin
 from gameplan.restrictions import active_condition, utc_now
 
-LEVELS = ("New", "Basic", "Contributor", "Regular", "Leader")
-NEW, BASIC, CONTRIBUTOR, REGULAR, LEADER = range(5)
+LEVELS = ("Level 0", "Level 1", "Level 2", "Level 3", "Level 4")
+LEVEL_0, LEVEL_1, LEVEL_2, LEVEL_3, LEVEL_4 = range(5)
 LEVEL_ACTIONS = (
 	"Level Changed",
 	"Level Locked",
 	"Level Unlocked",
-	"Regular Promotion",
-	"Regular Demotion",
+	"Level 3 Promotion",
+	"Level 3 Demotion",
 	"Starting Level",
 )
 REMOVAL_ACTIONS = ("Ban", "Suspend", "Silence")
 # Setting: (default, smallest, largest).
 REQUIREMENTS = {
-	"basic_entered": (5, 0, 1000),
-	"basic_days": (2, 0, 1000),
-	"basic_accepted": (1, 0, 1000),
-	"contributor_days": (15, 0, 1000),
-	"contributor_given": (1, 0, 1000),
-	"contributor_received": (1, 0, 1000),
-	"contributor_replied": (3, 0, 1000),
-	"contributor_entered": (20, 0, 1000),
-	"regular_window": (100, 30, 365),
-	"regular_days": (50, 0, 365),
-	"regular_replied": (10, 0, 1000),
-	"regular_entered_percent": (25, 0, 100),
-	"regular_entered_max": (500, 0, 5000),
-	"regular_given": (30, 0, 1000),
-	"regular_received": (20, 0, 1000),
-	"regular_received_users": (5, 0, 1000),
-	"regular_max_removed": (5, 0, 1000),
-	"regular_restriction_days": (180, 0, 3650),
-	"regular_grace_days": (14, 0, 365),
+	"level1_entered": (5, 0, 1000),
+	"level1_days": (2, 0, 1000),
+	"level1_accepted": (1, 0, 1000),
+	"level2_days": (15, 0, 1000),
+	"level2_given": (1, 0, 1000),
+	"level2_received": (1, 0, 1000),
+	"level2_replied": (3, 0, 1000),
+	"level2_entered": (20, 0, 1000),
+	"level3_window": (100, 30, 365),
+	"level3_days": (50, 0, 365),
+	"level3_replied": (10, 0, 1000),
+	"level3_entered_percent": (25, 0, 100),
+	"level3_entered_max": (500, 0, 5000),
+	"level3_given": (30, 0, 1000),
+	"level3_received": (20, 0, 1000),
+	"level3_received_users": (5, 0, 1000),
+	"level3_max_removed": (5, 0, 1000),
+	"level3_restriction_days": (180, 0, 3650),
+	"level3_grace_days": (14, 0, 365),
 }
-# Posting limits for New and Basic, as in Discourse's newuser_* and tl1_* settings (D134).
-# Zero means none allowed. Basic's first-day quotas may not be lower than New's (D135).
+# Posting limits for Level 0 and Level 1, as in Discourse's newuser_* and tl1_* settings (D134).
+# Zero means none allowed. Level 1's first-day quotas may not be lower than Level 0's (D135).
 LIMITS = {
-	"new_first_day_discussions": (3, 0, 1000),
-	"new_first_day_replies": (10, 0, 1000),
-	"new_replies_per_discussion": (3, 0, 1000),
-	"new_max_links": (2, 0, 100),
-	"new_max_media": (5, 0, 100),
-	"new_max_attachments": (0, 0, 100),
-	"new_max_mentions": (2, 0, 100),
-	"basic_first_day_discussions": (6, 0, 1000),
-	"basic_first_day_replies": (30, 0, 1000),
+	"level0_first_day_discussions": (3, 0, 1000),
+	"level0_first_day_replies": (10, 0, 1000),
+	"level0_replies_per_discussion": (3, 0, 1000),
+	"level0_max_links": (2, 0, 100),
+	"level0_max_media": (5, 0, 100),
+	"level0_max_attachments": (0, 0, 100),
+	"level0_max_mentions": (2, 0, 100),
+	"level1_first_day_discussions": (6, 0, 1000),
+	"level1_first_day_replies": (30, 0, 1000),
 }
 # The level an account starts at, as in Discourse's default_trust_level and
-# default_invitee_trust_level (D138). Regular and Leader are never a starting level.
+# default_invitee_trust_level (D138). Level 3 and Level 4 are never a starting level.
 STARTING_LEVELS = {
-	"new_start_level": (NEW, NEW, CONTRIBUTOR),
-	"invited_start_level": (BASIC, NEW, CONTRIBUTOR),
+	"signup_start_level": (LEVEL_0, LEVEL_0, LEVEL_2),
+	"invited_start_level": (LEVEL_1, LEVEL_0, LEVEL_2),
 }
 # How many times the daily reaction, edit and report limits each level gets (D137).
 MULTIPLIERS = {
-	"contributor_daily_multiplier": (1.5, 1, 5),
-	"regular_daily_multiplier": (2, 1, 5),
-	"leader_daily_multiplier": (3, 1, 5),
+	"level2_daily_multiplier": (1.5, 1, 5),
+	"level3_daily_multiplier": (2, 1, 5),
+	"level4_daily_multiplier": (3, 1, 5),
 }
 SETTINGS = {**REQUIREMENTS, **LIMITS, **STARTING_LEVELS}
 ALL_SETTINGS = {**SETTINGS, **MULTIPLIERS}
@@ -95,10 +95,10 @@ def clock():
 def config():
 	doc = frappe.get_cached_doc("GP Trust Settings")
 	# A field added after the settings were saved has no stored value yet: use its default,
-	# since zero would refuse every post for the New limits.
+	# since zero would refuse every post for the Level 0 limits.
 	return frappe._dict(
 		# The demo replay posts as brand-new accounts, so levels stay out of its way.
-		enabled=cint(doc.enabled) and not frappe.flags.seeding_demo,
+		enabled=cint(doc.enabled and not frappe.flags.seeding_demo),
 		**{
 			field: default if doc.get(field) is None else cint(doc.get(field))
 			for field, (default, _, _) in SETTINGS.items()
@@ -145,7 +145,7 @@ def ensure_row(user):
 	cfg = config()
 	earned = early_level(user, cfg)
 	invited = is_invited(user)
-	start = cfg.invited_start_level if invited else cfg.new_start_level
+	start = cfg.invited_start_level if invited else cfg.signup_start_level
 	level = max(earned, start)
 	try:
 		frappe.get_doc(doctype="GP Trust Level", user=user, level=level).insert(ignore_permissions=True)
@@ -156,7 +156,7 @@ def ensure_row(user):
 		if start > earned:
 			# Record why a member who has done nothing yet is above New (D138).
 			reason = "Invited account" if invited else "New account"
-			log_level(user, "Starting Level", reason, NEW, level)
+			log_level(user, "Starting Level", reason, LEVEL_0, level)
 	row = stored_row(user)
 	row.level = cint(row.level)
 	return row
@@ -323,7 +323,7 @@ def restricted(user, since=None):
 
 
 def entered_needed(cfg, since):
-	"""Regular needs a share of the discussions started site-wide in the window, up to a cap."""
+	"""Level 3 needs a share of the discussions started site-wide in the window, up to a cap."""
 	key = f"gameplan:trust:discussions_since:{since.date()}"
 	started = frappe.cache.get_value(key)
 	if started is None:
@@ -339,7 +339,7 @@ def entered_needed(cfg, since):
 			.run()[0][0]
 		)
 		frappe.cache.set_value(key, started, expires_in_sec=3600)
-	return min(math.ceil(cint(started) * cfg.regular_entered_percent / 100), cfg.regular_entered_max)
+	return min(math.ceil(cint(started) * cfg.level3_entered_percent / 100), cfg.level3_entered_max)
 
 
 # Requirements ---------------------------------------------------------------------------------
@@ -355,33 +355,33 @@ def requirements(user, level, cfg, *, now=None):
 		actual = count(required)
 		return {"key": key, "required": required, "actual": actual, "met": actual >= required}
 
-	if level == BASIC:
-		yield at_least("entered", cfg.basic_entered, lambda n: entered(user, n))
-		yield at_least("days", cfg.basic_days, lambda n: visit_days(user, n))
-		yield at_least("accepted", cfg.basic_accepted, lambda n: accepted(user, n))
-	elif level == CONTRIBUTOR:
-		yield at_least("days", cfg.contributor_days, lambda n: visit_days(user, n))
-		yield at_least("given", cfg.contributor_given, lambda n: given(user, n))
-		yield at_least("received", cfg.contributor_received, lambda n: received(user, n))
-		yield at_least("replied", cfg.contributor_replied, lambda n: replied(user, n))
-		yield at_least("entered", cfg.contributor_entered, lambda n: entered(user, n))
-	elif level == REGULAR:
+	if level == LEVEL_1:
+		yield at_least("entered", cfg.level1_entered, lambda n: entered(user, n))
+		yield at_least("days", cfg.level1_days, lambda n: visit_days(user, n))
+		yield at_least("accepted", cfg.level1_accepted, lambda n: accepted(user, n))
+	elif level == LEVEL_2:
+		yield at_least("days", cfg.level2_days, lambda n: visit_days(user, n))
+		yield at_least("given", cfg.level2_given, lambda n: given(user, n))
+		yield at_least("received", cfg.level2_received, lambda n: received(user, n))
+		yield at_least("replied", cfg.level2_replied, lambda n: replied(user, n))
+		yield at_least("entered", cfg.level2_entered, lambda n: entered(user, n))
+	elif level == LEVEL_3:
 		now = now or utc_now()
-		since = now - timedelta(days=cfg.regular_window)
-		yield at_least("days", cfg.regular_days, lambda n: visit_days(user, n, since))
-		yield at_least("replied", cfg.regular_replied, lambda n: replied(user, n, since))
+		since = now - timedelta(days=cfg.level3_window)
+		yield at_least("days", cfg.level3_days, lambda n: visit_days(user, n, since))
+		yield at_least("replied", cfg.level3_replied, lambda n: replied(user, n, since))
 		yield at_least("entered", entered_needed(cfg, since), lambda n: entered(user, n, since))
-		yield at_least("given", cfg.regular_given, lambda n: given(user, n, since))
-		yield at_least("received", cfg.regular_received, lambda n: received(user, n, since))
+		yield at_least("given", cfg.level3_given, lambda n: given(user, n, since))
+		yield at_least("received", cfg.level3_received, lambda n: received(user, n, since))
 		yield at_least(
 			"received_users",
-			cfg.regular_received_users,
+			cfg.level3_received_users,
 			lambda n: received(user, n, since, distinct=True),
 		)
-		most = cfg.regular_max_removed
+		most = cfg.level3_max_removed
 		actual = removed(user, most + 1, since)
 		yield {"key": "removed", "required": most, "actual": actual, "met": actual <= most}
-		clean_since = now - timedelta(days=cfg.regular_restriction_days)
+		clean_since = now - timedelta(days=cfg.level3_restriction_days)
 		hit = restricted(user, clean_since)
 		yield {"key": "restrictions", "required": 0, "actual": int(hit), "met": not hit}
 
@@ -391,21 +391,21 @@ def meets(user, level, cfg, *, now=None):
 
 
 def early_level(user, cfg):
-	"""New, Basic or Contributor from what the member has done. Regular comes from the nightly job."""
-	if not meets(user, BASIC, cfg):
-		return NEW
-	return CONTRIBUTOR if meets(user, CONTRIBUTOR, cfg) else BASIC
+	"""Level 0, Level 1 or Level 2 from what the member has done. Level 3 comes from the nightly job."""
+	if not meets(user, LEVEL_1, cfg):
+		return LEVEL_0
+	return LEVEL_2 if meets(user, LEVEL_2, cfg) else LEVEL_1
 
 
 # Changing a level -----------------------------------------------------------------------------
 
 
 def apply_level(row, level, cfg, *, notify=True):
-	"""Store a level, start the Regular grace period, and tell the member."""
+	"""Store a level, start the Level 3 grace period, and tell the member."""
 	previous = cint(row.level)
 	values = {"level": level, "grace_until": None}
-	if level == REGULAR:
-		values["grace_until"] = utc_now() + timedelta(days=cfg.regular_grace_days)
+	if level == LEVEL_3:
+		values["grace_until"] = utc_now() + timedelta(days=cfg.level3_grace_days)
 	frappe.db.set_value("GP Trust Level", row.name, values, update_modified=False)
 	row.update(values)
 	if notify and level != previous:
@@ -413,18 +413,18 @@ def apply_level(row, level, cfg, *, notify=True):
 
 
 MESSAGES = {
-	BASIC: "You are now Basic. You can add more links, images, files and mentions to your posts.",
-	CONTRIBUTOR: "You are now a Contributor. You can post more often.",
-	REGULAR: "You are now a Regular. Your posts skip the per-post limits.",
-	LEADER: "You are now a Leader.",
+	LEVEL_1: "You are now at Level 1. You can add more links, images, files and mentions to your posts.",
+	LEVEL_2: "You are now at Level 2. You can post more often.",
+	LEVEL_3: "You are now at Level 3. Your posts skip the per-post limits.",
+	LEVEL_4: "You are now at Level 4.",
 }
 
 
 def notify_change(user, previous, level):
 	if level > previous:
 		message = _(MESSAGES[level])
-	elif previous == REGULAR and level == CONTRIBUTOR:
-		message = _("You are now a Contributor. Keep visiting and taking part to become a Regular again.")
+	elif previous == LEVEL_3 and level == LEVEL_2:
+		message = _("You are now at Level 2. Keep visiting and taking part to reach Level 3 again.")
 	else:
 		message = _("Your trust level is now {0}.").format(_(LEVELS[level]))
 	frappe.get_doc(
@@ -449,7 +449,7 @@ def log_level(user, action, reason="", previous=None, level=None):
 
 
 def check_user(user):
-	"""Move a New or Basic member up as far as Contributor when they qualify (D123)."""
+	"""Move a Level 0 or Level 1 member up as far as Level 2 when they qualify (D123)."""
 	if not is_enabled() or not has_level(user):
 		return
 	cfg = config()
@@ -457,7 +457,7 @@ def check_user(user):
 	if not row:
 		ensure_row(user)
 		return
-	if row.locked or cint(row.level) >= CONTRIBUTOR or restricted(user):
+	if row.locked or cint(row.level) >= LEVEL_2 or restricted(user):
 		return
 	level = early_level(user, cfg)
 	if level > cint(row.level):
@@ -465,13 +465,13 @@ def check_user(user):
 
 
 def check_after_post(doc, method=None):
-	"""`after_insert` of a published discussion or reply: an accepted post can earn Basic."""
+	"""`after_insert` of a published discussion or reply: an accepted post can earn Level 1."""
 	from gameplan.approval_policy import supports_approval
 
 	if not supports_approval(doc) or not is_enabled() or not has_level(doc.owner):
 		return
 	row = stored_row(doc.owner)
-	if row and (row.locked or cint(row.level) >= CONTRIBUTOR):
+	if row and (row.locked or cint(row.level) >= LEVEL_2):
 		return
 	frappe.enqueue(check_user, queue="short", user=doc.owner, enqueue_after_commit=True, now=frappe.in_test)
 
@@ -582,8 +582,8 @@ def save_settings(enabled: int, **values):
 				_("{0} must be between {1} and {2}").format(_(doc.meta.get_label(field)), smallest, largest)
 			)
 		doc.set(field, value)
-	if cint(doc.regular_days) > cint(doc.regular_window):
-		frappe.throw(_("Days visited cannot be more than the Regular window"))
+	if cint(doc.level3_days) > cint(doc.level3_window):
+		frappe.throw(_("Days visited cannot be more than the Level 3 days to look back"))
 	check_first_day_quotas(doc)
 	check_multipliers(doc)
 	doc.enabled = 1 if cint(enabled) else 0
@@ -594,15 +594,15 @@ def save_settings(enabled: int, **values):
 
 
 def check_first_day_quotas(doc):
-	"""A promotion to Basic must never tighten a first-day quota (D135)."""
+	"""A promotion to Level 1 must never tighten a first-day quota (D135)."""
 	for what in ("discussions", "replies"):
 		new, basic = (
-			cint(doc.get(f"new_first_day_{what}")),
-			cint(doc.get(f"basic_first_day_{what}")),
+			cint(doc.get(f"level0_first_day_{what}")),
+			cint(doc.get(f"level1_first_day_{what}")),
 		)
 		if basic < new:
 			frappe.throw(
-				_("Basic can post {0} {1} on the first day, fewer than the {2} New can").format(
+				_("Level 1 can post {0} {1} on the first day, fewer than the {2} Level 0 can").format(
 					basic, _(what), new
 				)
 			)
@@ -635,10 +635,10 @@ def clean_reason(reason):
 
 @frappe.whitelist(methods=["POST"])
 def set_level(user: str, level: int, reason: str):
-	"""Set a member's level, 0 New to 4 Leader, with a reason. Global admins only."""
+	"""Set a member's level, 0 to 4, with a reason. Global admins only."""
 	level = cint(level)
-	if not NEW <= level <= LEADER:
-		frappe.throw(_("Choose a level from 0 New to 4 Leader"))
+	if not LEVEL_0 <= level <= LEVEL_4:
+		frappe.throw(_("Choose a level from 0 to 4"))
 	reason = clean_reason(reason)
 	check_target(user)
 	row = ensure_row(user)
@@ -665,8 +665,8 @@ def set_lock(user: str, locked: int, reason: str):
 # Reading --------------------------------------------------------------------------------------
 
 PAGE = 50
-# The level a member works toward. A Regular works to keep Regular. Leader has nothing next.
-NEXT = {NEW: BASIC, BASIC: CONTRIBUTOR, CONTRIBUTOR: REGULAR, REGULAR: REGULAR}
+# The level a member works toward. A Level 3 member works to keep Level 3. Level 4 has nothing next.
+NEXT = {LEVEL_0: LEVEL_1, LEVEL_1: LEVEL_2, LEVEL_2: LEVEL_3, LEVEL_3: LEVEL_3}
 
 
 def progress(user, row, cfg):
@@ -677,15 +677,15 @@ def progress(user, row, cfg):
 		"locked": cint(row.locked),
 		"grace_until": row.grace_until,
 		"target": target,
-		"window": cfg.regular_window,
-		"restriction_days": cfg.regular_restriction_days,
+		"window": cfg.level3_window,
+		"restriction_days": cfg.level3_restriction_days,
 		"requirements": [] if target is None else list(requirements(user, target, cfg)),
 	}
 
 
 @frappe.whitelist(methods=["POST"])
 def my_level():
-	"""Return the caller's own level and each requirement of the next one, or of keeping Regular."""
+	"""Return the caller's own level and each requirement of the next one, or of keeping Level 3."""
 	user = frappe.session.user
 	if gameplan.is_anonymous(user):
 		frappe.throw(_("Sign in to see your level"), frappe.PermissionError)
@@ -725,7 +725,7 @@ def member_levels(level: str = "", query: str = "", after: str = ""):
 		rows = rows.where(Level.name.isnull())
 	elif level != "":
 		if not str(level).isdigit() or int(level) >= len(LEVELS):
-			frappe.throw(_("Choose a level from 0 New to 4 Leader"))
+			frappe.throw(_("Choose a level from 0 to 4"))
 		rows = rows.where(Level.level == cint(level))
 	query = (query or "").strip()
 	if query:
@@ -765,7 +765,7 @@ def level_condition(user, level):
 	if level == "pending":
 		return holders & user.notin(frappe.qb.from_(Level).select(Level.name))
 	if not str(level).isdigit() or int(level) >= len(LEVELS):
-		frappe.throw(_("Choose a level from 0 New to 4 Leader"))
+		frappe.throw(_("Choose a level from 0 to 4"))
 	return holders & user.isin(frappe.qb.from_(Level).select(Level.name).where(Level.level == cint(level)))
 
 
@@ -827,15 +827,15 @@ def community_levels(community: str):
 
 
 def nightly():
-	"""Daily: promote Contributors to Regular and recheck Regulars (D106, D119)."""
+	"""Daily: promote Level 2 members to Level 3 and recheck Level 3 members (D106, D119)."""
 	if not is_enabled():
 		return
-	frappe.enqueue(promote_regulars, queue="long", now=frappe.in_test)
-	frappe.enqueue(recheck_regulars, queue="long", now=frappe.in_test)
+	frappe.enqueue(promote_to_level_3, queue="long", now=frappe.in_test)
+	frappe.enqueue(recheck_level_3, queue="long", now=frappe.in_test)
 
 
-def promote_regulars(after="", budget=TIME_BUDGET):
-	"""Promote Contributors who visited since yesterday and now meet every Regular requirement."""
+def promote_to_level_3(after="", budget=TIME_BUDGET):
+	"""Promote Level 2 members who visited since yesterday and now meet every Level 3 requirement."""
 	cfg = config()
 	if not cfg.enabled:
 		return
@@ -849,9 +849,7 @@ def promote_regulars(after="", budget=TIME_BUDGET):
 			.on(Day.user == Level.user)
 			.select(Level.user)
 			.distinct()
-			.where(
-				(Level.level == CONTRIBUTOR) & (Level.locked == 0) & (Level.user > after) & (Day.day >= since)
-			)
+			.where((Level.level == LEVEL_2) & (Level.locked == 0) & (Level.user > after) & (Day.day >= since))
 			.orderby(Level.user)
 			.limit(JOB_BATCH)
 			.run(pluck=True)
@@ -862,24 +860,26 @@ def promote_regulars(after="", budget=TIME_BUDGET):
 		if (
 			row
 			and not row.locked
-			and cint(row.level) == CONTRIBUTOR
+			and cint(row.level) == LEVEL_2
 			and not restricted(user)
-			and meets(user, REGULAR, cfg)
+			and meets(user, LEVEL_3, cfg)
 		):
-			apply_level(row, REGULAR, cfg)
-			log_level(user, "Regular Promotion", "", CONTRIBUTOR, REGULAR)
+			apply_level(row, LEVEL_3, cfg)
+			log_level(user, "Level 3 Promotion", "", LEVEL_2, LEVEL_3)
 
 	in_slices(
 		candidates,
 		promote,
-		lambda after: frappe.enqueue(promote_regulars, queue="long", after=after, budget=CONTINUATION_BUDGET),
+		lambda after: frappe.enqueue(
+			promote_to_level_3, queue="long", after=after, budget=CONTINUATION_BUDGET
+		),
 		after,
 		budget,
 	)
 
 
-def recheck_regulars(after="", budget=TIME_BUDGET):
-	"""Move a Regular who no longer meets the requirements to Contributor, after the grace period."""
+def recheck_level_3(after="", budget=TIME_BUDGET):
+	"""Move a Level 3 member who no longer meets the requirements to Level 2, after the grace period."""
 	cfg = config()
 	if not cfg.enabled:
 		return
@@ -890,7 +890,7 @@ def recheck_regulars(after="", budget=TIME_BUDGET):
 		return (
 			frappe.qb.from_(Level)
 			.select(Level.user)
-			.where((Level.level == REGULAR) & (Level.locked == 0) & (Level.user > after))
+			.where((Level.level == LEVEL_3) & (Level.locked == 0) & (Level.user > after))
 			.where(Level.grace_until.isnull() | (Level.grace_until <= now))
 			.orderby(Level.user)
 			.limit(JOB_BATCH)
@@ -899,18 +899,18 @@ def recheck_regulars(after="", budget=TIME_BUDGET):
 
 	def recheck(user):
 		row = stored_row(user)
-		if not row or row.locked or cint(row.level) != REGULAR:
+		if not row or row.locked or cint(row.level) != LEVEL_3:
 			return
 		if row.grace_until and get_datetime(row.grace_until) > now:
 			return
-		if not meets(user, REGULAR, cfg, now=now):
-			apply_level(row, CONTRIBUTOR, cfg)
-			log_level(user, "Regular Demotion", "", REGULAR, CONTRIBUTOR)
+		if not meets(user, LEVEL_3, cfg, now=now):
+			apply_level(row, LEVEL_2, cfg)
+			log_level(user, "Level 3 Demotion", "", LEVEL_3, LEVEL_2)
 
 	in_slices(
 		candidates,
 		recheck,
-		lambda after: frappe.enqueue(recheck_regulars, queue="long", after=after, budget=CONTINUATION_BUDGET),
+		lambda after: frappe.enqueue(recheck_level_3, queue="long", after=after, budget=CONTINUATION_BUDGET),
 		after,
 		budget,
 	)

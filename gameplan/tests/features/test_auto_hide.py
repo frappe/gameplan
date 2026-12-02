@@ -12,7 +12,7 @@ from gameplan.tests.fixtures import (
 	create_member,
 	create_space,
 )
-from gameplan.trust_levels import BASIC, LEADER, CONTRIBUTOR, NEW, REGULAR, removed
+from gameplan.trust_levels import LEVEL_0, LEVEL_1, LEVEL_2, LEVEL_3, LEVEL_4, removed
 from gameplan.trust_levels import save_settings as save_trust_settings
 
 
@@ -61,9 +61,9 @@ class AutoHideTestCase(GameplanTestCase):
 			]
 		return frappe.db.get_value("GP Report", name, ["review", "weight"], as_dict=True)
 
-	def hide_with_regulars(self, doc=None):
+	def hide_with_level_3(self, doc=None):
 		for user in self.reporters[:2]:
-			self.give_level(user, REGULAR)
+			self.give_level(user, LEVEL_3)
 		self.report(self.reporters[0], doc)
 		return self.report(self.reporters[1], doc).review
 
@@ -89,9 +89,9 @@ class AutoHideTestCase(GameplanTestCase):
 
 class TestWeights(AutoHideTestCase):
 	def test_reports_hide_a_post_when_their_level_weights_reach_the_threshold(self):
-		self.give_level(self.reporters[0], CONTRIBUTOR)
-		self.give_level(self.reporters[1], BASIC)
-		self.give_level(self.reporters[2], REGULAR)
+		self.give_level(self.reporters[0], LEVEL_2)
+		self.give_level(self.reporters[1], LEVEL_1)
+		self.give_level(self.reporters[2], LEVEL_3)
 		weights = [self.report(user).weight for user in self.reporters[:2]]
 		self.assertEqual(weights, [2, 1])
 		self.assertFalse(self.post().hidden_at)
@@ -106,9 +106,9 @@ class TestWeights(AutoHideTestCase):
 		)
 		self.assertEqual((row.report_weight, row.auto_hidden, row.status), (6, 1, "Pending"))
 
-	def test_new_and_leader_weights_follow_the_level_table(self):
-		self.give_level(self.reporters[0], NEW)
-		self.give_level(self.reporters[1], LEADER)
+	def test_level_0_and_level_4_weights_follow_the_level_table(self):
+		self.give_level(self.reporters[0], LEVEL_0)
+		self.give_level(self.reporters[1], LEVEL_4)
 		self.assertEqual(self.report(self.reporters[0]).weight, 1)
 		self.assertEqual(self.report(self.reporters[1]).weight, 3)
 
@@ -123,8 +123,8 @@ class TestWeights(AutoHideTestCase):
 		self.assertTrue(self.post().auto_hidden)
 
 	def test_only_spam_and_abuse_reports_count(self):
-		self.give_level(self.reporters[0], REGULAR)
-		self.give_level(self.reporters[1], REGULAR)
+		self.give_level(self.reporters[0], LEVEL_3)
+		self.give_level(self.reporters[1], LEVEL_3)
 		self.assertEqual(self.report(self.reporters[0], reason="Off-topic").weight, 0)
 		self.assertEqual(self.report(self.reporters[1], reason="Other").weight, 0)
 		self.assertFalse(self.post().hidden_at)
@@ -132,13 +132,13 @@ class TestWeights(AutoHideTestCase):
 
 	def test_a_lower_threshold_applies_from_the_next_report(self):
 		self.switch(True, threshold=3)
-		self.give_level(self.reporters[0], REGULAR)
+		self.give_level(self.reporters[0], LEVEL_3)
 		self.report(self.reporters[0])
 		self.assertTrue(self.post().auto_hidden)
 
 	def test_replies_hide_at_the_same_threshold(self):
 		reply = create_comment(self.discussion, content="<p>Spam reply</p>", owner=self.member)
-		self.hide_with_regulars(reply)
+		self.hide_with_level_3(reply)
 		post = self.post(reply)
 		self.assertTrue(post.hidden_at and post.auto_hidden)
 		self.assertFalse(self.post().hidden_at)
@@ -147,8 +147,8 @@ class TestWeights(AutoHideTestCase):
 class TestWhenAutoHideIsOff(AutoHideTestCase):
 	def test_reports_filed_while_the_switch_is_off_never_count(self):
 		self.switch(False)
-		self.give_level(self.reporters[0], REGULAR)
-		self.give_level(self.reporters[1], REGULAR)
+		self.give_level(self.reporters[0], LEVEL_3)
+		self.give_level(self.reporters[1], LEVEL_3)
 		self.assertEqual(self.report(self.reporters[0]).weight, 0)
 		self.switch(True)
 		review = self.report(self.reporters[1]).review
@@ -172,14 +172,14 @@ class TestWhenAutoHideIsOff(AutoHideTestCase):
 
 	def test_posts_by_community_staff_are_never_hidden_automatically(self):
 		staff_post = create_discussion("Staff post", self.space, owner=self.outsider)
-		review = self.hide_with_regulars(staff_post)
+		review = self.hide_with_level_3(staff_post)
 		self.assertFalse(self.post(staff_post).hidden_at)
 		self.assertEqual(frappe.db.get_value("GP Review", review, "status"), "Pending")
 
 
 class TestDecisions(AutoHideTestCase):
 	def test_the_system_hides_the_post_and_tells_the_author_without_naming_reporters(self):
-		self.hide_with_regulars()
+		self.hide_with_level_3()
 		log = frappe.get_last_doc(
 			"GP Moderation Log", filters={"discussion": str(self.discussion.name), "action": "Auto Hide"}
 		)
@@ -190,7 +190,7 @@ class TestDecisions(AutoHideTestCase):
 		self.assertNotIn("Reporter", notice)
 
 	def test_review_detail_shows_the_hidden_original_and_each_weight(self):
-		review = self.hide_with_regulars()
+		review = self.hide_with_level_3()
 		with self.as_user(self.outsider):
 			data = detail(self.community.name, review)
 		self.assertEqual(data["current"]["content"], "<p>Spam body</p>")
@@ -201,7 +201,7 @@ class TestDecisions(AutoHideTestCase):
 
 	def test_hidden_posts_come_first_in_the_pending_queue(self):
 		other = create_discussion("Later report", self.space, owner=self.member)
-		review = self.hide_with_regulars()
+		review = self.hide_with_level_3()
 		self.report(self.reporters[2], other)
 		with self.as_user(self.outsider):
 			items = queue(self.community.name)["items"]
@@ -211,7 +211,7 @@ class TestDecisions(AutoHideTestCase):
 		self.assertEqual(items[0].discussion_title, "Buy cheap pills")
 
 	def test_dismiss_restores_the_post_and_it_never_hides_automatically_again(self):
-		review = self.hide_with_regulars()
+		review = self.hide_with_level_3()
 		self.decide(review, "Dismiss", "Not spam")
 		post = self.post()
 		self.assertFalse(post.hidden_at or post.auto_hidden)
@@ -219,14 +219,14 @@ class TestDecisions(AutoHideTestCase):
 		self.assertEqual(frappe.db.get_value("GP Review", review, "decision"), "Dismiss")
 		self.assertIn("made it visible again", self.moderation_notices()[-1])
 
-		self.give_level(self.reporters[2], REGULAR)
-		self.give_level(self.reporters[3], REGULAR)
+		self.give_level(self.reporters[2], LEVEL_3)
+		self.give_level(self.reporters[3], LEVEL_3)
 		self.report(self.reporters[2])
 		self.report(self.reporters[3])
 		self.assertFalse(self.post().hidden_at)
 
 	def test_hide_keeps_the_post_hidden_and_then_counts_against_the_author(self):
-		review = self.hide_with_regulars()
+		review = self.hide_with_level_3()
 		since = frappe.utils.add_days(frappe.utils.now(), -1)
 		self.assertEqual(removed(self.member.name, 5, since), 0)
 		self.decide(review, "Hide", "Spam confirmed")
@@ -238,13 +238,13 @@ class TestDecisions(AutoHideTestCase):
 		self.assertEqual(len(self.moderation_notices()), 1)
 
 	def test_uphold_keeps_the_post_hidden(self):
-		review = self.hide_with_regulars()
+		review = self.hide_with_level_3()
 		self.decide(review, "Uphold")
 		self.assertTrue(self.post().hidden_at)
 		self.assertEqual(self.post().auto_hidden, 0)
 
 	def test_delete_spam_removes_the_post_as_spam(self):
-		review = self.hide_with_regulars()
+		review = self.hide_with_level_3()
 		self.decide(review, "Delete Spam", "Spam")
 		post = self.post()
 		self.assertTrue(post.spam_removed_at)
@@ -255,7 +255,7 @@ class TestDecisions(AutoHideTestCase):
 		self.assertEqual(self.post().content, "<p>Spam body</p>")
 
 	def test_restoring_from_the_post_closes_the_review_with_the_reason(self):
-		review = self.hide_with_regulars()
+		review = self.hide_with_level_3()
 		with self.as_user(self.outsider):
 			frappe.get_doc("GP Discussion", self.discussion.name).restore("Fine after all")
 		row = frappe.db.get_value("GP Review", review, ["status", "decision", "decision_note"], as_dict=True)
@@ -265,7 +265,7 @@ class TestDecisions(AutoHideTestCase):
 		self.assertIn("made it visible again", self.moderation_notices()[-1])
 
 	def test_editing_does_not_unhide_the_post(self):
-		self.hide_with_regulars()
+		self.hide_with_level_3()
 		with self.as_user(self.member), self.assertRaises(frappe.PermissionError):
 			doc = frappe.get_doc("GP Discussion", self.discussion.name)
 			doc.content = "<p>Edited</p>"
@@ -292,8 +292,8 @@ class TestMoves(AutoHideTestCase):
 	def test_a_moved_discussion_keeps_its_weight_and_is_checked_in_its_new_community(self):
 		self.switch(False)
 		self.switch(True)
-		self.give_level(self.reporters[0], REGULAR)
-		self.give_level(self.reporters[1], REGULAR)
+		self.give_level(self.reporters[0], LEVEL_3)
+		self.give_level(self.reporters[1], LEVEL_3)
 		self.switch(True, threshold=30)
 		self.report(self.reporters[0])
 		self.report(self.reporters[1])

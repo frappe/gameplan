@@ -655,8 +655,8 @@ def can_edit_content(user, doc):
 
 # Forum mode (D136) ----------------------------------------------------------------------------
 # While "Only trusted members manage other people's posts" is on, a discussion, reply or poll in
-# a space follows Discourse: the author edits and closes their own post, Regulars retitle and
-# move, and Leaders, Community staff and global admins do everything. Pages and tasks stay
+# a space follows Discourse: the author edits and closes their own post, Level 3 members retitle and
+# move, and Level 4 members, Community staff and global admins do everything. Pages and tasks stay
 # editable by every member.
 
 MANAGED_DOCTYPES = {"GP Discussion", "GP Comment", "GP Poll"}
@@ -685,25 +685,25 @@ def post_actions(user, doc) -> set:
 		return set(POST_ACTIONS)
 	if get_doc_value(doc, "owner") == user:
 		return {"edit", "retitle", "close"}
-	from gameplan.trust_levels import REGULAR
+	from gameplan.trust_levels import LEVEL_3
 
-	if not gameplan.is_guest(user) and trust_level(user) >= REGULAR:
+	if not gameplan.is_guest(user) and trust_level(user) >= LEVEL_3:
 		return {"retitle"}
 	return set()
 
 
 def manages_posts(user, doc) -> bool:
-	"""Global admins, the Community's staff and Leaders manage everyone's posts in forum mode."""
+	"""Global admins, the Community's staff and Level 4 members manage everyone's posts in forum mode."""
 	if gameplan.is_anonymous(user) or gameplan.is_guest(user):
 		return False
 	if is_global_admin(user):
 		return True
-	from gameplan.trust_levels import LEADER
+	from gameplan.trust_levels import LEVEL_4
 
 	project = get_content_project(doc)
 	if project and can_moderate_space(user, project):
 		return True
-	return trust_level(user) >= LEADER
+	return trust_level(user) >= LEVEL_4
 
 
 def can_retitle(user, doc) -> bool:
@@ -717,7 +717,7 @@ def can_retitle(user, doc) -> bool:
 
 
 def can_reply_when_closed(user, discussion) -> bool:
-	"""In forum mode, Leaders, Community staff and global admins may reply in a closed discussion."""
+	"""In forum mode, Level 4 members, Community staff and global admins may reply in a closed discussion."""
 	return forum_mode() and manages_posts(user, discussion)
 
 

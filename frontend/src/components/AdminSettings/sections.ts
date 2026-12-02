@@ -1,4 +1,4 @@
-import { SETTING_GROUPS } from '@/data/trustLevels'
+import { LEVEL_NAMES, SETTING_GROUPS } from '@/data/trustLevels'
 
 export type AdminSettingType =
   | 'switch'
@@ -371,7 +371,7 @@ export const adminSections: AdminSection[] = [
             type: 'switch',
             default: false,
             description:
-              'For forums. Authors edit and close their own posts, Regulars can retitle and move, and Leaders and Community staff can edit, close and pin any post. Off, every member can do all of this',
+              'For forums. Authors edit and close their own posts, Level 3 members can retitle and move, and Level 4 members and Community staff can edit, close and pin any post. Off, every member can do all of this',
           },
         ],
       },
@@ -439,12 +439,7 @@ export const adminSections: AdminSection[] = [
             label: 'Who can start a conversation',
             type: 'select',
             default: 'All members',
-            options: [
-              'All members',
-              'Basic trust level and up',
-              'Contributor trust level and up',
-              'Community staff and up',
-            ],
+            options: ['All members', 'Level 1 and up', 'Level 2 and up', 'Community staff and up'],
             parent: 'direct_messages_enabled',
           },
           {
@@ -453,7 +448,7 @@ export const adminSections: AdminSection[] = [
             type: 'select',
             default: 'All members',
             options: roles,
-            description: 'Who can use @everyone to notify every member. New accounts never can',
+            description: 'Who can use @everyone to notify every member. Level 0 accounts never can',
           },
           {
             key: 'search_enabled',
@@ -483,7 +478,7 @@ export const adminSections: AdminSection[] = [
     label: 'Trust levels',
     icon: 'lucide-signal',
     keywords:
-      'trust levels new basic contributor regular leader limits first day links images mentions starting invited daily multiplier',
+      'trust levels level 0 1 2 3 4 new basic contributor regular leader limits first day links images mentions starting invited daily multiplier',
     groups: [
       {
         settings: [
@@ -504,8 +499,8 @@ export const adminSections: AdminSection[] = [
                   label,
                   type: 'number',
                   default: 0,
-                  // The New limits still apply to Guests in public Spaces while levels are off.
-                  parent: group.title === 'New' ? undefined : `${trustPrefix}enabled`,
+                  // The Level 0 limits still apply to Guests in public Spaces while levels are off.
+                  parent: group.title === LEVEL_NAMES[0] ? undefined : `${trustPrefix}enabled`,
                   inline: true,
                 }),
               ),

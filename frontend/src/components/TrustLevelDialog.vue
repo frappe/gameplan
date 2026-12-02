@@ -63,7 +63,7 @@ const reason = ref('')
 const saving = ref(false)
 const error = ref<unknown>(null)
 const levelOptions = LEVEL_NAMES.map((name, index) => ({
-  label: `${index} ${name}`,
+  label: name,
   value: String(index),
 }))
 const title = computed(() =>

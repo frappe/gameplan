@@ -120,7 +120,7 @@
    "fieldname": "direct_message_role",
    "fieldtype": "Select",
    "label": "Who can start a conversation",
-   "options": "All members\nBasic trust level and up\nContributor trust level and up\nCommunity staff and up"
+   "options": "All members\nLevel 1 and up\nLevel 2 and up\nCommunity staff and up"
   },
   {
    "default": "All members",
@@ -142,7 +142,7 @@
   },
   {
    "default": "0",
-   "description": "Others can still reply and react. Authors edit and close their own posts, Regulars retitle and move, and Leaders and Community staff edit, close and pin any post.",
+   "description": "Others can still reply and react. Authors edit and close their own posts, Level 3 members retitle and move, and Level 4 members and Community staff edit, close and pin any post.",
    "fieldname": "restrict_content_management",
    "fieldtype": "Check",
    "label": "Only trusted members manage other people's posts"

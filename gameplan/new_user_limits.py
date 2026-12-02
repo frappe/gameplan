@@ -1,11 +1,11 @@
 # Copyright (c) 2026, Frappe Technologies Pvt. Ltd. and Contributors
 # MIT License. See license.txt
 
-"""Discourse-style posting safeguards for public-only Gameplan Guests, New and Basic members.
+"""Discourse-style posting safeguards for public-only Gameplan Guests, Level 0 and Level 1 members.
 
-Public-only Guests and New members outside the Communities they help run (D116) get first-day
+Public-only Guests and Level 0 members outside the Communities they help run (D116) get first-day
 quotas, a cap on replies in someone else's discussion, and per-post limits. Public-only Guests
-also get a 24-hour own-post edit window. Basic members get only higher first-day quotas. Global
+also get a 24-hour own-post edit window. Level 1 members get only higher first-day quotas. Global
 admins set every number on the trust levels page (D134). Each limit is checked on its own, so
 these stack with the site posting rate and content caps and the strictest wins (D135).
 Validation hooks cover every save route.
@@ -21,7 +21,8 @@ import gameplan
 
 FIRST_DAY = timedelta(hours=24)
 EDIT_WINDOW = timedelta(hours=24)
-NEW, BASIC = "New", "Basic"
+# Which limits apply, named by the settings prefix of that level.
+TIER_0, TIER_1 = "level0", "level1"
 
 # The doctypes a Gameplan Guest may create (permissions.GUEST_CREATABLE_DOCTYPES), and the
 # fields whose change is an edit of the post. Reactions and votes are not edits.
@@ -37,10 +38,10 @@ POST_COUNTER_FIELDS = {
 }
 # count_post_contents key, setting, singular, plural.
 PER_POST_LIMITS = (
-	("links", "new_max_links", "link", "links"),
-	("media", "new_max_media", "image or video", "images or videos"),
-	("files", "new_max_attachments", "file", "files"),
-	("mentions", "new_max_mentions", "mention", "mentions"),
+	("links", "level0_max_links", "link", "links"),
+	("media", "level0_max_media", "image or video", "images or videos"),
+	("files", "level0_max_attachments", "file", "files"),
+	("mentions", "level0_max_mentions", "mention", "mentions"),
 )
 EVERYONE_MENTION = "_everyone_"
 
@@ -59,7 +60,7 @@ def check_new_user_limits(doc, method=None):
 	limits = settings()
 	if doc.is_new():
 		check_first_day(posted, doc, tier, limits)
-	if tier != NEW:
+	if tier != TIER_0:
 		return
 	if doc.is_new():
 		check_replies_in_discussion(user, doc, limits)
@@ -86,26 +87,25 @@ def level(user):
 
 
 def is_counted(user) -> bool:
-	"""Whose first-day posts are counted: the counter carries over from New to Basic."""
-	from gameplan.trust_levels import BASIC as BASIC_LEVEL
+	"""Whose first-day posts are counted: the counter carries over from Level 0 to Level 1."""
+	from gameplan.trust_levels import LEVEL_1
 
 	if gameplan.is_guest(user):
 		return True
 	found = level(user)
-	return found is not None and found <= BASIC_LEVEL
+	return found is not None and found <= LEVEL_1
 
 
 def limited_as(user, doc):
-	"""Which limits `user` gets on `doc`: New, Basic, or None."""
-	from gameplan.trust_levels import BASIC as BASIC_LEVEL
-	from gameplan.trust_levels import NEW as NEW_LEVEL
+	"""Which limits `user` gets on `doc`: Level 0, Level 1, or None."""
+	from gameplan.trust_levels import LEVEL_0, LEVEL_1
 
-	# A public-only Guest gets the New limits whatever their level.
+	# A public-only Guest gets the Level 0 limits whatever their level.
 	if is_public_only_guest(user, doc):
-		return NEW
+		return TIER_0
 	found = level(user)
-	if found in (NEW_LEVEL, BASIC_LEVEL) and outside_staff(user, doc):
-		return NEW if found == NEW_LEVEL else BASIC
+	if found in (LEVEL_0, LEVEL_1) and outside_staff(user, doc):
+		return TIER_0 if found == LEVEL_0 else TIER_1
 	return None
 
 
@@ -164,10 +164,10 @@ def check_first_day(posted, doc, tier, limits):
 	if posted is None:
 		return
 	what = "discussions" if doc.doctype == "GP Discussion" else "replies"
-	limit = limits[f"{tier.lower()}_first_day_{what}"]
+	limit = limits[f"{tier}_first_day_{what}"]
 	if cint(posted) < limit:
 		return
-	who = "New accounts" if tier == NEW else "Accounts at Basic"
+	who = "Level 0 accounts" if tier == TIER_0 else "Level 1 accounts"
 	noun = {"discussions": "discussion", "replies": "reply"}[what] if limit == 1 else what
 	allowed = f"cannot post {what}" if not limit else f"can post {limit} {noun}"
 	refuse(f"{who} {allowed} on their first day. You can post more once your account is a day old.")
@@ -179,13 +179,13 @@ def check_replies_in_discussion(user, doc, limits):
 		return
 	if frappe.db.get_value("GP Discussion", doc.reference_name, "owner") == user:
 		return
-	limit = limits.new_replies_per_discussion
+	limit = limits.level0_replies_per_discussion
 	if limit and replies_since_someone_else(user, doc.reference_name, limit) < limit:
 		return
 	if not limit:
-		refuse("New accounts cannot reply in other people's discussions.")
+		refuse("Level 0 accounts cannot reply in other people's discussions.")
 	refuse(
-		f"New accounts can post {limit} consecutive {'reply' if limit == 1 else 'replies'} in a"
+		f"Level 0 accounts can post {limit} consecutive {'reply' if limit == 1 else 'replies'} in a"
 		" discussion. You can reply again after someone else does."
 	)
 
@@ -221,14 +221,14 @@ def check_post(html, limits):
 	"""Refuse a post body that goes over any New per-post limit."""
 	counts = count_post_contents(html)
 	if counts.everyone:
-		refuse("New accounts cannot mention everyone.")
+		refuse("Level 0 accounts cannot mention everyone.")
 	for key, field, singular, plural in PER_POST_LIMITS:
 		limit = limits[field]
 		if counts[key] <= limit:
 			continue
 		if not limit:
-			refuse(f"New accounts cannot add {plural} to a post.")
-		refuse(f"New accounts can add {limit} {singular if limit == 1 else plural} per post.")
+			refuse(f"Level 0 accounts cannot add {plural} to a post.")
+		refuse(f"Level 0 accounts can add {limit} {singular if limit == 1 else plural} per post.")
 
 
 def count_post_contents(html) -> frappe._dict:
@@ -268,4 +268,4 @@ def post_changed(doc) -> bool:
 
 
 def refuse(message):
-	frappe.throw(message, NewUserLimitError, title="New account limit")
+	frappe.throw(message, NewUserLimitError, title="Trust level limit")

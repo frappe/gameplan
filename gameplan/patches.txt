@@ -59,3 +59,6 @@ gameplan.gameplan.doctype.gp_posting_settings.patches.set_content_cap_defaults
 gameplan.patches.add_scale_indexes #2026-11-12 reaction index for trust levels
 gameplan.patches.rename_member_trust_level_to_contributor #2026-11-20 also the direct message role
 gameplan.gameplan.doctype.gp_trust_settings.patches.set_new_user_limit_defaults
+gameplan.gameplan.doctype.gp_settings.patches.set_feature_defaults
+gameplan.gameplan.doctype.gp_posting_settings.patches.set_daily_limit_defaults
+gameplan.patches.rename_trust_levels_to_numbers

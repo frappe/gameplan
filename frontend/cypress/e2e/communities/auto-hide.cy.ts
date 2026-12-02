@@ -41,7 +41,7 @@ describe('Weighted auto-hide', () => {
       cy.contains('button', 'Save approval policy').click()
       cy.contains('Approval policy saved.').should('be.visible')
 
-      // A Regular counts 3 and a global admin counts 3: together they reach 6.
+      // A Level 3 member counts 3 and a global admin counts 3: together they reach 6.
       reportAs('secondMember', ids)
       reportAs('admin', ids)
 

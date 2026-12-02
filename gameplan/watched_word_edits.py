@@ -55,7 +55,7 @@ def submit(doctype: str, name: str, expected_modified: str, content: str, title:
 	if not isinstance(content, str) or not content.strip():
 		frappe.throw("Add content before submitting")
 	proposed = frappe.get_doc(doc.as_dict())
-	# A Regular in forum mode may retitle someone else's discussion but not rewrite it (D136).
+	# A Level 3 member in forum mode may retitle someone else's discussion but not rewrite it (D136).
 	body = can_edit_content(frappe.session.user, doc)
 	if body:
 		proposed.content = content
