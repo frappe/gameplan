@@ -74,16 +74,18 @@
           :readOnlyMode="readOnlyMode"
         />
       </template>
-    </div>
-
-    <div v-if="isAnonymousVisitor()" class="mb-6 flex flex-wrap justify-center gap-2">
-      <a v-if="publicPageStart() > 0" :href="publicPageLink(-1)" class="underline">Previous page</a>
-      <Button
-        v-if="comments.hasNextPage || polls.hasNextPage"
-        label="Next page of replies"
-        :href="publicPageLink(1)"
-        target="_self"
-      />
+      <!-- Inside the timeline, so its bottom padding keeps these clear of the fixed join prompt. -->
+      <div v-if="isAnonymousVisitor()" class="mb-6 flex flex-wrap justify-center gap-2">
+        <a v-if="publicPageStart() > 0" :href="publicPageLink(-1)" class="underline"
+          >Previous page</a
+        >
+        <Button
+          v-if="comments.hasNextPage || polls.hasNextPage"
+          label="Next page of replies"
+          :href="publicPageLink(1)"
+          target="_self"
+        />
+      </div>
     </div>
     <div
       v-if="readOnlyMode && isAnonymousVisitor()"
