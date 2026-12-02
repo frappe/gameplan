@@ -34,42 +34,37 @@
         </template>
       </p>
       <div v-if="group" class="mt-3 divide-y divide-outline-gray-1">
-        <section v-for="part in sections" :key="part.title" class="py-5">
+        <section v-for="part in sections" :key="part.title" class="pt-5 pb-2">
           <h3 class="text-base-medium text-ink-gray-8">{{ part.title }}</h3>
           <p v-if="part.description" class="mt-1 text-p-sm text-ink-gray-6">
             {{ part.description }}
           </p>
-          <div class="mt-3 grid grid-cols-[repeat(auto-fill,11rem)] items-end gap-x-10 gap-y-5">
-            <template v-for="[field] in part.fields" :key="field">
+          <div class="mt-1 divide-y divide-outline-gray-1">
+            <SettingsRow
+              v-for="[field] in part.fields"
+              :key="field"
+              :title="settingFor(field).label"
+              :class="{ 'unsaved-row': unsaved.includes(trustPrefix + field) }"
+            >
               <Select
                 v-if="STARTING_LEVEL_FIELDS.includes(field)"
                 :id="`admin-setting-${trustPrefix}${field}`"
+                class="w-40"
                 :model-value="String(draft[trustPrefix + field] ?? 0)"
                 :options="STARTING_LEVEL_OPTIONS"
                 @update:model-value="draft[trustPrefix + field] = Number($event)"
-              >
-                <template #label>
-                  {{ settingFor(field).label
-                  }}<span
-                    v-if="unsaved.includes(trustPrefix + field)"
-                    class="unsaved-dot"
-                    aria-hidden="true"
-                  />
-                </template>
-              </Select>
-              <AdminSettingField
+              />
+              <TextInput
                 v-else
                 :id="`admin-setting-${trustPrefix}${field}`"
                 v-model="draft[trustPrefix + field]"
-                :setting="settingFor(field)"
-                :unsaved="unsaved.includes(trustPrefix + field)"
-                field
+                class="w-24"
                 type="number"
                 :step="field.endsWith('_multiplier') ? 0.1 : 1"
                 :min="ranges[field]?.[0]"
                 :max="ranges[field]?.[1]"
               />
-            </template>
+            </SettingsRow>
           </div>
         </section>
       </div>
@@ -78,7 +73,7 @@
 </template>
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Select, TabList, TabTrigger, Tabs } from 'frappe-ui'
+import { Select, SettingsRow, TabList, TabTrigger, Tabs, TextInput } from 'frappe-ui'
 import AdminSettingField from '@/components/AdminSettings/AdminSettingField.vue'
 import { draft } from '@/components/AdminSettings/draft'
 import { trustPrefix, type AdminSetting } from '@/components/AdminSettings/sections'
@@ -123,7 +118,8 @@ function settingFor(field: string) {
 }
 </script>
 <style scoped>
-.unsaved-dot {
+.unsaved-row > :deep(div:first-child > :first-child::after) {
+  content: '';
   @apply ms-1.5 inline-block size-1.5 rounded-full bg-surface-gray-7 align-middle;
 }
 </style>
