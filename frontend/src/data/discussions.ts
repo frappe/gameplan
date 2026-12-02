@@ -4,6 +4,7 @@ import { UseListOptions } from 'frappe-ui'
 import { useDocumentVisibility } from '@vueuse/core'
 import { isAnonymousVisitor } from '@/utils/publicAccess'
 import { GPDiscussion } from '@/types/doctypes'
+import { createSharedDoc } from './sharedDoc'
 
 // Reload the feed when the tab is re-activated after sitting in the background
 // for at least this long, so new posts show up without a manual refresh.
@@ -78,59 +79,63 @@ export function useDiscussions(options: UseDiscussionOptions) {
   return discussions
 }
 
-let discussionsCache: Record<string, ReturnType<typeof useDoc>> = {}
-
-// Cached per discussion, so the id is a plain string: a cached doc bound to a getter follows
-// whatever the getter returns later and ends up showing another discussion under this id.
-export function useDiscussion(name: string) {
-  interface Discussion extends GPDiscussion {
-    last_unread_comment: string
-    last_unread_poll: string
-    is_bookmarked: boolean
-    views: number
-  }
-
-  interface DiscussionMethods {
-    trackVisit: () => void
-    markAsUnread: () => void
-    closeDiscussion: () => void
-    reopenDiscussion: () => void
-    pinDiscussion: (data: { pin_scope: 'Category' | 'Space' }) => void
-    unpinDiscussion: () => void
-    addBookmark: () => void
-    removeBookmark: () => void
-    moveToProject: (data: { project: string }) => void
-  }
-
-  if (!discussionsCache[name]) {
-    const discussion = useDoc<Discussion, DiscussionMethods>({
-      doctype: 'GP Discussion',
-      name,
-      methods: {
-        closeDiscussion: 'close_discussion',
-        reopenDiscussion: 'reopen_discussion',
-        pinDiscussion: 'pin_discussion',
-        unpinDiscussion: 'unpin_discussion',
-        addBookmark: 'add_bookmark',
-        removeBookmark: 'remove_bookmark',
-        moveToProject: 'move_to_project',
-      },
-    })
-    Object.assign(discussion, {
-      trackVisit: useCall({
-        url: '/api/method/gameplan.api.set_discussion_read_state',
-        method: 'POST',
-        immediate: false,
-        params: () => ({ discussion: name }),
-      }),
-      markAsUnread: useCall({
-        url: '/api/method/gameplan.api.set_discussion_read_state',
-        method: 'POST',
-        immediate: false,
-        params: () => ({ discussion: name, unread: true }),
-      }),
-    })
-    discussionsCache[name] = discussion
-  }
-  return discussionsCache[name] as ReturnType<typeof useDoc<Discussion, DiscussionMethods>>
+interface DiscussionDoc extends GPDiscussion {
+  last_unread_comment: string
+  last_unread_poll: string
+  is_bookmarked: boolean
+  views: number
+  highlighted_reply: {
+    name: string
+    owner: string
+    content: string
+    highlighted_by: string
+    highlighted_at: string
+  } | null
 }
+
+interface DiscussionMethods {
+  closeDiscussion: () => void
+  reopenDiscussion: () => void
+  pinDiscussion: (data: { pin_scope: 'Category' | 'Space' }) => void
+  unpinDiscussion: () => void
+  addBookmark: () => void
+  removeBookmark: () => void
+  moveToProject: (data: { project: string }) => void
+  highlightComment: (data: { comment: string }) => void
+  unhighlightComment: (data: { comment: string }) => void
+}
+
+/** The discussion behind `discussionId`, followed as that id changes. */
+export const useDiscussion = createSharedDoc((name: string) => {
+  const discussion = useDoc<DiscussionDoc, DiscussionMethods>({
+    doctype: 'GP Discussion',
+    name,
+    methods: {
+      closeDiscussion: 'close_discussion',
+      reopenDiscussion: 'reopen_discussion',
+      pinDiscussion: 'pin_discussion',
+      unpinDiscussion: 'unpin_discussion',
+      addBookmark: 'add_bookmark',
+      removeBookmark: 'remove_bookmark',
+      moveToProject: 'move_to_project',
+      highlightComment: 'highlight_comment',
+      unhighlightComment: 'unhighlight_comment',
+    },
+  })
+  // Read markers belong to the reader, so they skip the write check: a banned member can
+  // still mark a discussion read.
+  return Object.assign(discussion, {
+    trackVisit: useCall({
+      url: '/api/method/gameplan.api.set_discussion_read_state',
+      method: 'POST',
+      immediate: false,
+      params: () => ({ discussion: name }),
+    }),
+    markAsUnread: useCall({
+      url: '/api/method/gameplan.api.set_discussion_read_state',
+      method: 'POST',
+      immediate: false,
+      params: () => ({ discussion: name, unread: true }),
+    }),
+  })
+})

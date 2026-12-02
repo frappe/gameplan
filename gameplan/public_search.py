@@ -40,7 +40,7 @@ class PublicGameplanSearch(GameplanSearch):
 	def space_criterion(self, Project):
 		return (Project.is_anonymous_readable == 1) & anonymous_readable_criterion(Project)
 
-	def search(self, query: str, title_only=False, filters=None):
+	def search(self, query: str, title_only=False, filters=None, sort_by=None):
 		self.require_access()
 		if not isinstance(query, str) or len(query) > MAX_QUERY_LENGTH:
 			frappe.throw("Search must be text of at most 200 characters.")
@@ -59,7 +59,7 @@ class PublicGameplanSearch(GameplanSearch):
 				if doctype in self.SEARCH_DOCTYPES
 			],
 		}
-		response = super().search(query, title_only, effective_filters)
+		response = super().search(query, title_only, effective_filters, sort_by=sort_by)
 		results = self._public_results(response["results"])[: self.RESULT_LIMIT]
 		response["results"] = results
 		response["summary"]["applied_filters"] = filters
