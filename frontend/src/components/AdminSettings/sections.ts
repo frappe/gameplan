@@ -500,7 +500,7 @@ export const adminSections: AdminSection[] = [
             type: 'switch',
             default: false,
             description:
-              "Members earn Basic, Contributor and Regular as they visit and take part. Turning this on works out everyone's level in the background",
+              "Members move up a level as they visit and take part, and each level can do more. Turning this on sets everyone's level in the background.",
           },
           ...SETTING_GROUPS.flatMap((group) =>
             group.sections

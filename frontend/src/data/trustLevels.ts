@@ -6,11 +6,11 @@ export const LEVEL_NAMES = ['New', 'Basic', 'Contributor', 'Regular', 'Leader'] 
 export type LevelNumber = 0 | 1 | 2 | 3 | 4
 
 export const levelDescriptions: Record<LevelNumber, string> = {
-  0: 'Posts wait for approval where a Community requires it. New-account limits apply on the first day, on consecutive replies, and on links, media, files and mentions in each post.',
-  1: 'The New limits end, apart from a higher limit on the first day. The site per-post limits apply.',
-  2: 'Can post twice as often, and gets more reactions, edits and reports a day where daily limits are on.',
-  3: 'Posts skip the per-post limits. Kept while the member stays active. Where only trusted members manage posts, can retitle and move any discussion.',
-  4: 'Set by a global admin, and never rechecked. Where only trusted members manage posts, can also edit, close and pin any post.',
+  0: 'Posts may need approval before others see them, and there are limits on posting at first.',
+  1: 'Most new-member limits are lifted, with more posts allowed on the first day.',
+  2: 'Can post twice as often, and gets more reactions, edits and reports each day.',
+  3: 'No limits on links, images, files or mentions in a post. Can rename and move discussions where a Community allows it. Lost after a period without enough activity.',
+  4: 'Only a global admin can give this level, from Manage users. Can also edit, close and pin posts where a Community allows it.',
 }
 
 export type Requirement = { key: string; required: number; actual: number; met: boolean }
@@ -47,8 +47,8 @@ function dailyMultiplier(field: string): SettingSection {
   return {
     title: 'Daily limits',
     description:
-      'Times the site daily limits on reactions, edits and reports, where they are on in Posting rules. At least the level below',
-    fields: [[field, 'Multiplier']],
+      'How many times the normal daily limit on reactions, edits and reports this level gets. 2 means double. Set daily limits in Posting rules.',
+    fields: [[field, 'Times the daily limit']],
   }
 }
 
@@ -59,7 +59,7 @@ export const SETTING_GROUPS: { title: string; sections: SettingSection[] }[] = [
       {
         title: 'Starting level',
         description:
-          'The level an account starts at. Invited accounts were created by accepting an invitation',
+          'The level people start at when they sign up, or when they join through an invitation.',
         fields: [
           ['new_start_level', 'New accounts'],
           ['invited_start_level', 'Invited accounts'],
@@ -67,7 +67,8 @@ export const SETTING_GROUPS: { title: string; sections: SettingSection[] }[] = [
       },
       {
         title: 'First day limits',
-        description: 'In the 24 hours after the account is created. Polls count as replies',
+        description:
+          'The most a new member can post in their first 24 hours. Polls count as replies.',
         fields: [
           ['new_first_day_discussions', 'Discussions'],
           ['new_first_day_replies', 'Replies'],
@@ -75,13 +76,14 @@ export const SETTING_GROUPS: { title: string; sections: SettingSection[] }[] = [
       },
       {
         title: 'Consecutive replies',
-        description: 'Replies in a row until someone else responds. Own discussions are exempt',
+        description:
+          'How many replies a new member can post in a row before someone else replies. Their own discussions do not count.',
         fields: [['new_replies_per_discussion', 'Maximum replies']],
       },
       {
         title: 'Each post',
         description:
-          '0 means none allowed. The site per-post limits also apply, and the lower number wins',
+          'The most of each a new member can add to one post. 0 means none. If the limit in Posting rules is lower, that one is used.',
         fields: [
           ['new_max_links', 'Links'],
           ['new_max_media', 'Images and videos'],
@@ -96,7 +98,7 @@ export const SETTING_GROUPS: { title: string; sections: SettingSection[] }[] = [
     sections: [
       {
         title: 'Visits',
-        description: 'Counted since they joined',
+        description: 'How often they must visit, counted since they joined.',
         fields: [
           ['basic_days', 'Days visited'],
           ['basic_entered', 'Discussions opened'],
@@ -104,13 +106,13 @@ export const SETTING_GROUPS: { title: string; sections: SettingSection[] }[] = [
       },
       {
         title: 'Posting',
-        description: 'Discussions and replies that were published and not removed',
+        description: 'How many of their discussions and replies must be published and not removed.',
         fields: [['basic_accepted', 'Posts published']],
       },
       {
         title: 'First day limits',
         description:
-          'In the 24 hours after the account is created, counting what they posted while New. Cannot be lower than New',
+          'The most a Basic member can post in their first 24 hours. Must be at least the New limits.',
         fields: [
           ['basic_first_day_discussions', 'Discussions'],
           ['basic_first_day_replies', 'Replies'],
@@ -123,7 +125,7 @@ export const SETTING_GROUPS: { title: string; sections: SettingSection[] }[] = [
     sections: [
       {
         title: 'Visits',
-        description: 'Counted since they joined',
+        description: 'How often they must visit, counted since they joined.',
         fields: [
           ['contributor_days', 'Days visited'],
           ['contributor_entered', 'Discussions opened'],
@@ -131,7 +133,8 @@ export const SETTING_GROUPS: { title: string; sections: SettingSection[] }[] = [
       },
       {
         title: 'Taking part',
-        description: 'Counted since they joined. Several replies in one discussion count once',
+        description:
+          'How active they must be, counted since they joined. Several replies in one discussion count as one.',
         fields: [
           ['contributor_replied', 'Discussions replied to'],
           ['contributor_given', 'Reactions given'],
@@ -147,7 +150,7 @@ export const SETTING_GROUPS: { title: string; sections: SettingSection[] }[] = [
       {
         title: 'Time frame',
         description:
-          'Regular only counts recent activity, and members lose it if they stop meeting it',
+          'Regular looks only at recent activity. Members who fall short lose it after the grace period.',
         fields: [
           ['regular_window', 'Days to look back'],
           ['regular_grace_days', 'Grace period, days'],
@@ -156,16 +159,17 @@ export const SETTING_GROUPS: { title: string; sections: SettingSection[] }[] = [
       {
         title: 'Visits',
         description:
-          'A share of the discussions started in that time, with a cap so busy sites stay reachable',
+          'Days they must visit, and the share of new discussions they must open. The cap keeps this reachable on busy sites.',
         fields: [
           ['regular_days', 'Days visited'],
           ['regular_entered_percent', 'Discussions opened, %'],
-          ['regular_entered_max', 'Never more than'],
+          ['regular_entered_max', 'Discussions to open, at most'],
         ],
       },
       {
         title: 'Taking part',
-        description: 'Counted over the days above. Several replies in one discussion count once',
+        description:
+          'How active they must be in that time. Several replies in one discussion count as one.',
         fields: [
           ['regular_replied', 'Discussions replied to'],
           ['regular_given', 'Reactions given'],
@@ -175,7 +179,8 @@ export const SETTING_GROUPS: { title: string; sections: SettingSection[] }[] = [
       },
       {
         title: 'Good standing',
-        description: 'Posts removed by moderators are counted over the days above',
+        description:
+          'The most posts moderators can remove, and how long they must go without a ban, suspension or silence.',
         fields: [
           ['regular_max_removed', 'Posts removed, at most'],
           ['regular_restriction_days', 'Days with no restriction'],

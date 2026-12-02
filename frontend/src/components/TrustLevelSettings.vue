@@ -23,13 +23,10 @@
     <div :class="enabled ? 'pt-5' : 'pt-1'">
       <p class="text-p-base text-ink-gray-6">
         <template v-if="!enabled">
-          Trust levels are off. These limits still apply to Guests posting in public Spaces.
+          Trust levels are off. These limits still apply to guests who post in public Spaces.
         </template>
         <template v-else>
           <template v-if="shown === 0">{{ startingSentence }} </template>
-          <template v-else-if="shown === 4">
-            Leader is never earned. A global admin assigns it by hand from Manage users.
-          </template>
           {{ levelDescriptions[shown] }}
         </template>
       </p>
