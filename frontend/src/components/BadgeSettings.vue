@@ -20,7 +20,7 @@
           </div>
           <Switch v-model="enabled" aria-label="Use badges" />
         </div>
-        <!-- Like the section below, the list is only there while badges are on. -->
+        <!-- The list is only there while badges are on. -->
         <div v-if="enabled" class="mt-5">
           <div class="flex flex-wrap items-center gap-3">
             <TextInput
@@ -34,6 +34,10 @@
                 <span class="lucide-search size-4 text-ink-gray-5" aria-hidden="true" />
               </template>
             </TextInput>
+            <Button @click="grantOpen = true">
+              <template #prefix><span class="lucide-award size-4" aria-hidden="true" /></template>
+              Grant or take back
+            </Button>
           </div>
           <p v-if="!groups.length" class="mt-4 text-p-sm text-ink-gray-6">
             No badge matches "{{ search.trim() }}".
@@ -86,45 +90,45 @@
           </div>
         </div>
       </section>
-
-      <section v-if="enabled" class="mt-10">
-        <h2 class="text-base-medium text-ink-gray-9">Grant or take back a badge</h2>
-        <p class="mt-1 text-p-sm text-ink-gray-6">
-          The change and its reason go to the person's account history. A badge taken back is not
-          earned again by itself. Badges earned for a post cannot be granted by hand.
-        </p>
-        <div class="mt-3 grid gap-3 sm:grid-cols-2">
-          <UserCombobox v-model="person" placeholder="Choose a person" />
-          <Select v-model="chosenBadge" :options="manualOptions" placeholder="Choose a badge" />
-        </div>
+    </template>
+    <Dialog v-model:open="grantOpen" title="Grant or take back a badge">
+      <p class="text-p-sm text-ink-gray-6">
+        The reason goes to the person's account history. A badge taken back is not earned again by
+        itself. Badges earned for a post cannot be granted by hand.
+      </p>
+      <div class="mt-4 grid gap-3">
+        <UserCombobox v-model="person" placeholder="Choose a person" />
+        <Select v-model="chosenBadge" :options="manualOptions" placeholder="Choose a badge" />
         <Textarea
           v-model="reason"
-          class="mt-3"
           label="Reason"
           :rows="2"
           placeholder="Shown in the person's account history"
         />
-        <ErrorMessage
-          v-if="manualError"
-          class="mt-3"
-          :message="errorText(manualError, 'Could not change the badge.')"
-        />
-        <div class="mt-3 flex gap-2">
-          <Button
-            :disabled="!canChange"
-            :loading="changing === 'grant'"
-            @click="change('grant_badge')"
-            >Grant</Button
-          >
+      </div>
+      <ErrorMessage
+        v-if="manualError"
+        class="mt-3"
+        :message="errorText(manualError, 'Could not change the badge.')"
+      />
+      <template #actions>
+        <div class="flex justify-end gap-2">
           <Button
             :disabled="!person || !chosenBadge || !reason.trim()"
             :loading="changing === 'revoke'"
             @click="change('revoke_badge')"
             >Take back</Button
           >
+          <Button
+            variant="solid"
+            :disabled="!canChange"
+            :loading="changing === 'grant'"
+            @click="change('grant_badge')"
+            >Grant</Button
+          >
         </div>
-      </section>
-    </template>
+      </template>
+    </Dialog>
   </div>
 </template>
 <script setup lang="ts">
@@ -132,6 +136,7 @@ import { computed, ref } from 'vue'
 import {
   Button,
   Checkbox,
+  Dialog,
   ErrorMessage,
   Select,
   Switch,
@@ -202,6 +207,7 @@ const groups = computed(() => {
   })).filter((group) => group.badges.length)
 })
 
+const grantOpen = ref(false)
 const person = ref<string | null>(null),
   chosenBadge = ref(''),
   reason = ref(''),
@@ -244,6 +250,7 @@ async function change(method: 'grant_badge' | 'revoke_badge') {
     })
     toast.success(method === 'grant_badge' ? 'Badge granted.' : 'Badge taken back.')
     reason.value = ''
+    grantOpen.value = false
   } catch (error) {
     manualError.value = error
   } finally {
