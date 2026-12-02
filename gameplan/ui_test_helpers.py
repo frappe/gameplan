@@ -83,7 +83,7 @@ RESET_ATTEMPTS = 4
 
 
 @whitelist
-def reset(scenario=None):
+def reset(scenario: str | None = None):
 	"""Wipe Gameplan data, reset personas, optionally build a scenario. Returns its ids."""
 	for attempt in range(RESET_ATTEMPTS):
 		try:
@@ -113,8 +113,12 @@ def _reset(scenario):
 
 
 def _delete_gameplan_data():
-	for doctype in frappe.get_all("DocType", filters={"module": "Gameplan"}, pluck="name"):
-		frappe.db.delete(doctype)
+	for doctype in frappe.get_all("DocType", filters={"module": "Gameplan"}, fields=["name", "issingle"]):
+		# A single doctype has no table of its own; its values live in Singles.
+		if doctype.issingle:
+			frappe.db.delete("Singles", {"doctype": doctype.name})
+		else:
+			frappe.db.delete(doctype.name)
 
 	administrator = frappe.get_doc("User", "Administrator")
 	for role in list(administrator.roles):
@@ -425,7 +429,7 @@ def rebuild_search_index():
 
 
 @whitelist
-def create_invitation(email, role="Gameplan Member", projects=None):
+def create_invitation(email: str, role: str = "Gameplan Member", projects: list[str | int] | None = None):
 	"""Mint a pending GP Invitation and return its key so a spec can drive the
 	accept journey (visit /api/method/gameplan.api.accept_invitation?key=...).
 

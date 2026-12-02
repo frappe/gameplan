@@ -1,5 +1,6 @@
 # Copyright (c) 2025, Frappe Technologies Pvt. Ltd. and Contributors
 
+import re
 from urllib.parse import urlparse
 
 import nh3
@@ -53,6 +54,10 @@ def attribute_filter(tag, name, value):
 	return value
 
 
+# An <img> with no src. `\s` before `src` keeps `data-src` from counting as one.
+SRCLESS_IMG = re.compile(r"<img\b(?![^>]*\ssrc=)[^>]*>", re.IGNORECASE)
+
+
 def sanitize_content(html):
 	"""
 	Sanitize HTML tags, attributes and style to prevent XSS attacks
@@ -82,7 +87,7 @@ def sanitize_content(html):
 	}
 
 	# returns sanitized HTML with unsafe tags and attributes removed
-	return nh3.clean(
+	clean_html = nh3.clean(
 		html,
 		tags=tags,
 		attributes=attributes,
@@ -92,3 +97,6 @@ def sanitize_content(html):
 		filter_style_properties=set(bleach_allowlist.all_styles),
 		url_schemes={"cid", "http", "https", "mailto"},
 	)
+	# An upload saved before it finished, or one that failed, has no usable src (nh3 also
+	# strips blob: and data: previews). Drop it rather than store an image that never shows.
+	return SRCLESS_IMG.sub("", clean_html)

@@ -28,7 +28,7 @@
                   :key="community.name"
                   data-sortable-section="shown"
                   :data-sortable-id="community.name"
-                  class="group relative flex min-h-8 w-full touch-none cursor-grab select-none items-center gap-2 rounded-4 px-1.5 py-0.5 text-left text-ink-gray-8 hover:bg-surface-gray-1"
+                  class="group relative flex min-h-8 w-full touch-none cursor-grab select-none items-center gap-2 rounded-4 px-1.5 py-0.5 text-start text-ink-gray-8 hover:bg-surface-gray-1"
                   :class="getCommunityRowClasses(community.name)"
                   :style="getItemStyle(community.name, 'shown')"
                   @pointerdown="startPointerDrag($event, community.name, 'shown')"
@@ -59,7 +59,7 @@
                     icon="lucide-arrow-down"
                     :label="`Hide ${community.title} from sidebar`"
                     tooltip="Hide from sidebar"
-                    class="shrink-0 text-ink-gray-5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
+                    class="shrink-0 text-ink-gray-5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
                     @pointerdown.stop
                     @mousedown.stop
                     @click.stop="moveCommunityToSection(community.name, 'hidden')"
@@ -84,7 +84,7 @@
                 :key="community.name"
                 data-sortable-section="hidden"
                 :data-sortable-id="community.name"
-                class="group relative flex min-h-8 w-full touch-none cursor-grab select-none items-center gap-2 rounded-5 px-1.5 py-0.5 text-left text-ink-gray-8 hover:bg-surface-gray-1"
+                class="group relative flex min-h-8 w-full touch-none cursor-grab select-none items-center gap-2 rounded-5 px-1.5 py-0.5 text-start text-ink-gray-8 hover:bg-surface-gray-1"
                 :class="getCommunityRowClasses(community.name)"
                 :style="getItemStyle(community.name, 'hidden')"
                 @pointerdown="startPointerDrag($event, community.name, 'hidden')"
@@ -112,7 +112,7 @@
                   icon="lucide-arrow-up"
                   :label="`Show ${community.title} in sidebar`"
                   tooltip="Show in sidebar"
-                  class="shrink-0 text-ink-gray-5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
+                  class="shrink-0 text-ink-gray-5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
                   @pointerdown.stop
                   @mousedown.stop
                   @click.stop="moveCommunityToSection(community.name, 'shown')"
@@ -158,12 +158,12 @@ import type { Community } from '@/data/communities'
 import { setCommunityOrder } from '@/data/communityOrder'
 import {
   currentSidebarBadgeStyle,
-  setSidebarBadgeStyle,
+  applySidebarBadgeStyle,
   type SidebarBadgeStyle,
 } from '@/data/sidebarPreferences'
 import { sessionUser } from '@/data/session'
 import { useSessionUser } from '@/data/users'
-import { extractServerMessage } from '@/utils'
+import { errorText } from '@/utils'
 import {
   usePointerSortableSections,
   type PointerSortableCommit,
@@ -364,7 +364,7 @@ async function saveChanges() {
       sidebar_badge_style: selectedBadgeStyle.value,
     })
     setCommunityOrder(selectedCommunityNames.value)
-    setSidebarBadgeStyle(selectedBadgeStyle.value)
+    applySidebarBadgeStyle(selectedBadgeStyle.value)
     user.sidebar_badge_style = selectedBadgeStyle.value
     updateLocalCommunityMembership()
 
@@ -386,7 +386,7 @@ async function saveChanges() {
     show.value = false
     toast.success('Sidebar updated')
   } catch (error) {
-    toast.error(extractServerMessage(error) || 'Failed to update sidebar')
+    toast.error(errorText(error, 'Could not update the sidebar.'))
   } finally {
     isSaving.value = false
   }

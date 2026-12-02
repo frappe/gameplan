@@ -1,6 +1,7 @@
 from unittest.mock import patch
 
 import frappe
+from frappe.utils import add_days, now_datetime
 
 from gameplan.community_bans import content_is_banned, is_banned, set_ban
 from gameplan.mixins.moderation import is_removed
@@ -308,7 +309,7 @@ class TestModerationCore(IsolatedSearchIndex, GameplanTestCase):
 		self.assertEqual(counts(), (2, 2))
 
 	def test_notifications_about_a_removed_reply_return_only_after_restore(self):
-		from gameplan.email_digest import get_unread_notifications
+		from gameplan.email_digest import get_unread_mentions
 		from gameplan.realtime import unread_notification_count
 
 		notification = frappe.get_doc(
@@ -326,7 +327,7 @@ class TestModerationCore(IsolatedSearchIndex, GameplanTestCase):
 					len(frappe.get_list("GP Notification", filters={"name": notification.name})),
 					frappe.get_doc("GP Notification", notification.name).has_permission("read"),
 					unread_notification_count(self.outsider.name),
-					len(get_unread_notifications(self.outsider.name)),
+					len(get_unread_mentions(self.outsider.name, add_days(now_datetime(), -7))),
 				)
 
 		with patch("gameplan.realtime.notify_notification_count_changed") as notify:

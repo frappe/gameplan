@@ -35,20 +35,44 @@ def public_list(doctype, fields, filters, order_by, start, limit):
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
-def communities(fields=None, filters=None, order_by=None, start=0, limit=20):
+def communities(
+	fields: list | str | None = None,
+	filters: dict | list | str | None = None,
+	order_by: str | None = None,
+	start: int | str = 0,
+	limit: int | str = 20,
+):
 	return public_list("GP Team", fields, filters, order_by, start, limit)
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
-def spaces(fields=None, filters=None, order_by=None, start=0, limit=20):
+def spaces(
+	fields: list | str | None = None,
+	filters: dict | list | str | None = None,
+	order_by: str | None = None,
+	start: int | str = 0,
+	limit: int | str = 20,
+):
 	return public_list("GP Project", fields, filters, order_by, start, limit)
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
-def comments(fields=None, filters=None, order_by=None, start=0, limit=20):
+def comments(
+	fields: list | str | None = None,
+	filters: dict | list | str | None = None,
+	order_by: str | None = None,
+	start: int | str = 0,
+	limit: int | str = 20,
+):
 	return public_list("GP Comment", fields, filters, order_by, start, limit)
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
-def polls(fields=None, filters=None, order_by=None, start=0, limit=20):
+def polls(
+	fields: list | str | None = None,
+	filters: dict | list | str | None = None,
+	order_by: str | None = None,
+	start: int | str = 0,
+	limit: int | str = 20,
+):
 	return public_list("GP Poll", fields, filters, order_by, start, limit)
