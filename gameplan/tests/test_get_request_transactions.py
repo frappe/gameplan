@@ -47,7 +47,6 @@ READ_ONLY_ENDPOINTS = frozenset(
 		# Directory and notification reads.
 		"gameplan.api.get_user_info",
 		"gameplan.api.unread_notifications",
-		"gameplan.api.get_unsplash_photos",
 		# Unsplash proxy. Talks to a third party with our key and writes nothing of ours.
 		"gameplan.unsplash.search_photos",
 		# Search. The SQLite index lives outside the transaction, but these only query it.
@@ -96,6 +95,8 @@ READ_ONLY_ENDPOINTS = frozenset(
 		"gameplan.public_lists.spaces",
 		"gameplan.public_lists.comments",
 		"gameplan.public_lists.polls",
+		# Renders the share image of one public discussion.
+		"gameplan.share_cards.image",
 		# The counts a visibility confirmation shows. Measures inside a savepoint it rolls back.
 		"gameplan.mixins.visibility.HasVisibility.get_visibility_change_impact",
 		# Profile reads.

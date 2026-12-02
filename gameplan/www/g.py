@@ -58,6 +58,9 @@ def get_boot():
 			# show; the server enforces each on its own.
 			"public_access_enabled": public_access_enabled(),
 			"signup_enabled": not cint(frappe.get_website_settings("disable_signup")),
+			"enable_tasks_and_pages": bool(
+				frappe.db.get_single_value("GP Settings", "enable_tasks_and_pages")
+			),
 		}
 	)
 

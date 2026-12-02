@@ -46,6 +46,10 @@
           :readOnlyMode="readOnlyMode"
           :comments="comments"
           :bookmarks="bookmarks"
+          :can-highlight="canHighlightComments"
+          :highlighted-reply="highlightedReply"
+          @highlight="emit('highlight-comment', String(item.name))"
+          @unhighlight="emit('unhighlight-comment', String(item.name))"
         />
         <Activity
           :class="[
@@ -56,6 +60,7 @@
           ]"
           v-else-if="item.doctype == 'GP Activity'"
           :activity="item"
+          @open-comment="scrollToCommentById"
         />
         <Poll
           v-else-if="item.doctype == 'GP Poll'"
@@ -81,15 +86,13 @@
       />
     </div>
     <div v-if="readOnlyMode && isAnonymousVisitor()" class="mb-20">
-      <PublicJoinPrompt
-        :title="disableNewComment ? 'Follow this community' : 'Join the conversation'"
-      />
+      <PublicJoinPrompt title="Join the conversation" />
     </div>
 
     <!-- In an installed PWA the collapsed button clears the home indicator: the 1rem
          the bottom nav uses on other pages, or the safe-area inset where that is larger. -->
     <div
-      v-if="!readOnlyMode && !disableNewComment && !hideNewComment"
+      v-if="!readOnlyMode && !hideNewComment"
       class="pointer-events-none fixed bottom-0 left-0 right-0 z-[2] w-full print:hidden sm:left-[274px] sm:right-1 sm:w-auto"
       :class="[
         isComposerFullscreen ? 'top-[var(--mobile-header-height)] z-20' : 'mt-2',
@@ -109,26 +112,42 @@
             isComposerCollapsed ? '' : 'bg-surface-base sm:bg-transparent',
           ]"
         >
-          <div v-if="!showCommentBox" class="sm:-mx-3">
+          <div
+            v-if="closed"
+            class="flex items-center gap-2 rounded-6 bg-surface-gray-2 py-1 ps-3 pe-1 text-base text-ink-gray-6 sm:-mx-3"
+            :class="{ 'py-2': !canReopen }"
+          >
+            <span class="lucide-lock size-4 shrink-0 text-ink-gray-5" aria-hidden="true" />
+            <span class="min-w-0 flex-1 truncate">This discussion is closed</span>
+            <Button
+              v-if="canReopen"
+              class="shrink-0"
+              variant="ghost"
+              label="Re-open"
+              :loading="reopening"
+              @click="emit('reopen')"
+            />
+          </div>
+          <div v-else-if="!showCommentBox" class="sm:-mx-3">
             <button
               type="button"
-              class="flex w-full items-center rounded-6 bg-surface-elevation-2 px-2 py-2 text-left text-base text-ink-gray-5 shadow-md hover:bg-surface-elevation-3"
+              class="flex w-full items-center rounded-6 bg-surface-elevation-2 px-2 py-2 text-start text-base text-ink-gray-5 shadow-md hover:bg-surface-elevation-3"
               @click="openCommentBox"
             >
-              <UserAvatar class="mr-3" :user="$user().name" size="sm" />
+              <UserAvatar class="me-3" :user="$user().name" size="sm" />
               Add a comment
             </button>
           </div>
           <div
             v-else-if="composerMinimized"
-            class="flex cursor-pointer items-center rounded-6 bg-surface-elevation-2 py-1 pl-2 pr-1 text-left text-base text-ink-gray-5 shadow-md hover:bg-surface-elevation-3 focus:bg-surface-elevation-3 focus:outline-none sm:-mx-3"
+            class="flex cursor-pointer items-center rounded-6 bg-surface-elevation-2 py-1 ps-2 pe-1 text-start text-base text-ink-gray-5 shadow-md hover:bg-surface-elevation-3 focus:bg-surface-elevation-3 focus:outline-none sm:-mx-3"
             role="button"
             tabindex="0"
             @click="restoreComposer"
             @keydown.enter.prevent="restoreComposer"
             @keydown.space.prevent="restoreComposer"
           >
-            <UserAvatar class="mr-3" :user="$user().name" size="sm" />
+            <UserAvatar class="me-3" :user="$user().name" size="sm" />
             <span class="min-w-0 flex-1 truncate text-ink-gray-6">
               {{ minimizedLabel }}
             </span>
@@ -206,17 +225,15 @@
               }"
               :discardButtonProps="{
                 onClick: discardComment,
+                disabled: comments.insert.loading,
               }"
+              :error="postErrorText"
               :editable="!isDraftLoading && !submittingReply"
               :max-height="activeComposerEditorMaxHeightStyle"
               :min-height="activeComposerEditorMinHeightStyle"
               v-model:toolbar-expanded="composerToolbarExpanded"
               can-attach-poll
               placeholder="Add a comment..."
-            />
-            <ErrorMessage
-              class="mt-2"
-              :message="extractServerMessage(replyError || comments.insert.error)"
             />
           </div>
         </div>
@@ -239,14 +256,14 @@ import {
 } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useEventListener } from '@vueuse/core'
-import { useList, ErrorMessage, Button, Tooltip, call, toast, type UseListOptions } from 'frappe-ui'
+import { useList, Button, Tooltip, call, toast } from 'frappe-ui'
 import CommentEditor from '@/components/editor/CommentEditor.vue'
 import Comment from './Comment.vue'
 import Activity from './Activity.vue'
 import Poll from './Poll.vue'
 import UserAvatar from './UserAvatar.vue'
 import { dialog, shellScrollContainer } from 'frappe-ui'
-import { subscribeToDoc, useSocket, type NewActivityEvent } from '@/socket'
+import { onDocEvent, subscribeToDoc } from '@/socket'
 import { GPActivity, GPBookmark, GPComment, GPPoll } from '@/types/doctypes'
 import type { Editor } from '@tiptap/vue-3'
 import { tags } from '@/data/tags'
@@ -255,10 +272,11 @@ import { drafts } from '@/data/drafts'
 import { useDraftSync } from '@/data/useDraftSync'
 import { useSessionUser } from '@/data/users'
 import type { Space } from '@/data/spaces'
-import { extractServerMessage } from '@/utils'
 import { createRequestKey } from '@/utils/requestKey'
 import { useIsMobile } from '@/utils/useIsMobile'
+import { errorText, hasPendingUpload } from '@/utils'
 import {
+  POLL_FIELDS,
   isPollDraftReady,
   pollDraftInContent,
   threadPollsKey,
@@ -280,13 +298,20 @@ interface Props {
   space?: Space | null
   newCommentsFrom?: string
   readOnlyMode?: boolean
-  disableNewComment?: boolean
+  // A closed discussion takes no new comments; the composer becomes a notice bar.
+  closed?: boolean
+  // Whether the viewer may re-open it from that bar.
+  canReopen?: boolean
+  reopening?: boolean
   // transient: hide the fixed comment bar while the post itself is being edited
   hideNewComment?: boolean
-  // Bumped by the parent whenever this client's own action changes the reference
-  // document (pass its `modified`). Lets the timeline refresh for the acting user
-  // without waiting on the `new_activity` socket echo — see the watch below.
+  // Any value that changes whenever this client's own action adds an activity (e.g. the
+  // doc's `modified` plus fields that change without bumping it). Lets the timeline
+  // refresh for the acting user without waiting on the `new_activity` socket echo — see
+  // the watch below.
   activityVersion?: string | number
+  canHighlightComments?: boolean
+  highlightedReply?: string | null
 }
 
 interface ComposerUiState {
@@ -309,18 +334,24 @@ const MAX_COMPOSER_EDITOR_VIEWPORT_RATIO = 0.72
 
 const props = withDefaults(defineProps<Props>(), {
   readOnlyMode: false,
-  disableNewComment: false,
+  closed: false,
+  canReopen: false,
+  reopening: false,
   hideNewComment: false,
 })
 
 const emit = defineEmits<{
   'composer-resize': []
+  reopen: []
+  'highlight-comment': [comment: string]
+  'unhighlight-comment': [comment: string]
+  'new-activity': [action: string]
 }>()
 
 const router = useRouter()
 const route = useRoute()
-const socket = useSocket()
 let unsubscribeFromDoc: (() => void) | null = null
+let stopActivityUpdates: (() => void) | null = null
 const sessionUser = useSessionUser()
 const isMobileViewport = useIsMobile()
 
@@ -438,9 +469,9 @@ const activities = useList<GPActivity>({
 // The timeline normally updates live via the `new_activity` socket event (see
 // onMounted). Independent of that server round trip, the user who just
 // renamed/closed/moved the discussion should see their own action recorded at once.
-// The parent bumps `activityVersion` with the doc's `modified` on every such action,
-// so reload the timeline when it changes (skipping the initial undefined -> value
-// transition on first load, when the list has already fetched on mount).
+// `activityVersion` changes on every such action, so reload the timeline when it
+// changes (skipping the initial undefined -> value transition on first load, when the
+// list has already fetched on mount).
 watch(
   () => props.activityVersion,
   (next, prev) => {
@@ -448,25 +479,14 @@ watch(
   },
 )
 
-const pollFields: UseListOptions<GPPoll>['fields'] = [
-  'name',
-  'title',
-  'anonymous',
-  'multiple_answers',
-  'creation',
-  'owner',
-  'stopped_at',
-  'comment',
-  { options: ['name', 'title', 'idx', 'percentage'] },
-  { votes: ['user', 'option'] },
-]
-
 const polls = useList<GPPoll>({
   doctype: 'GP Poll',
   url: publicListUrl('GP Poll'),
-  fields: pollFields,
+  fields: POLL_FIELDS,
+  // The opening post's poll renders inside the post (DiscussionView), not in the thread.
   filters: () => ({
     discussion: props.name,
+    opening_post: 0,
     comment: isAnonymousVisitor() ? ['is', 'not set'] : undefined,
   }),
   orderBy: 'creation asc, name asc',
@@ -482,7 +502,7 @@ const embeddedPolls = isAnonymousVisitor()
   ? useList<GPPoll>({
       doctype: 'GP Poll',
       url: publicListUrl('GP Poll'),
-      fields: pollFields,
+      fields: POLL_FIELDS,
       filters: () => ({
         discussion: props.name,
         comment: ['in', (comments.data ?? []).filter((c) => !c.deleted_at).map((c) => c.name)],
@@ -534,8 +554,20 @@ const commentEmpty = computed(() => {
 
 const pollDraft = computed(() => pollDraftInContent(draftData.value?.content))
 
+// The server text is often "Internal Server Error", which tells the reader nothing.
+const postErrorText = computed(() => {
+  // Replies go through the approvals endpoint, so a failed post lands in replyError.
+  const error = replyError.value || comments.insert.error
+  return error
+    ? errorText(error, "Couldn't post your comment. Your text is kept, so try again.")
+    : null
+})
+
 const canSubmit = computed(
-  () => !commentEmpty.value && (!pollDraft.value || isPollDraftReady(pollDraft.value)),
+  () =>
+    !commentEmpty.value &&
+    !hasPendingUpload(draftData.value?.content) &&
+    (!pollDraft.value || isPollDraftReady(pollDraft.value)),
 )
 
 const editorObject = computed<Editor | null>(() => {
@@ -747,7 +779,9 @@ function _scrollToEnd() {
 }
 
 function scrollToCommentById(id: string) {
-  const item = timelineItems.value.find((item) => item.name === id)
+  const item = timelineItems.value.find(
+    (item) => item.doctype === 'GP Comment' && String(item.name) === id,
+  )
   if (item) {
     scrollToItem(item)
   }
@@ -906,7 +940,7 @@ onMounted(() => {
     highlightComment,
   })
   if (!isAnonymousVisitor()) unsubscribeFromDoc = subscribeToDoc(props.doctype, String(props.name))
-  socket.on('new_activity', (data: NewActivityEvent) => {
+  stopActivityUpdates = onDocEvent('new_activity', (data) => {
     if (isAnonymousVisitor()) return
     // The payload stringifies the id (activity.py) but doctypes that autoname to an
     // integer hand this component a number, so a strict compare never matches and the
@@ -914,6 +948,7 @@ onMounted(() => {
     if (data.reference_doctype === props.doctype && data.reference_name === String(props.name)) {
       activities.reload()
       comments.reload()
+      emit('new-activity', data.action)
     }
   })
 })
@@ -921,7 +956,7 @@ onMounted(() => {
 onUnmounted(() => {
   richQuotes?.setReplyTarget(null)
   richQuotes?.setCommentNavigator(null)
-  socket.off('new_activity')
+  stopActivityUpdates?.()
   unsubscribeFromDoc?.()
   mutationObserver?.disconnect()
   resizeObserver?.disconnect()
