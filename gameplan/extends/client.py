@@ -20,15 +20,15 @@ from gameplan.public_payload import (
 
 @frappe.whitelist()
 def get_list(
-	doctype=None,
-	fields=None,
-	filters=None,
-	order_by=None,
-	start=0,
-	limit=20,
-	group_by=None,
-	parent=None,
-	debug=False,
+	doctype: str | None = None,
+	fields: str | list | None = None,
+	filters: str | list | dict | None = None,
+	order_by: str | None = None,
+	start: int = 0,
+	limit: int = 20,
+	group_by: str | None = None,
+	parent: str | None = None,
+	debug: bool = False,
 ):
 	check_permissions(doctype, parent)
 	anonymous = gameplan.is_anonymous()

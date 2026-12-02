@@ -6,14 +6,14 @@
       </Dialog.Title>
       <div class="relative">
         <div class="relative">
-          <div class="absolute inset-y-0 left-0 flex items-center pl-4.5">
+          <div class="absolute inset-y-0 start-0 flex items-center ps-4.5">
             <span class="lucide-search h-4 w-4 text-ink-gray-6" />
           </div>
           <input
             ref="inputRef"
             type="text"
             placeholder="Search"
-            class="w-full border-none bg-transparent py-3 pl-11.5 pr-4.5 text-base text-ink-gray-7 placeholder-ink-gray-4 focus:ring-0"
+            class="w-full border-none bg-transparent py-3 ps-11.5 pe-4.5 text-base text-ink-gray-7 placeholder-ink-gray-4 focus:ring-0"
             @input="onInput"
             @keydown="onKeyDown"
             v-model="query"
@@ -85,22 +85,22 @@
             <KeyboardShortcut bg>
               <span class="lucide-arrow-up size-4" />
             </KeyboardShortcut>
-            <span class="ml-1">to navigate</span>
+            <span class="ms-1">to navigate</span>
           </div>
           <div class="flex items-center gap-1">
             <KeyboardShortcut bg>
               <span class="lucide-corner-down-left size-4" />
             </KeyboardShortcut>
-            <span class="ml-1">to select</span>
+            <span class="ms-1">to select</span>
           </div>
           <div class="flex items-center gap-1">
             <KeyboardShortcut bg>esc</KeyboardShortcut>
-            <span class="ml-1">to close</span>
+            <span class="ms-1">to close</span>
           </div>
         </div>
         <div class="flex items-center gap-1">
           <KeyboardShortcut bg ctrl>K</KeyboardShortcut>
-          <span class="ml-1">to open</span>
+          <span class="ms-1">to open</span>
         </div>
       </div>
     </div>
@@ -125,6 +125,7 @@ import { hideCommandPalette, show, toggleCommandPalette } from './commandPalette
 import KeyboardShortcut from '../KeyboardShortcut.vue'
 
 import { showNewTaskDialog } from '../NewTaskDialog'
+import { tasksAndPagesEnabled } from '@/data/tasksAndPages'
 import { GPPage } from '@/types/doctypes'
 import { showCommunitiesSettings, showSettingsDialog } from '@/components/Settings'
 import {
@@ -258,6 +259,7 @@ const shortcuts = computed((): CommandPaletteGroup[] => [
         icon: 'lucide-list-todo',
         aliases: ['my tasks', 'todos', 'todo'],
         route: { name: 'MyTasks' },
+        condition: () => tasksAndPagesEnabled.value,
       },
       {
         title: 'Pages',
@@ -265,6 +267,7 @@ const shortcuts = computed((): CommandPaletteGroup[] => [
         icon: 'lucide-files',
         aliases: ['my pages', 'docs', 'documents', 'wiki'],
         route: { name: 'MyPages' },
+        condition: () => tasksAndPagesEnabled.value,
       },
       {
         title: 'People',
@@ -339,6 +342,15 @@ const shortcuts = computed((): CommandPaletteGroup[] => [
         condition: () => !sessionUser.isGuest,
       },
       {
+        title: 'General',
+        name: 'settings-general',
+        icon: 'lucide-settings-2',
+        search: 'Settings General tasks pages administration',
+        aliases: ['tasks and pages', 'site settings'],
+        onClick: () => showSettingsDialog('General'),
+        condition: () => isGameplanAdmin(sessionUser),
+      },
+      {
         title: 'Users',
         name: 'settings-users',
         icon: 'lucide-users',
@@ -381,7 +393,7 @@ const shortcuts = computed((): CommandPaletteGroup[] => [
         search: 'Add Task New Task',
         aliases: ['new task', 'todo', 'create task'],
         icon: 'lucide-square-plus',
-        condition: () => canCreateFromPalette.value,
+        condition: () => canCreateFromPalette.value && tasksAndPagesEnabled.value,
         onClick() {
           let spaceId = router.currentRoute.value?.params?.spaceId ?? null
           showNewTaskDialog({
@@ -412,7 +424,7 @@ const shortcuts = computed((): CommandPaletteGroup[] => [
         search: 'Add Page New Page',
         aliases: ['new page', 'doc', 'document', 'note'],
         icon: 'lucide-file-plus',
-        condition: () => canCreateFromPalette.value,
+        condition: () => canCreateFromPalette.value && tasksAndPagesEnabled.value,
         onClick() {
           let spaceId = router.currentRoute.value.params?.spaceId ?? null
 

@@ -70,10 +70,11 @@ class GPUserProfile(HasAttachments, Document):
 			or frappe.flags.in_install
 			or frappe.flags.in_migrate
 			or frappe.flags.in_fixtures
+			or frappe.session.user == "Administrator"
 		):
 			return
-		user = frappe.session.user
-		if user != "Administrator" and self.user != user:
+		# Check the stored owner: `self.user` already holds the submitted value.
+		if self.get_doc_before_save().user != frappe.session.user:
 			frappe.throw("Cannot modify another user's profile", frappe.PermissionError)
 
 	def autoname(self):
@@ -107,7 +108,7 @@ class GPUserProfile(HasAttachments, Document):
 
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
-	def set_image(self, image):
+	def set_image(self, image: str | None):
 		"""Set this profile's image to an uploaded file URL owned by the user."""
 		self.check_image_is_ours(image)
 		self.image = image
@@ -185,7 +186,7 @@ class GPUserProfile(HasAttachments, Document):
 
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
-	def set_cover_image_position(self, position):
+	def set_cover_image_position(self, position: float):
 		"""Reposition the cover from the profile page.
 
 		`cover_image_position` is what every read path reports for a bound cover (see

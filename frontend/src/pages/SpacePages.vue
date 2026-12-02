@@ -1,48 +1,33 @@
 <template>
   <div class="mt-5 body-container">
     <SpaceHeaderActions>
-      <Button v-if="canEditSpace" variant="solid" icon-left="lucide-plus" @click="createNewPage">
-        <span class="whitespace-nowrap"> Add new </span>
-      </Button>
+      <Button
+        v-if="canEditSpace"
+        variant="solid"
+        icon-left="lucide-plus"
+        label="New page"
+        :loading="newPage.loading"
+        @click="createNewPage"
+      />
     </SpaceHeaderActions>
-    <div class="mb-4 flex items-center justify-between">
+    <SpaceHeaderActions placement="mobile">
+      <Button
+        v-if="canEditSpace"
+        variant="solid"
+        icon-left="lucide-plus"
+        label="New"
+        :loading="newPage.loading"
+        @click="createNewPage"
+      />
+    </SpaceHeaderActions>
+    <div class="mb-4 flex items-center justify-between gap-2">
       <SpaceTabs :spaceId="spaceId" />
-      <Dropdown
-        :options="[
-          {
-            label: 'Alphabetical',
-            onClick: () => (orderBy = 'title asc'),
-          },
-          {
-            label: 'Last updated',
-            onClick: () => (orderBy = 'modified desc'),
-          },
-          {
-            label: 'Created',
-            onClick: () => (orderBy = 'creation desc'),
-          },
-        ]"
-        align="end"
-      >
-        <template #default>
-          <Button>
-            <template #prefix>
-              <span class="lucide-arrow-down-up mr-1.5 h-4 w-4 leading-none" />
-            </template>
-            {{
-              orderBy === 'title asc'
-                ? 'Alphabetical'
-                : orderBy === 'modified desc'
-                  ? 'Last updated'
-                  : 'Created'
-            }}
-          </Button>
-        </template>
-      </Dropdown>
+      <Select class="min-w-0 !w-fit" :options="sortOptions" v-model="orderBy" />
     </div>
     <PageGrid
+      :key="spaceId"
       class="grid grid-cols-2 gap-x-5 gap-y-8 md:grid-cols-3 lg:grid-cols-4"
-      :listOptions="{ filters: { project: spaceId }, orderBy: () => orderBy }"
+      :listOptions="{ filters: { project: spaceId }, orderBy: () => orderBy, limit: 99999 }"
       :readOnly="!canEditSpace"
     />
   </div>
@@ -50,14 +35,15 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { Dropdown, useNewDoc, UseListOptions } from 'frappe-ui'
+import { Button, Select, toast, useNewDoc, type UseListOptions } from 'frappe-ui'
 import SpaceTabs from '@/components/SpaceTabs.vue'
 import SpaceHeaderActions from '@/components/SpaceHeaderActions.vue'
 import PageGrid from './PageGrid.vue'
-import { GPPage } from '@/types/doctypes'
+import type { GPPage } from '@/types/doctypes'
 import { useSpace } from '@/data/spaces'
 import { readOnlyMode } from '@/data/readOnlyMode'
 import { useSessionUser } from '@/data/users'
+import { errorText } from '@/utils'
 import { isGuest } from '@/utils/permissions'
 
 const props = defineProps<{
@@ -71,6 +57,12 @@ const canEditSpace = computed(
   () => !readOnlyMode && !space.value?.archived_at && !isGuest(useSessionUser()),
 )
 
+const sortOptions = [
+  { label: 'Last updated', value: 'modified desc' },
+  { label: 'Created', value: 'creation desc' },
+  { label: 'Alphabetical', value: 'title asc' },
+]
+
 const newPage = useNewDoc<GPPage>('GP Page', {
   project: props.spaceId,
   title: 'Untitled',
@@ -78,16 +70,20 @@ const newPage = useNewDoc<GPPage>('GP Page', {
 })
 
 function createNewPage() {
-  newPage.submit().then((doc) => {
-    router.push({
-      name: 'SpacePage',
-      params: { communityId: space.value?.team, spaceId: props.spaceId, pageId: doc.name },
+  newPage.doc.project = props.spaceId
+  newPage
+    .submit()
+    .then((doc) => {
+      router.push({
+        name: 'SpacePage',
+        params: {
+          communityId: space.value?.team,
+          spaceId: props.spaceId,
+          pageId: doc.name,
+          slug: doc.slug,
+        },
+      })
     })
-  })
+    .catch((error: unknown) => toast.error(errorText(error, 'Could not create the page.')))
 }
 </script>
-<style scoped>
-.sort-button:deep(.feather-minimize-2) {
-  transform: rotate(15deg);
-}
-</style>

@@ -22,7 +22,7 @@
             <TextInput
               ref="searchInput"
               class="flex-1"
-              placeholder="Start typing to Search"
+              placeholder="Search discussions and comments"
               aria-label="Search"
               :maxlength="publicVisitor ? 200 : undefined"
               v-focus
@@ -49,19 +49,49 @@
             </TextInput>
           </div>
 
+          <DefineFilterFooter v-slot="{ type, clear }">
+            <div
+              class="flex items-center justify-between gap-2 border-t border-outline-gray-1 px-2 py-1.5"
+            >
+              <Button v-if="activeFilters[type]?.length" variant="ghost" size="sm" @click="clear">
+                Clear All
+              </Button>
+              <Button
+                v-if="(activeFilters[type]?.length ?? 0) < selectAllValues[type].length"
+                variant="ghost"
+                size="sm"
+                class="ms-auto"
+                @click="updateFilter(type, selectAllValues[type])"
+              >
+                Select All
+              </Button>
+            </div>
+          </DefineFilterFooter>
+
           <!-- Filter Panel -->
-          <ScrollArea orientation="horizontal" class="-mx-3" viewport-class="px-3 pt-2">
-            <div class="flex gap-2 items-center">
+          <ScrollArea orientation="horizontal" class="-mx-3" viewport-class="px-3 pt-2 pb-1">
+            <div class="flex w-max gap-2 items-center *:shrink-0">
               <!-- Authors Filter -->
               <MultiSelect
                 v-if="!publicVisitor"
-                :options="authorsFilterOptions"
+                :options="authorOptions"
+                v-model:query="filterQueries.owner"
+                :filterable="false"
+                @update:open="filterQueries.owner = ''"
                 :model-value="activeFilters.owner || []"
                 @update:model-value="(values) => updateFilter('owner', values)"
                 placeholder="Author"
               >
+                <template #footer="{ clear }">
+                  <ReuseFilterFooter type="owner" :clear="clear" />
+                </template>
                 <template #trigger="{ open, selectedOptions, toggleOpen }">
-                  <Button variant="outline" @click="toggleOpen">
+                  <Button
+                    variant="outline"
+                    class="active:!bg-surface-base"
+                    :class="{ 'focus-ring': open }"
+                    @click="toggleOpen"
+                  >
                     <div
                       class="flex min-h-[20px] items-center"
                       :class="{ 'gap-2': selectedOptions.length > 0 }"
@@ -82,7 +112,7 @@
                           {{
                             selectedOptions.length === 1
                               ? selectedOptions[0].label
-                              : `${selectedOptions.length} users`
+                              : `${activeFilters.owner?.length} users`
                           }}
                         </span>
                       </template>
@@ -90,7 +120,7 @@
                     </div>
                     <template #suffix>
                       <span
-                        class="lucide-chevron-down ml-2 h-4 w-4 transition-transform"
+                        class="lucide-chevron-down ms-2 size-4 shrink-0 text-ink-gray-4 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]"
                         :class="{ 'rotate-180': open }"
                       />
                     </template>
@@ -109,11 +139,24 @@
               <!-- Projects Filter -->
               <MultiSelect
                 variant="outline"
-                :options="spacesFilterOptions"
+                :options="spaceOptions"
+                v-model:query="filterQueries.project"
+                :filterable="false"
+                @update:open="filterQueries.project = ''"
                 :model-value="activeFilters.project || []"
                 @update:model-value="(values) => updateFilter('project', values)"
                 placeholder="Space"
               >
+                <template #summary="{ summary }">
+                  {{
+                    (activeFilters.project?.length ?? 0) > 1
+                      ? `${activeFilters.project?.length} selected`
+                      : summary
+                  }}
+                </template>
+                <template #footer="{ clear }">
+                  <ReuseFilterFooter type="project" :clear="clear" />
+                </template>
                 <template #item-suffix="{ item }">
                   <span v-if="(item.count ?? 0) > 0" class="text-xs text-ink-gray-5">{{
                     item.count
@@ -136,14 +179,28 @@
                 </template>
               </MultiSelect>
 
-              <!-- Document Type Filter -->
+              <!-- Tags Filter -->
               <MultiSelect
+                v-if="!publicVisitor"
                 variant="outline"
-                :options="doctypesFilterOptions"
-                :model-value="activeFilters.doctype || []"
-                @update:model-value="(values) => updateFilter('doctype', values)"
-                placeholder="Type"
+                :options="tagOptions"
+                v-model:query="filterQueries.tags"
+                :filterable="false"
+                @update:open="filterQueries.tags = ''"
+                :model-value="activeFilters.tags || []"
+                @update:model-value="(values) => updateFilter('tags', values)"
+                placeholder="Tags"
               >
+                <template #summary="{ summary }">
+                  {{
+                    (activeFilters.tags?.length ?? 0) > 1
+                      ? `${activeFilters.tags?.length} selected`
+                      : summary
+                  }}
+                </template>
+                <template #footer="{ clear }">
+                  <ReuseFilterFooter type="tags" :clear="clear" />
+                </template>
                 <template #item-suffix="{ item }">
                   <span v-if="(item.count ?? 0) > 0" class="text-xs text-ink-gray-5">{{
                     item.count
@@ -151,99 +208,101 @@
                 </template>
               </MultiSelect>
 
-              <!-- Tags Filter -->
-              <MultiSelect
-                v-if="!publicVisitor"
+              <Select
+                class="shrink-0 !w-fit data-[state=open]:!focus-ring"
                 variant="outline"
-                :options="tagsFilterOptions"
-                :model-value="activeFilters.tags || []"
-                @update:model-value="(values) => updateFilter('tags', values)"
-                placeholder="Tags"
-              >
-                <template #item-suffix="{ item }">
-                  <span v-if="(item.count ?? 0) > 0" class="text-xs text-ink-gray-5">{{
-                    item.count
-                  }}</span>
-                </template>
-              </MultiSelect>
+                side="bottom"
+                :options="sortOptions"
+                :model-value="shownSort"
+                placeholder="Sort"
+                @update:model-value="updateSort"
+              />
             </div>
           </ScrollArea>
+
+          <!-- Search Summary -->
+          <div v-if="!search.error" class="mt-1 text-sm flex items-center justify-between min-h-6">
+            <div>
+              <template v-if="newSearch && query.length > 3">
+                <p class="text-ink-gray-6">Press enter to search</p>
+              </template>
+              <template v-else-if="search.loading">
+                <!-- ps-1 undoes LoadingText's -ms-1 on its spinner, so it lines up with the text. -->
+                <LoadingText class="!text-sm ps-1" text="Searching…" />
+              </template>
+              <template v-else-if="searchResponse?.summary">
+                <div class="space-y-1">
+                  <p class="text-ink-gray-6">
+                    {{ visibleSearchResults.length }}
+                    {{ visibleSearchResults.length === 1 ? 'match' : 'matches' }} ({{
+                      searchResponse.summary.duration
+                    }}s)
+                    <template v-if="activeFilterCount">
+                      •
+                      {{ activeFilterCount === 1 ? '1 filter' : `${activeFilterCount} filters` }}
+                    </template>
+                    <template v-if="activeFilterCount || sortBy">
+                      <Button
+                        class="ms-1"
+                        variant="ghost"
+                        size="xs"
+                        label="Reset"
+                        @click="clearFilters"
+                      />
+                    </template>
+                  </p>
+                  <p v-if="searchResponse.summary.corrected_query" class="text-ink-gray-6">
+                    <span class="text-ink-gray-5">Searched for:</span>
+                    <span class="ms-1 font-medium text-primary">
+                      {{ searchResponse.summary.corrected_query }}
+                    </span>
+                  </p>
+                </div>
+              </template>
+            </div>
+
+            <!-- Inline Feedback Section -->
+            <div
+              v-if="!publicVisitor && visibleSearchResults.length && !feedbackGiven"
+              class="flex items-center gap-2"
+            >
+              <span class="text-ink-gray-6">Helpful?</span>
+              <div class="flex items-center gap-1">
+                <Tooltip text="Yes, results were helpful">
+                  <button
+                    @click="submitFeedback(true)"
+                    class="p-1 hover:bg-surface-gray-2 rounded-full transition-colors"
+                  >
+                    <span class="lucide-thumbs-up size-4 text-ink-gray-7" />
+                  </button>
+                </Tooltip>
+                <Tooltip text="No, results were not helpful">
+                  <button
+                    @click="submitFeedback(false)"
+                    class="p-1 hover:bg-surface-gray-2 rounded-full transition-colors"
+                  >
+                    <span class="lucide-thumbs-down size-4 text-ink-gray-7" />
+                  </button>
+                </Tooltip>
+              </div>
+            </div>
+            <div v-else-if="feedbackGiven" class="text-ink-gray-6">Thanks for your feedback!</div>
+          </div>
           <!-- Soft fade so results dissolve into the toolbar as they scroll under. -->
           <div
             class="pointer-events-none absolute inset-x-0 top-full h-6 bg-gradient-to-b from-surface-base/90 to-transparent"
           />
         </div>
 
-        <!-- Search Summary -->
-        <div class="mt-2 text-sm flex items-center justify-between min-h-6">
-          <div>
-            <template v-if="search.error">
-              <ErrorMessage
-                :message="
-                  search.error.type == 'GameplanSearchIndexMissingError'
-                    ? 'Search index does not exist. Please build the index first.'
-                    : search.error
-                "
-              />
-            </template>
-            <template v-else-if="newSearch && query.length > 3">
-              <p class="text-ink-gray-6">Press enter to search</p>
-            </template>
-            <template v-else-if="search.loading">
-              <p class="text-ink-gray-6">Searching...</p>
-            </template>
-            <template v-else-if="searchResponse?.summary">
-              <div class="space-y-1">
-                <p class="text-ink-gray-6">
-                  {{ visibleSearchResults.length }}
-                  {{ visibleSearchResults.length === 1 ? 'match' : 'matches' }} ({{
-                    searchResponse.summary.duration
-                  }}s)
-                  <span v-if="hasActiveFilters()">
-                    •
-                    {{ Object.keys(searchResponse.summary.applied_filters || {}).length }} filter(s)
-                    applied
-                  </span>
-                </p>
-                <p v-if="searchResponse.summary.corrected_query" class="text-ink-gray-6">
-                  <span class="text-ink-gray-5">Searched for:</span>
-                  <span class="ml-1 font-medium text-primary">
-                    {{ searchResponse.summary.corrected_query }}
-                  </span>
-                </p>
-              </div>
-            </template>
-          </div>
-
-          <!-- Inline Feedback Section -->
-          <div
-            v-if="!publicVisitor && visibleSearchResults.length && !feedbackGiven"
-            class="flex items-center gap-2"
-          >
-            <span class="text-ink-gray-6">Helpful?</span>
-            <div class="flex items-center gap-1">
-              <Tooltip text="Yes, results were helpful">
-                <button
-                  @click="submitFeedback(true)"
-                  class="p-1 hover:bg-surface-gray-2 rounded-full transition-colors"
-                >
-                  <span class="lucide-thumbs-up size-4 text-ink-gray-7" />
-                </button>
-              </Tooltip>
-              <Tooltip text="No, results were not helpful">
-                <button
-                  @click="submitFeedback(false)"
-                  class="p-1 hover:bg-surface-gray-2 rounded-full transition-colors"
-                >
-                  <span class="lucide-thumbs-down size-4 text-ink-gray-7" />
-                </button>
-              </Tooltip>
-            </div>
-          </div>
-          <div v-else-if="feedbackGiven" class="text-ink-gray-6">Thanks for your feedback!</div>
-        </div>
-
-        <div class="mt-5 -mx-2.5 pb-20">
+        <LoadError v-if="search.error" class="mt-5" :message="searchErrorText" @retry="submit()" />
+        <EmptyStateBox
+          v-else-if="hasNoResults"
+          class="mt-5"
+          icon="lucide-search-x"
+          title="No results"
+          description="Try different words or fewer filters."
+        />
+        <div v-else class="mt-5 -mx-2.5 pb-20">
           <List :columns="['auto', 'minmax(0,1fr)']" class="list-row-px-2.5" divider="inset">
             <ListRow
               v-for="item in visibleSearchResults"
@@ -256,26 +315,30 @@
               </ListCell>
               <ListCell class="self-start">
                 <div class="w-full">
-                  <div class="flex items-center">
+                  <div class="flex items-center gap-3">
+                    <!-- A discussion's title comes highlighted from the server. A comment shows
+                         its discussion's title as plain text. -->
                     <div
                       v-if="item.title"
-                      class="text-base-medium text-ink-gray-9"
+                      class="min-w-0 truncate text-base-medium text-ink-gray-9"
                       v-html="item.title"
                     />
-                    <div class="text-base-medium text-ink-gray-9" v-else>
-                      {{ $user(item.author).full_name }}
+                    <div v-else class="min-w-0 truncate text-base-medium text-ink-gray-9">
+                      {{ item.reference_title || $user(item.author).full_name }}
                     </div>
-                    <span class="px-1 leading-none text-sm text-ink-gray-5">
-                      &middot; {{ item.doctype.replace('GP ', '') }}
-                    </span>
-                    <div class="ml-auto text-sm text-ink-gray-5">
-                      {{ dayjs.unix(item.modified).format('lll') }}
-                    </div>
+                    <Tooltip :text="fullTimestamp(siteDatetime(item.modified))">
+                      <div class="ms-auto shrink-0 whitespace-nowrap text-sm text-ink-gray-5">
+                        {{ relativeTimestamp(siteDatetime(item.modified)) }}
+                      </div>
+                    </Tooltip>
+                  </div>
+                  <div class="mt-1 truncate text-sm text-ink-gray-5">
+                    {{ resultMeta(item) }}
                   </div>
                   <div
                     v-if="item.content"
-                    class="mt-1 text-p-base text-ink-gray-6"
-                    v-html="item.content"
+                    class="mt-1.5 line-clamp-3 text-p-base text-ink-gray-6"
+                    v-html="trimBeforeMatch(item.content)"
                   ></div>
                 </div>
               </ListCell>
@@ -289,6 +352,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, computed, useTemplateRef } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
+import { createReusableTemplate } from '@vueuse/core'
 import {
   PageHeader,
   PageHeaderMobile,
@@ -296,19 +360,26 @@ import {
   Avatar,
   Breadcrumbs,
   Button,
+  LoadingText,
   MultiSelect,
   ScrollArea,
+  Select,
   TextInput,
   Tooltip,
   dayjs,
   debounce,
+  getConfig,
   usePageMeta,
 } from 'frappe-ui'
 import { useCall, useNewDoc } from 'frappe-ui'
 import { List, ListCell, ListRow } from 'frappe-ui/list'
 import { GPSearchFeedback } from '@/types/doctypes'
-import { useSessionUser } from '@/data/users'
+import { useSessionUser, useUser } from '@/data/users'
+import EmptyStateBox from '@/components/EmptyStateBox.vue'
+import LoadError from '@/components/LoadError.vue'
+import { errorText, fullTimestamp, relativeTimestamp } from '@/utils'
 import UserAvatarWithHover from '@/components/UserAvatarWithHover.vue'
+import { discussionSortChoices } from '@/data/discussionSort'
 import { useGroupedSpaceOptions } from '@/data/groupedSpaces'
 import { getSpace } from '@/data/spaces'
 import { activeCommunities } from '@/data/communities'
@@ -340,7 +411,10 @@ interface SearchResultItem {
   team?: string
   reference_doctype: string
   reference_name: string
+  // Comments only: the title of the discussion the comment is on.
+  reference_title?: string
   modified: number
+  comments_count?: number
   author: string
   score: number
 }
@@ -353,13 +427,13 @@ interface SearchResponse {
 interface SearchParams {
   query: string
   filters?: string
+  sort_by?: string
 }
 
 interface SearchFilters {
   owner?: string[]
   project?: string[]
   team?: string[]
-  doctype?: string[]
   tags?: string[]
 }
 
@@ -387,6 +461,86 @@ const searchResponse = ref<SearchResponse | null>(null)
 const newSearch = ref(true)
 const feedbackGiven = ref(false)
 const activeFilters = ref<SearchFilters>({})
+const sortBy = ref('')
+
+// With no query there is nothing to rank, so results come in the server's default order.
+const NO_QUERY_SORT = 'last_post_at desc'
+const sortOptions = computed(() => [
+  { label: 'Relevance', value: '', disabled: !query.value },
+  ...discussionSortChoices,
+])
+// With no query and no filters nothing is listed yet, so no sort is shown as picked.
+const shownSort = computed(() => {
+  if (sortBy.value || query.value) return sortBy.value
+  return hasActiveFilters() ? NO_QUERY_SORT : null
+})
+
+const OPTION_LIMIT = 100
+
+const filterQueries = ref({ owner: '', project: '', tags: '' })
+
+function limitOptions<T extends { label: string; value: string | number }>(
+  options: T[],
+  type: keyof typeof filterQueries.value,
+  limit = OPTION_LIMIT,
+): T[] {
+  const query = filterQueries.value[type].toLowerCase()
+  const selected = new Set(((activeFilters.value[type] || []) as (string | number)[]).map(String))
+  const isSelected = (option: T) => selected.has(String(option.value))
+  const matches = options.filter(
+    (option) =>
+      option.label.toLowerCase().includes(query) ||
+      String(option.value).toLowerCase().includes(query),
+  )
+  if (selected.size > OPTION_LIMIT) {
+    return matches.slice(0, limit)
+  }
+  const pinned = matches.filter(isSelected)
+  const rest = matches.filter((option) => !isSelected(option))
+  return [...pinned, ...rest.slice(0, Math.max(limit - pinned.length, 0))]
+}
+
+type GroupedOptions<T> = { group: string; options: T[] }
+
+function allOptionValues<T extends { value: string }>(
+  options: (T | GroupedOptions<T>)[],
+): string[] {
+  return options
+    .flatMap((option) =>
+      'group' in option ? (option as GroupedOptions<T>).options : [option as T],
+    )
+    .map((option) => option.value)
+}
+
+function limitSpaceOptions<T extends { label: string; value: string }>(
+  spaces: (T | GroupedOptions<T>)[],
+) {
+  if (!spaces.length || !('group' in spaces[0])) {
+    return limitOptions(spaces as T[], 'project')
+  }
+  let remaining = OPTION_LIMIT
+  return (spaces as GroupedOptions<T>[])
+    .map((group) => {
+      const options = limitOptions(group.options, 'project', remaining)
+      remaining = Math.max(remaining - options.length, 0)
+      return { ...group, options }
+    })
+    .filter((group) => group.options.length)
+}
+
+const authorOptions = computed(() => limitOptions(authorsFilterOptions.value, 'owner'))
+const spaceOptions = computed(() => limitSpaceOptions(spacesFilterOptions.value))
+const tagOptions = computed(() => limitOptions(tagsFilterOptions.value, 'tags'))
+const selectAllValues = computed(() => ({
+  owner: allOptionValues(authorsFilterOptions.value),
+  project: allOptionValues(spacesFilterOptions.value),
+  tags: allOptionValues(tagsFilterOptions.value),
+}))
+
+const [DefineFilterFooter, ReuseFilterFooter] = createReusableTemplate<{
+  type: keyof typeof selectAllValues.value
+  clear: () => void
+}>()
 
 // Template Refs
 const searchInput = useTemplateRef<typeof TextInput>('searchInput')
@@ -400,13 +554,33 @@ const visibleSearchResults = computed(() => {
   return (searchResponse.value?.results || []).filter(isSearchResultVisible)
 })
 
+// A finished search that matched nothing. Not while a new search runs or after one failed.
+const hasNoResults = computed(
+  () =>
+    Boolean(searchResponse.value?.summary) &&
+    !visibleSearchResults.value.length &&
+    !search.loading &&
+    !search.error,
+)
+
+// After a migrate drops the index, frappe rebuilds it in the background.
+const searchErrorText = computed(() =>
+  search.error?.type == 'GameplanSearchIndexMissingError'
+    ? 'Search is being updated. Results will be back in a few minutes.'
+    : errorText(search.error, 'Search failed. Try again.'),
+)
+
+const activeFilterCount = computed(() =>
+  Object.values(activeFilters.value).reduce((count, values) => count + (values?.length ?? 0), 0),
+)
+
 // API Calls Setup
 const search = useCall<SearchResponse, SearchParams>({
   url: '/api/v2/method/gameplan.api.search_sqlite',
   immediate: false,
   onSuccess(response) {
     searchResponse.value = response
-    if (query.value) {
+    if (query.value || hasActiveFilters() || sortBy.value) {
       saveSearchState(query.value, response)
     }
   },
@@ -504,34 +678,7 @@ const authorsFilterOptions = computed(() => {
       image: user.user_image,
       count: authorCounts.get(user.name) || 0,
     }))
-})
-
-const doctypesFilterOptions = computed(() => {
-  // Convert the doctypes dict from API to a Map for lookups
-  const doctypeCounts = new Map()
-  if (filterOptions.data?.doctypes) {
-    Object.entries(filterOptions.data.doctypes).forEach(([doctypeName, count]) => {
-      doctypeCounts.set(doctypeName, count)
-    })
-  }
-
-  // Static mapping of doctypes with their display labels
-  const doctypeMapping = [
-    { value: 'GP Discussion', label: 'Discussion' },
-    { value: 'GP Task', label: 'Task' },
-    { value: 'GP Page', label: 'Page' },
-    { value: 'GP Comment', label: 'Comment' },
-  ]
-
-  return doctypeMapping
-    .filter(
-      (doctype) => !publicVisitor.value || ['GP Discussion', 'GP Comment'].includes(doctype.value),
-    )
-    .map((doctype) => ({
-      value: doctype.value,
-      label: doctype.label,
-      count: doctypeCounts.get(doctype.value) || 0,
-    }))
+    .sort((a, b) => b.count - a.count)
 })
 
 const tagsFilterOptions = computed(() => {
@@ -592,10 +739,10 @@ function isInputFocused() {
 
 // Lifecycle Hooks
 onMounted(() => {
-  const searchQuery = route.query.q as string
-  if (searchQuery) {
+  const searchQuery = route.query.q
+  if (typeof searchQuery === 'string') {
     query.value = searchQuery
-    if (!loadSearchState(searchQuery)) {
+    if (!loadSearchState(searchQuery) && searchQuery) {
       submit()
     }
   } else {
@@ -631,7 +778,9 @@ const submit = debounce(function (text?: string) {
   }
 
   const searchQuery = text || query.value
-  router.replace({ query: searchQuery ? { q: searchQuery } : {} })
+  router.replace({
+    query: searchQuery || hasActiveFilters() || sortBy.value ? { q: searchQuery } : {},
+  })
 
   const params: SearchParams = { query: searchQuery }
 
@@ -640,16 +789,24 @@ const submit = debounce(function (text?: string) {
     params.filters = JSON.stringify(activeFilters.value)
   }
 
+  if (sortBy.value) {
+    params.sort_by = sortBy.value
+  }
+
   search.submit(params).catch(() => {})
 }, 300)
 
 function clearSearch() {
   query.value = ''
-  searchResponse.value = null
   newSearch.value = true
   feedbackGiven.value = false
   clearStoredSearches()
   router.replace({ query: {} })
+  if (hasActiveFilters() || sortBy.value) {
+    submit()
+  } else {
+    searchResponse.value = null
+  }
 }
 
 // Filter Management
@@ -657,6 +814,22 @@ function hasActiveFilters(): boolean {
   return Object.values(activeFilters.value).some((filter) =>
     Array.isArray(filter) ? filter.length > 0 : Boolean(filter),
   )
+}
+
+function clearFilters() {
+  activeFilters.value = {}
+  sortBy.value = ''
+  if (query.value) {
+    submit()
+  } else {
+    searchResponse.value = null
+    router.replace({ query: {} })
+  }
+}
+
+function updateSort(value: string) {
+  sortBy.value = value
+  submit()
 }
 
 function updateFilter(type: keyof SearchFilters, values: string[]) {
@@ -709,8 +882,11 @@ function loadSearchState(searchQuery: string) {
       searchResponse.value = state.results
       // Restore active filters if they exist
       if (state.filters) {
-        activeFilters.value = state.filters
+        // Searches saved before the Type filter was removed may still carry it.
+        const { doctype: _doctype, ...filters } = state.filters
+        activeFilters.value = filters
       }
+      sortBy.value = state.sortBy || ''
       newSearch.value = false
       return true
     }
@@ -725,9 +901,12 @@ function saveSearchState(searchQuery: string, results: SearchResponse) {
   const state = {
     results,
     filters: activeFilters.value,
+    sortBy: sortBy.value,
     timestamp: Date.now(),
   }
-  localStorage.setItem(getStorageKey(searchQuery), JSON.stringify(state))
+  try {
+    localStorage.setItem(getStorageKey(searchQuery), JSON.stringify(state))
+  } catch {}
 }
 
 function clearStoredSearches() {
@@ -801,6 +980,14 @@ function getItemRoute(item: SearchResultItem) {
   }
 }
 
+function trimBeforeMatch(content: string) {
+  const matchIndex = content.indexOf('<mark>')
+  if (matchIndex === -1) return content
+  const wordsBefore = content.slice(0, matchIndex).split(' ')
+  if (wordsBefore.length <= 8) return content
+  return '...' + wordsBefore.slice(-8).join(' ') + content.slice(matchIndex)
+}
+
 function isSearchResultVisible(item: SearchResultItem) {
   if (!item.project) return true
 
@@ -809,6 +996,24 @@ function isSearchResultVisible(item: SearchResultItem) {
   // if the space isn't in the local cache, still show it (the server allowed it).
   const space = getSpace(item.project)
   return !space || !space.archived_at
+}
+
+// "Dev Patel · Comment · Design"
+function resultMeta(item: SearchResultItem) {
+  const type = item.doctype.replace('GP ', '')
+  const space = item.project ? getSpace(item.project)?.title : undefined
+  const replies =
+    sortBy.value === 'comments_count desc' && ['GP Discussion', 'GP Task'].includes(item.doctype)
+      ? `${item.comments_count ?? 0} ${item.comments_count === 1 ? 'reply' : 'replies'}`
+      : undefined
+  return [useUser(item.author).full_name, type, space, replies].filter(Boolean).join(' · ')
+}
+
+// relativeTimestamp() reads a site-time string, but the index stores Unix seconds.
+function siteDatetime(unix: number) {
+  const systemTimezone = getConfig('systemTimezone')
+  const at = dayjs.unix(unix)
+  return (systemTimezone ? at.tz(systemTimezone) : at).format('YYYY-MM-DD HH:mm:ss')
 }
 
 // Feedback System

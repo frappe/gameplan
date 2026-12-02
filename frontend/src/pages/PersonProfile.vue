@@ -13,7 +13,7 @@
             icon="lucide-edit"
             label="Edit profile"
             tooltip="Edit profile"
-            class="ml-1 shrink-0"
+            class="ms-1 shrink-0"
             @click.stop.prevent="showSettingsDialog('Profile')"
           />
         </template>
@@ -45,7 +45,17 @@
     </div>
   </div>
 
-  <NotFound v-else-if="profileNotFound" />
+  <NotFound
+    v-else-if="profileNotFound"
+    title="Profile not found"
+    description="This person may have left, or the link is wrong."
+  >
+    <template #breadcrumbs>
+      <Breadcrumbs
+        :items="[{ label: 'People', route: { name: 'People' } }, { label: 'Not found' }]"
+      />
+    </template>
+  </NotFound>
 </template>
 <script setup lang="ts">
 import { computed, inject, ref, watch } from 'vue'
