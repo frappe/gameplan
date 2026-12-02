@@ -20,7 +20,7 @@ def get_unread_count(projects: list[str] = None):
 
 
 @frappe.whitelist(methods=["GET", "POST"])
-def get_participating_unread_count(team=None):
+def get_participating_unread_count(team: str | None = None):
 	"""Return unread counts for discussions the user takes part in, optionally in Community `team`."""
 	from gameplan.gameplan.doctype.gp_unread_record.gp_unread_record import GPUnreadRecord
 
@@ -28,7 +28,7 @@ def get_participating_unread_count(team=None):
 
 
 @frappe.whitelist(methods=["POST"])
-def mark_all_as_read_for_team(team=None, before=None):
+def mark_all_as_read_for_team(team: str | None = None, before: str | None = None):
 	"""Mark discussions in a team as read.
 
 	`before` (optional, YYYY-MM-DD) limits the action to discussions last active on or
