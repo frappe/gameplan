@@ -37,6 +37,7 @@ export function useGroupedSpaces({ filterFn = (_p: Space) => true }: Options = {
         name: UNCATEGORIZED,
         title: UNCATEGORIZED,
         spaces: ungrouped,
+        members: [],
         visibility: VISIBILITY_GENERAL,
         creation: '',
         modified: '',

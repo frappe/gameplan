@@ -125,7 +125,7 @@ class GPProject(HasVisibility, ManageMembersMixin, Archivable, Document):
 
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
-	def merge_with_project(self, project=None):
+	def merge_with_project(self, project: str | int | None = None):
 		"""Merge this Space into Space `project` and delete it. Needs manage rights on both."""
 		if not project:
 			return
@@ -181,7 +181,7 @@ class GPProject(HasVisibility, ManageMembersMixin, Archivable, Document):
 
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
-	def invite_guest(self, email):
+	def invite_guest(self, email: str):
 		"""Invite `email` as a guest with access to this Space only."""
 		require_can_invite_guest(self)
 		# Trusted path: a space member invites a guest to this space. The role is
@@ -190,7 +190,7 @@ class GPProject(HasVisibility, ManageMembersMixin, Archivable, Document):
 
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
-	def remove_guest_invitation(self, invitation):
+	def remove_guest_invitation(self, invitation: str):
 		"""Withdraw this Space from a pending guest invitation (GP Invitation name)."""
 		require_can_invite_guest(self)
 		invitation = frappe.get_doc("GP Invitation", invitation)
@@ -208,7 +208,7 @@ class GPProject(HasVisibility, ManageMembersMixin, Archivable, Document):
 
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
-	def remove_guest(self, email):
+	def remove_guest(self, email: str):
 		"""Remove guest access to this Space for the user with `email`."""
 		require_can_invite_guest(self)
 		name = frappe.db.get_value("GP Guest Access", {"project": self.name, "user": email})
@@ -237,14 +237,14 @@ class GPProject(HasVisibility, ManageMembersMixin, Archivable, Document):
 
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
-	def add_member(self, user):
+	def add_member(self, user: str):
 		"""Add `user` as a member of this Space. Needs rights to manage Space members."""
 		require_can_manage_space_members(self)
 		self.add_member_row(user)
 
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
-	def remove_member(self, user):
+	def remove_member(self, user: str):
 		"""Remove `user` from this Space. Needs rights to manage Space members."""
 		require_can_manage_space_members(self)
 		self.remove_member_row(user)

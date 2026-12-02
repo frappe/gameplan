@@ -7,7 +7,7 @@ import json
 import frappe
 from frappe import _
 from frappe.query_builder.functions import Count
-from frappe.utils import cint, split_emails, validate_email_address
+from frappe.utils import cint, cstr, split_emails, validate_email_address
 
 import gameplan
 from gameplan.gameplan.doctype.gp_invitation.gp_invitation import get_invitation, grant_access
@@ -27,7 +27,7 @@ def require_admin():
 
 
 @frappe.whitelist(allow_guest=True)
-def get_user_info(user=None):
+def get_user_info(user: str | None = None):
 	"""Return Gameplan users with role, profile and recent activity counts. Pass `user` for one."""
 	if frappe.session.user == "Guest":
 		frappe.throw("Authentication failed", exc=frappe.AuthenticationError)
@@ -94,6 +94,9 @@ def get_user_info(user=None):
 			"pinned_spaces",
 			"quick_reaction_emojis",
 			"sidebar_badge_style",
+			"show_all_discussions",
+			"space_sidebar_sort",
+			"hide_inactive_spaces",
 			"email_digest_frequency",
 			"email_digest_day_of_week",
 			"email_digest_last_sent_on",
@@ -119,6 +122,9 @@ def get_user_info(user=None):
 				user.pinned_spaces = user_profile.pinned_spaces
 				user.quick_reaction_emojis = user_profile.quick_reaction_emojis
 				user.sidebar_badge_style = user_profile.sidebar_badge_style
+				user.show_all_discussions = user_profile.show_all_discussions
+				user.space_sidebar_sort = user_profile.space_sidebar_sort
+				user.hide_inactive_spaces = user_profile.hide_inactive_spaces
 				user.email_digest_frequency = user_profile.email_digest_frequency
 				user.email_digest_day_of_week = user_profile.email_digest_day_of_week
 				user.email_digest_last_sent_on = user_profile.email_digest_last_sent_on
@@ -145,7 +151,7 @@ def get_user_info(user=None):
 
 
 @frappe.whitelist(allow_guest=True)
-def get_public_user_info(handles=None):
+def get_public_user_info(handles: list[str] | str | None = None):
 	"""Name and avatar for authors of public content, by profile handle.
 
 	What a person who is not signed in gets in place of get_user_info, which stays closed
@@ -161,7 +167,7 @@ def get_public_user_info(handles=None):
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
-def public_file(fid=None):
+def public_file(fid: str | None = None):
 	"""Serve a private file attached to something the caller can read, by File name.
 
 	frappe refuses every /private/files/ request with nobody signed in, so an image in a
@@ -358,11 +364,7 @@ def unread_notifications():
 def accept_invitation(key: str = None):
 	invitation = get_invitation(key)
 	if not invitation or invitation.status not in ("Pending", "Accepted"):
-		frappe.respond_as_web_page(
-			_("This invitation link is no longer valid"),
-			_("Ask the person who invited you to send a new invitation."),
-			http_status_code=404,
-		)
+		redirect_to_invalid_invitation("expired")
 		return
 
 	if invitation.status == "Pending":
@@ -374,13 +376,7 @@ def accept_invitation(key: str = None):
 		# password link in place of the first one.
 		location = invitation.get_password_link()
 	else:
-		frappe.respond_as_web_page(
-			_("This invitation link is no longer valid"),
-			_("This invitation has already been accepted. Sign in to continue."),
-			http_status_code=410,
-			primary_action="/login",
-			primary_label=_("Sign in"),
-		)
+		redirect_to_invalid_invitation("accepted")
 		return
 
 	frappe.db.commit()  # nosemgrep: frappe-manual-commit
@@ -389,15 +385,24 @@ def accept_invitation(key: str = None):
 	frappe.local.response["location"] = location
 
 
-@frappe.whitelist()
-def get_unsplash_photos(keyword=None):
-	"""Return Unsplash photos for `keyword`, or a default set."""
-	from gameplan.unsplash import get_by_keyword, get_list
+def redirect_to_invalid_invitation(reason: str):
+	"""Explain a dead invitation link on Gameplan's own page, /g/invitation-invalid.
 
-	if keyword:
-		return get_by_keyword(keyword)
+	A signed-in user without a Gameplan role cannot open /g (`require_app_access`), so
+	they get Frappe's message page instead. Other apps on the site are left alone.
+	"""
+	from gameplan.roles import has_app_access
 
-	return frappe.cache().get_value("unsplash_photos", generator=get_list)
+	if frappe.session.user != "Guest" and not has_app_access():
+		frappe.respond_as_web_page(
+			_("This invitation link is no longer valid"),
+			_("Ask the person who invited you to send a new one."),
+			http_status_code=404,
+		)
+		return
+
+	frappe.local.response["type"] = "redirect"
+	frappe.local.response["location"] = f"/g/invitation-invalid?reason={reason}"
 
 
 @frappe.whitelist(methods=["POST"])
@@ -421,7 +426,14 @@ def mark_all_notifications_as_read():
 
 
 @frappe.whitelist(methods=["POST"])
-def onboarding(community, space, icon, emails, *, visibility: str = VISIBILITY_GENERAL):
+def onboarding(
+	community: str,
+	space: str,
+	icon: str,
+	emails: list[str] | str,
+	*,
+	visibility: str = VISIBILITY_GENERAL,
+):
 	"""Create the first Community and Space with a visibility tier, then invite `emails`."""
 	# Onboarding sets up a brand-new site. After that, communities and invitations go
 	# through their own screens and checks.
@@ -459,16 +471,15 @@ def onboarding(community, space, icon, emails, *, visibility: str = VISIBILITY_G
 
 @frappe.whitelist(allow_guest=True, methods=["GET", "POST"])
 @validate_type
-def search_sqlite(query: str, filters: dict | str | None = None):
-	"""Search discussions and replies within the current viewer's access."""
+def search_sqlite(query: str | None = None, filters: dict | str | None = None, sort_by: str | None = None):
+	"""Search and sort content within the current viewer's access. `sort_by` is a discussion
+	sort such as `last_post_at desc`; leave it empty for relevance."""
 	from gameplan.public_search import search_for_viewer, validate_search_filters
 
-	anonymous = gameplan.is_anonymous()
-	guest = gameplan.is_guest()
 	search = search_for_viewer()
-	if not (anonymous or guest):
+	if not (gameplan.is_anonymous() or gameplan.is_guest()):
 		filters = validate_search_filters(filters)
-	return search.search(query, filters=filters)
+	return search.search(cstr(query), filters=filters, sort_by=sort_by)
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET", "POST"])
