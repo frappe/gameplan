@@ -593,6 +593,47 @@ def unread_notifications():
 	return unread_notification_count(frappe.session.user)
 
 
+@frappe.whitelist(methods=["GET"])
+def get_notifications(
+	fields: list | str | None = None,
+	filters: dict | list | str | None = None,
+	order_by: str | None = None,
+	start: int | str = 0,
+	limit: int | str = 20,
+):
+	filters = frappe.parse_json(filters) or {}
+	or_filters = {field: filters.pop(field) for field in ("team", "project") if field in filters}
+	rows = frappe.qb.get_query(
+		"GP Notification",
+		fields=frappe.parse_json(fields),
+		filters=filters,
+		or_filters=or_filters,
+		order_by=order_by,
+		offset=cint(start),
+		limit=cint(limit),
+		ignore_permissions=False,
+	).run(as_dict=True)
+	add_badge_details(rows)
+	return rows
+
+
+def add_badge_details(rows):
+	"""Give Badge rows their badge's look. Members cannot read GP Badge through a join."""
+	keys = {row.badge for row in rows if row.get("badge")}
+	if not keys:
+		return
+	badges = {
+		badge.name: badge
+		for badge in frappe.get_all(
+			"GP Badge", filters={"name": ("in", list(keys))}, fields=["name", "family", "tier", "title"]
+		)
+	}
+	for row in rows:
+		badge = badges.get(row.get("badge"))
+		if badge:
+			row.update(badge_family=badge.family, badge_tier=badge.tier, badge_title=badge.title)
+
+
 # Invitation emails open in a browser navigation, so this endpoint must remain GET-reachable.
 @frappe.whitelist(allow_guest=True)
 @validate_type

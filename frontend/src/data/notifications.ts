@@ -3,6 +3,12 @@ import { useDebounceFn } from '@vueuse/core'
 import { onSocketEvent, onSocketReconnect, runEach } from '@/socket'
 import { isAnonymousVisitor } from '@/utils/publicAccess'
 import { onReconnect } from './online'
+import type { RouteLocationRaw } from 'vue-router'
+import type { NotificationChange } from '@/socket'
+import type { GPNotification } from '@/types/doctypes'
+import type { BadgeTier } from './badges'
+import { getCommunity } from './communities'
+import { getSpace } from './spaces'
 
 export let unreadNotifications = useCall({
   cacheKey: 'Unread Notifications Count',
@@ -99,7 +105,15 @@ export type NotificationRow = Pick<
   | 'team'
   | 'read'
   | 'event_count'
-> & { last_event_at: string }
+  | 'reacted_by'
+  | 'badge'
+> & {
+  last_event_at: string
+  /** Added by the server to Badge rows, for the medallion. */
+  badge_family?: string
+  badge_tier?: BadgeTier
+  badge_title?: string
+}
 
 export function notificationRoute(
   notification: Omit<NotificationRow, 'read' | 'last_event_at' | 'message' | 'event_count'>,

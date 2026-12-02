@@ -228,7 +228,7 @@ type NotificationRow = GPNotification
 const activeTab = ref<ActiveTab>('Unread')
 const sessionUser = useSessionUser()
 
-const notificationFields: (keyof NotificationRow)[] = [
+const notificationFields = [
   'name',
   'from_user',
   'reacted_by',
@@ -243,7 +243,9 @@ const notificationFields: (keyof NotificationRow)[] = [
   'task',
   'project',
   'team',
-]
+  // The server adds the badge's family, tier and title to Badge rows.
+  'badge',
+] as const
 
 const filtersChangedSinceLoad = ref(false)
 watch(notificationFilters, () => (filtersChangedSinceLoad.value = true), { deep: true })
@@ -507,11 +509,10 @@ function confirmMarkAllAsRead() {
 function useNotificationList(read: 0 | 1, cacheKey: string) {
   return useList<NotificationRow>({
     doctype: 'GP Notification',
-    filters: () => ({ to_user: sessionUser.name, read }),
-    fields: notificationFields,
-    // `modified desc`, not `creation desc`: a reaction notification is a single row that
-    // gets re-lit in place, and `modified` is the time of its newest reaction.
-    orderBy: 'modified desc',
+    url: '/api/v2/method/gameplan.api.get_notifications',
+    filters: () => ({ to_user: sessionUser.name, read, ...notificationListFilters() }),
+    fields: [...notificationFields],
+    orderBy: 'last_event_at desc',
     // The page has no pagination control, so the window has to be wide enough to hold a
     // realistic backlog. `useList.reload()` refetches at the current offset and appends,
     // which makes a "load more" button unsafe on a list that mark-as-read reloads.

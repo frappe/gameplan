@@ -127,6 +127,7 @@ def tell(user, key):
 		type="Badge",
 		to_user=user,
 		from_user=user,
+		badge=key,
 		message=_("You earned the {0} badge.").format(_(spec.title)),
 	).insert(ignore_permissions=True)
 	from gameplan.realtime import notify_notification_counts_refresh

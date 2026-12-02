@@ -17,7 +17,13 @@
   "task",
   "project",
   "team",
-  "read"
+  "badge",
+  "read",
+  "last_event_at",
+  "event_count",
+  "away_period",
+  "email_sent_at",
+  "email_skipped_at"
  ],
  "fields": [
   {
@@ -97,6 +103,50 @@
    "fieldtype": "Link",
    "label": "Team",
    "options": "GP Team"
+  },
+  {
+   "description": "The badge earned. Only set on Badge notifications.",
+   "fieldname": "badge",
+   "fieldtype": "Link",
+   "label": "Badge",
+   "options": "GP Badge",
+   "read_only": 1
+  },
+  {
+   "description": "When the latest event behind this row happened. A merged row (\"3 new comments\") keeps its creation but moves this forward; the inbox orders by it.",
+   "fieldname": "last_event_at",
+   "fieldtype": "Datetime",
+   "label": "Last Event At",
+   "read_only": 1
+  },
+  {
+   "default": "1",
+   "description": "How many events this row stands for. 1 for a single notification; higher when repeat events from the same source merged into it.",
+   "fieldname": "event_count",
+   "fieldtype": "Int",
+   "label": "Event Count",
+   "read_only": 1
+  },
+  {
+   "description": "The away stretch this arrived in, if any; the card summarises rows by it.",
+   "fieldname": "away_period",
+   "fieldtype": "Link",
+   "label": "Away Period",
+   "options": "GP Away Period",
+   "read_only": 1
+  },
+  {
+   "fieldname": "email_sent_at",
+   "fieldtype": "Datetime",
+   "label": "Email Sent At",
+   "read_only": 1
+  },
+  {
+   "description": "Set when the row was deliberately not emailed — the reader lost the Space, or it points at nothing left to open. Distinct from Email Sent At, which means a mail really went out.",
+   "fieldname": "email_skipped_at",
+   "fieldtype": "Datetime",
+   "label": "Email Skipped At",
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 1,

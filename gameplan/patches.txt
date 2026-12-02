@@ -62,3 +62,4 @@ gameplan.gameplan.doctype.gp_trust_settings.patches.set_new_user_limit_defaults
 gameplan.gameplan.doctype.gp_settings.patches.set_feature_defaults
 gameplan.gameplan.doctype.gp_posting_settings.patches.set_daily_limit_defaults
 gameplan.patches.rename_trust_levels_to_numbers
+gameplan.gameplan.doctype.gp_notification.patches.set_badge_on_badge_notifications

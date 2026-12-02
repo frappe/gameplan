@@ -134,6 +134,8 @@ export interface GPNotification extends DocType {
   from_user?: string
   /** Reacted By: JSON */
   reacted_by?: any
+  /** Badge: Link (GP Badge) */
+  badge?: string
   /** To User: Link (User) */
   to_user: string
   /** Type: Select */

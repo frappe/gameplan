@@ -416,3 +416,19 @@ class TestDiscourseImport(BadgeTestCase):
 		self.assertEqual([g.seq for g in self.grants(self.member, "anniversary")], [2])
 		self.assertEqual(frappe.db.get_value("GP User Badge", {"badge": "welcome"}, "is_favorite"), 1)
 		self.assertEqual(self.notifications(self.member), [])
+
+
+class TestBadgeNotifications(BadgeTestCase):
+	def test_a_member_sees_the_badge_on_its_notification(self):
+		from gameplan.api import get_notifications
+		from gameplan.badges.engine import tell
+
+		tell(self.member.name, "welcome")
+		with self.as_user(self.member):
+			rows = get_notifications(
+				fields=["name", "type", "badge"], filters={"to_user": self.member.name, "type": "Badge"}
+			)
+		self.assertEqual(
+			(rows[0].badge, rows[0].badge_family, rows[0].badge_tier, rows[0].badge_title),
+			("welcome", "welcome", "Bronze", "Welcome"),
+		)
