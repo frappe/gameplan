@@ -32,6 +32,7 @@ export function canReport(
 
 export type Review = {
   name: string
+  community?: string | null
   reference_doctype: string
   reference_name: string
   discussion_title?: string

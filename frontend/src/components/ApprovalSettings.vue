@@ -4,21 +4,23 @@
     <p class="mb-4 text-base text-ink-gray-6">
       Review posts from new members before they go live. Community staff are exempt.
     </p>
-    <template v-if="levelsEnabled">
-      <Select
-        v-model="minLevel"
-        label="Hold posts for approval from"
-        :options="levelPolicies"
+    <div ref="firstField" autofocus>
+      <template v-if="levelsEnabled">
+        <Select
+          v-model="minLevel"
+          label="Hold posts for approval from"
+          :options="levelPolicies"
+          :disabled="loading || saving"
+          data-testid="approval-level"
+        />
+      </template>
+      <Checkbox
+        v-else
+        v-model="enabled"
+        label="Require approval for new contributors"
         :disabled="loading || saving"
-        data-testid="approval-level"
       />
-    </template>
-    <Checkbox
-      v-else
-      v-model="enabled"
-      label="Require approval for new contributors"
-      :disabled="loading || saving"
-    />
+    </div>
     <TextInput
       v-if="enabled && !levelsEnabled"
       v-model="count"
@@ -104,7 +106,7 @@
   </Dialog>
 </template>
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import {
   Button,
   Checkbox,
@@ -126,6 +128,7 @@ const levelPolicies = [
   { label: 'Level 0 and Level 1 members', value: 'Level 2' },
 ]
 const loaded = ref(false)
+const firstField = ref<HTMLElement | null>(null)
 const open = ref(false),
   enabled = ref(false),
   count = ref('3'),
@@ -183,6 +186,12 @@ async function show() {
     error.value = e
   } finally {
     loading.value = false
+  }
+  await nextTick()
+  if (open.value) {
+    firstField.value
+      ?.querySelector<HTMLElement>('button:not([disabled]), input:not([disabled])')
+      ?.focus()
   }
 }
 async function save() {

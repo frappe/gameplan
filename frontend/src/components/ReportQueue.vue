@@ -1,129 +1,138 @@
 <template>
-  <div class="flex items-center justify-between gap-3 pb-3">
-    <TabButtons
-      v-model="status"
-      :options="['Pending', 'Resolved'].map((v) => ({ label: v, value: v }))"
-    />
-    <label class="flex items-center gap-2">
-      <span class="text-p-sm text-ink-gray-6">Sort</span>
-      <Select v-model="sortBy" class="w-40" :options="sortOptions" />
-    </label>
-  </div>
-  <!-- Nothing about auto-hide shows while a Community has it off. -->
-  <p v-if="autoHide?.enabled" class="pb-3 text-p-sm text-ink-gray-6" data-testid="auto-hide-status">
-    <template v-if="autoHide.enabled && autoHide.levels_enabled">
-      Auto-hide is on. A post is hidden until review once its spam and abuse reports add up to
-      {{ autoHide.threshold }}.
-    </template>
-    <template v-else>Auto-hide is paused while trust levels are off.</template>
-    <template v-if="!autoHide.can_edit"> Community admins change it.</template>
-  </p>
-  <div
-    v-if="status === 'Pending' && items.length"
-    class="flex h-11 items-center gap-3 border-t border-outline-gray-1"
-  >
-    <div class="flex w-5 shrink-0 justify-center">
-      <Checkbox
-        size="sm"
-        :model-value="pageSelected"
-        :indeterminate="pageHasSelection && !pageSelected"
-        :disabled="!pageSelected && (!items.length || selected.size + unselected.length > 50)"
-        aria-label="Select this page"
-        @update:model-value="togglePageSelection"
-      />
-    </div>
-    <span role="status" class="flex-1 text-p-sm text-ink-gray-6">{{
-      selected.size ? `${selected.size} of 50 selected` : 'Select reports to review them together'
-    }}</span>
-    <template v-if="selected.size">
-      <Button variant="ghost" @click="selected.clear()">Clear selection</Button>
-      <Button variant="solid" @click="showBulk = true">Review selected</Button>
-    </template>
-  </div>
-  <ErrorMessage
-    v-if="error"
-    class="py-3"
-    :message="extractServerMessage(error) || 'Could not load reports'"
-  />
-  <p v-if="loading" role="status" class="py-6 text-base text-ink-gray-5">Loading reports…</p>
-  <div v-else-if="items.length" class="border-t border-outline-gray-1">
-    <ModerationRow v-for="item in items" :key="item.name">
-      <template v-if="status === 'Pending'" #select>
+  <template v-if="!dialogOnly">
+    <Teleport defer to="#moderation-review-toolbar">
+      <label class="flex items-center gap-2">
+        <span class="text-p-sm text-ink-gray-6">Sort</span>
+        <Select v-model="sortBy" class="w-40" :options="sortOptions" />
+      </label>
+    </Teleport>
+    <!-- Nothing about auto-hide shows while a Community has it off. -->
+    <p
+      v-if="autoHide?.enabled"
+      class="pb-3 text-p-sm text-ink-gray-6"
+      data-testid="auto-hide-status"
+    >
+      <template v-if="autoHide.enabled && autoHide.levels_enabled">
+        Auto-hide is on. A post is hidden until review once its spam and abuse reports add up to
+        {{ autoHide.threshold }}.
+      </template>
+      <template v-else>Auto-hide is paused while trust levels are off.</template>
+      <template v-if="!autoHide.can_edit"> Community admins change it.</template>
+    </p>
+    <div v-if="status === 'Pending' && !isAll && items.length" class="flex h-11 items-center gap-3">
+      <div class="flex w-5 shrink-0 justify-center">
         <Checkbox
           size="sm"
-          :model-value="selected.has(item.name)"
-          :disabled="selected.size >= 50 && !selected.has(item.name)"
-          :aria-label="`Select ${item.reference_doctype === 'GP Comment' ? 'reply' : 'discussion'} #${
-            item.reference_name
-          }`"
-          @update:model-value="toggleSelection(item.name, $event)"
+          :model-value="pageSelected"
+          :indeterminate="pageHasSelection && !pageSelected"
+          :disabled="!pageSelected && (!items.length || selected.size + unselected.length > 50)"
+          aria-label="Select this page"
+          @update:model-value="togglePageSelection"
         />
+      </div>
+      <span role="status" class="flex-1 text-p-sm text-ink-gray-6">{{
+        selected.size ? `${selected.size} of 50 selected` : 'Select reports to review them together'
+      }}</span>
+      <template v-if="selected.size">
+        <Button variant="ghost" @click="selected.clear()">Clear selection</Button>
+        <Button variant="solid" @click="showBulk = true">Review selected</Button>
       </template>
-      <template #lead>
-        <Avatar
-          v-if="item.author"
-          :image="useUser(item.author).user_image"
-          :label="useUser(item.author).full_name"
-          size="md"
-        />
-      </template>
-      <template #title>
-        <CensoredText
-          :text="
-            item.reference_doctype === 'GP Comment'
-              ? `Reply in “${item.discussion_title || `#${item.reference_name}`}”`
-              : item.discussion_title || `Discussion #${item.reference_name}`
-          "
-        />
-      </template>
-      <template #meta>
-        <template v-if="item.author">{{ useUser(item.author).full_name }} · </template>
-        {{ item.report_count }} {{ item.report_count === 1 ? 'report' : 'reports' }} ·
-        <span :title="dayjsLocal(item.last_reported_at).format('D MMM YYYY [at] h:mm A')"
-          >last {{ dayjsLocal(item.last_reported_at).fromNow() }}</span
-        >
-        <template v-if="item.decision"> · {{ item.decision }}</template>
-      </template>
-      <template #status>
-        <Badge
-          v-if="status === 'Pending' && item.auto_hidden"
-          label="Hidden automatically"
-          variant="outline"
-        />
-        <Badge
-          v-for="{ reason, count } in topReasons(item).shown"
-          :key="reason"
-          :label="count > 1 ? `${reason} ×${count}` : reason"
-        />
-        <Tooltip v-if="topReasons(item).more.length" :text="topReasons(item).more.join(' · ')">
-          <Badge :label="`+${topReasons(item).more.length}`" />
-        </Tooltip>
-      </template>
-      <template #actions>
-        <Button variant="subtle" @click="openReview(item)">Review</Button>
-      </template>
-    </ModerationRow>
-  </div>
-  <ModerationEmpty
-    v-else-if="!error"
-    icon="lucide-flag"
-    :title="`No ${status.toLowerCase()} reports`"
-    :description="status === 'Pending' ? 'Reports from members appear here.' : undefined"
-  />
-  <ModerationPager
-    :previous="start > 0"
-    :next="hasMore"
-    @previous="changePage(-40)"
-    @next="changePage(40)"
-  />
-  <BulkReportReview
-    :key="communityId"
-    v-model:open="showBulk"
-    :community-id="communityId"
-    :reviews="[...selected]"
-    @inspect="openReview"
-    @complete="bulkComplete"
-  />
+    </div>
+    <ErrorMessage
+      v-if="error"
+      class="py-3"
+      :message="extractServerMessage(error) || 'Could not load reports'"
+    />
+    <p v-if="loading" role="status" class="py-6 text-base text-ink-gray-5">Loading reports…</p>
+    <div v-else-if="items.length" class="border-t border-outline-gray-1">
+      <ModerationRow
+        v-for="item in items"
+        :key="item.name"
+        class="cursor-pointer px-3"
+        :class="
+          showReview && active === item.name ? 'bg-surface-gray-3' : 'hover:bg-surface-gray-1'
+        "
+        @click="rowClick(item, $event)"
+      >
+        <template v-if="status === 'Pending' && !isAll" #select>
+          <span class="flex" @click.stop>
+            <Checkbox
+              size="sm"
+              :model-value="selected.has(item.name)"
+              :disabled="selected.size >= 50 && !selected.has(item.name)"
+              :aria-label="`Select ${item.reference_doctype === 'GP Comment' ? 'reply' : 'discussion'} #${
+                item.reference_name
+              }`"
+              @update:model-value="toggleSelection(item.name, $event)"
+            />
+          </span>
+        </template>
+        <template #lead>
+          <Avatar
+            v-if="item.author"
+            :image="useUser(item.author).user_image"
+            :label="useUser(item.author).full_name"
+            size="md"
+          />
+        </template>
+        <template #title>
+          <CensoredText
+            :text="
+              item.reference_doctype === 'GP Comment'
+                ? `Reply in “${item.discussion_title || `#${item.reference_name}`}”`
+                : item.discussion_title || `Discussion #${item.reference_name}`
+            "
+          />
+        </template>
+        <template #meta>
+          <template v-if="item.author">{{ useUser(item.author).full_name }} · </template>
+          <template v-if="isAll && item.community"
+            >{{ getCommunity(item.community)?.title }} ·
+          </template>
+          {{ item.report_count }} {{ item.report_count === 1 ? 'report' : 'reports' }} ·
+          <span :title="dayjsLocal(item.last_reported_at).format('D MMM YYYY [at] h:mm A')"
+            >last {{ dayjsLocal(item.last_reported_at).fromNow() }}</span
+          >
+          <template v-if="item.decision"> · {{ item.decision }}</template>
+        </template>
+        <template #status>
+          <Badge
+            v-if="status === 'Pending' && item.auto_hidden"
+            label="Hidden automatically"
+            variant="outline"
+          />
+          <Badge
+            v-for="{ reason, count } in topReasons(item).shown"
+            :key="reason"
+            :label="count > 1 ? `${reason} ×${count}` : reason"
+          />
+          <Tooltip v-if="topReasons(item).more.length" :text="topReasons(item).more.join(' · ')">
+            <Badge :label="`+${topReasons(item).more.length}`" />
+          </Tooltip>
+        </template>
+      </ModerationRow>
+    </div>
+    <ModerationEmpty
+      v-else-if="!error"
+      icon="lucide-flag"
+      :title="`No ${status.toLowerCase()} reports`"
+      :description="status === 'Pending' ? 'Reports from members appear here.' : undefined"
+    />
+    <ModerationPager
+      :previous="start > 0"
+      :next="hasMore"
+      @previous="changePage(-40)"
+      @next="changePage(40)"
+    />
+    <BulkReportReview
+      :key="communityId"
+      v-model:open="showBulk"
+      :community-id="communityId"
+      :reviews="[...selected]"
+      @inspect="openReview"
+      @complete="bulkComplete"
+    />
+  </template>
   <ModerationDialog
     v-model:open="showReview"
     title="Review reports"
@@ -131,7 +140,7 @@
     :content-key="`${view}-${selectedReport}-${details?.current.version}`"
   >
     <template v-if="details" #sidebar>
-      <div class="space-y-5">
+      <div class="flex flex-col gap-5">
         <section
           v-if="showWeights"
           class="space-y-1"
@@ -164,49 +173,44 @@
           class="rounded-5 border border-outline-gray-3 bg-surface-gray-2 p-4"
           aria-label="Reporter feedback"
         >
-          <p class="text-base-semibold">{{ activeReport.reason }}</p>
-          <p class="mt-2 text-base text-ink-gray-7">
-            {{
-              activeReport.automatic_rule
-                ? 'Automatic watched-word rule'
-                : useUser(activeReport.owner).full_name
-            }}
-          </p>
-          <p v-if="showWeights" class="mt-1 text-p-sm text-ink-gray-6">
-            {{
-              activeReport.weight
-                ? `Weight ${activeReport.weight}`
-                : 'Does not count toward auto-hide'
-            }}
-          </p>
-          <time class="mt-1 block text-p-sm text-ink-gray-6">{{
-            dayjsLocal(activeReport.creation).format('D MMM YYYY [at] h:mm A')
-          }}</time>
-          <p class="mt-4 whitespace-pre-wrap break-words text-base text-ink-gray-9">
+          <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+            <p class="text-base-semibold">{{ activeReport.reason }}</p>
+            <p class="text-p-sm text-ink-gray-6">
+              {{
+                activeReport.automatic_rule ? 'Watched word' : useUser(activeReport.owner).full_name
+              }}
+              ·
+              <time :title="dayjsLocal(activeReport.creation).format('D MMM YYYY [at] h:mm A')">{{
+                dayjsLocal(activeReport.creation).format('D MMM YYYY')
+              }}</time>
+              <span
+                v-if="showWeights"
+                :title="activeReport.weight ? undefined : 'Does not count toward auto-hide'"
+              >
+                · {{ activeReport.weight ? `Weight ${activeReport.weight}` : 'No weight' }}</span
+              >
+            </p>
+          </div>
+          <p class="mt-3 whitespace-pre-wrap break-words text-base text-ink-gray-9">
             {{ activeReport.note || 'No additional note.' }}
           </p>
-          <Button
-            class="mt-4"
-            :loading="evidenceLoading"
-            :disabled="resolving"
-            @click="view === 'reported' ? (view = 'current') : loadReview(activeReport.name)"
-            >{{ view === 'reported' ? 'View current version' : 'View reported version' }}</Button
-          >
         </section>
         <div v-if="reportStart || details.has_more" class="flex gap-2">
           <Button v-if="reportStart" @click="reportPage(-40)">Previous reports</Button>
           <Button v-if="details.has_more" @click="reportPage(40)">More reports</Button>
         </div>
+      </div>
+    </template>
+    <template v-if="details" #decision>
+      <div class="flex flex-col gap-5">
         <template v-if="details.review.status === 'Pending'">
           <Select
             v-model="decision"
             label="Decision"
             :disabled="resolving || evidenceLoading"
-            :options="['Dismiss', 'Uphold', 'Hide', 'Delete Spam']"
+            :options="decisionOptions"
+            :description="decisionText[decision]?.[1]"
           />
-          <p class="text-p-sm text-ink-gray-6">
-            {{ (details.current.auto_hidden ? autoHiddenHelp : decisionHelp)[decision] }}
-          </p>
           <Textarea
             v-model="note"
             label="Decision note"
@@ -238,10 +242,17 @@
         </p>
         <div class="flex gap-2">
           <Button
+            v-if="activeReport"
+            :loading="evidenceLoading"
+            :disabled="resolving"
+            @click="view === 'reported' ? (view = 'current') : loadReview(activeReport.name)"
+            >{{ view === 'reported' ? 'View current version' : 'View reported version' }}</Button
+          >
+          <Button
             :route="{
               name: 'Discussion',
               params: {
-                communityId,
+                communityId: reviewCommunity,
                 spaceId: details.current.project,
                 postId: details.current.discussion,
               },
@@ -273,14 +284,13 @@
     />
     <template #actions>
       <Button v-if="reviewError" @click="loadReview()">Refresh review</Button>
-      <Button :disabled="resolving" @click="showReview = false">Close</Button>
       <Button
         v-if="details?.review.status === 'Pending'"
         variant="solid"
         :loading="resolving"
         :disabled="!note.trim() || !decision || evidenceLoading"
         @click="resolve"
-        >Resolve review</Button
+        >{{ decisionText[decision]?.[0] || 'Resolve review' }}</Button
       >
     </template>
   </ModerationDialog>
@@ -295,7 +305,6 @@ import {
   Checkbox,
   ErrorMessage,
   Select,
-  TabButtons,
   Textarea,
   Tooltip,
   call,
@@ -308,11 +317,17 @@ import ModerationDialog from './ModerationDialog.vue'
 import CommentEditor from '@/components/editor/CommentEditor.vue'
 import { threadPollsKey } from '@/components/PollBlock/poll-draft'
 import { useUser } from '@/data/users'
+import { getCommunity } from '@/data/communities'
+import { ALL_COMMUNITIES, communityScope } from '@/data/moderationActivity'
 import { reloadDiscussionLists } from '@/data/discussions'
 import { extractServerMessage } from '@/utils'
 import BulkReportReview from './BulkReportReview.vue'
 import type { Review, ReviewDetails as Details } from '@/data/reporting'
-const props = defineProps<{ communityId: string }>()
+const props = defineProps<{ communityId: string; dialogOnly?: boolean }>()
+const emit = defineEmits<{ changed: [] }>()
+const showReview = ref(false)
+const isAll = computed(() => props.communityId === ALL_COMMUNITIES)
+const reviewCommunity = ref('')
 const selected = ref(new Set<string>())
 const showBulk = ref(false)
 const unselected = computed(() => items.value.filter((item) => !selected.value.has(item.name)))
@@ -322,6 +337,14 @@ const pageSelected = computed(() => items.value.length > 0 && unselected.value.l
 function toggleSelection(name: string, checked: boolean | number | undefined) {
   if (!checked) selected.value.delete(name)
   else if (selected.value.size < 50) selected.value.add(name)
+}
+function rowClick(item: Review, event: MouseEvent) {
+  const inSelectZone = (event.target as HTMLElement).closest('[data-select-zone]')
+  if (status.value === 'Pending' && !isAll.value && (selected.value.size || inSelectZone)) {
+    toggleSelection(item.name, !selected.value.has(item.name))
+  } else {
+    openReview(item)
+  }
 }
 function selectPage() {
   if (selected.value.size + unselected.value.length > 50) return
@@ -337,6 +360,7 @@ function togglePageSelection() {
 function bulkComplete() {
   selected.value.clear()
   reloadDiscussionLists()
+  emit('changed')
   load()
 }
 const status = ref('Pending'),
@@ -376,19 +400,29 @@ const reportOptions = computed(
       value: report.name,
     })) || [],
 )
-const decisionHelp: Record<string, string> = {
-  Dismiss: 'No action needed. The post stays visible.',
-  Uphold: 'Accept the report and keep the post visible.',
-  Hide: 'Hide this post. Moderators can restore it later.',
-  'Delete Spam': 'Remove this post as spam. Moderators can restore it later.',
+const visibleText: Record<string, [string, string]> = {
+  Dismiss: ['Dismiss', 'No action, the post stays'],
+  Uphold: ['Uphold', 'Accept, keep the post visible'],
+  Hide: ['Hide', 'Hide the post, can be restored'],
+  'Delete Spam': ['Delete Spam', 'Remove as spam, can be restored'],
 }
 // On a post hidden automatically, Dismiss restores it and the other decisions keep it hidden (D85).
-const autoHiddenHelp: Record<string, string> = {
-  Dismiss: 'Restore the post and close the review. It will not hide automatically again.',
-  Uphold: 'Accept the reports and keep the post hidden.',
-  Hide: 'Keep the post hidden. Moderators can restore it later.',
-  'Delete Spam': 'Remove this post as spam. Moderators can restore it later.',
+const autoHiddenText: Record<string, [string, string]> = {
+  Dismiss: ['Dismiss and restore', 'Show the post again'],
+  Uphold: ['Uphold', 'Accept, keep the post hidden'],
+  Hide: ['Hide', 'Keep hidden, can be restored'],
+  'Delete Spam': ['Delete Spam', 'Remove as spam, can be restored'],
 }
+const decisionText = computed(() =>
+  details.value?.current.auto_hidden ? autoHiddenText : visibleText,
+)
+const decisionOptions = computed(() =>
+  Object.entries(decisionText.value).map(([value, [label, description]]) => ({
+    label,
+    value,
+    description,
+  })),
+)
 type AutoHideSettings = {
   enabled: number
   threshold: number
@@ -410,9 +444,12 @@ async function loadAutoHide() {
     // The status line is a hint. The queue works without it.
   }
 }
-watch(() => props.communityId, loadAutoHide, { immediate: true })
-const showReview = ref(false),
-  details = ref<Details | null>(null),
+watch(
+  () => props.communityId,
+  () => !props.dialogOnly && !isAll.value && loadAutoHide(),
+  { immediate: true },
+)
+const details = ref<Details | null>(null),
   reviewError = ref<unknown>(null)
 const active = ref(''),
   reportStart = ref(0),
@@ -439,7 +476,7 @@ async function load() {
   loading.value = true
   try {
     const result = await call<{ items: Review[]; has_more: boolean }>('gameplan.reporting.queue', {
-      community: props.communityId,
+      ...communityScope(props.communityId),
       status: status.value,
       sort_by: sortBy.value,
       start: start.value,
@@ -461,7 +498,7 @@ watch(
     selected.value.clear()
     showBulk.value = false
     showReview.value = false
-    load()
+    if (!props.dialogOnly) load()
   },
   { immediate: true },
 )
@@ -473,8 +510,9 @@ function changePage(delta: number) {
   start.value += delta
   load()
 }
-function openReview(item: Pick<Review, 'name'>) {
+function openReview(item: Pick<Review, 'name'> & { community?: string | null }) {
   active.value = item.name
+  reviewCommunity.value = item.community || props.communityId
   note.value = ''
   decision.value = 'Dismiss'
   reportStart.value = 0
@@ -484,6 +522,7 @@ function openReview(item: Pick<Review, 'name'>) {
   showReview.value = true
   loadReview()
 }
+defineExpose({ openReview })
 let detailRequest = 0
 async function loadReview(report = '') {
   const current = ++detailRequest
@@ -491,7 +530,7 @@ async function loadReview(report = '') {
   reviewError.value = null
   try {
     const result = await call<Details>('gameplan.reporting.detail', {
-      community: props.communityId,
+      community: reviewCommunity.value,
       review: active.value,
       start: reportStart.value,
       report,
@@ -515,18 +554,22 @@ async function resolve() {
   if (!details.value) return
   resolving.value = true
   reviewError.value = null
+  const index = items.value.findIndex((item) => item.name === active.value)
   try {
     await call('gameplan.reporting.resolve', {
-      community: props.communityId,
+      community: reviewCommunity.value,
       review: active.value,
       decision: decision.value,
       note: note.value,
       expected_version: details.value.current.version,
     })
-    showReview.value = false
     selected.value.delete(active.value)
     reloadDiscussionLists()
+    emit('changed')
     await load()
+    const next = index < 0 ? undefined : items.value[index] || items.value.at(-1)
+    if (next) openReview(next)
+    else showReview.value = false
   } catch (e) {
     reviewError.value = e
   } finally {

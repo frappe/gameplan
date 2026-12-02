@@ -8,7 +8,7 @@ from frappe.utils import now_datetime
 
 import gameplan
 from gameplan.action_limits import record as record_action
-from gameplan.community_bans import can_moderate_community, require_participation
+from gameplan.community_bans import can_moderate_community, moderation_scope, require_participation
 from gameplan.mixins.moderation import is_removed, parent_discussion
 from gameplan.paging import page_start
 from gameplan.permissions import (
@@ -141,9 +141,14 @@ def community_reviews(community):
 
 
 @frappe.whitelist(methods=["GET", "POST"])
-def queue(community: str, status: str = "Pending", start: int = 0, sort_by: str = "recent"):
-	if not can_moderate_community(community):
-		frappe.throw("Only Community moderators can review reports", frappe.PermissionError)
+def queue(
+	community: str = "",
+	status: str = "Pending",
+	start: int = 0,
+	sort_by: str = "recent",
+	all_communities: int = 0,
+):
+	communities = moderation_scope(community, all_communities, "Only Community moderators can review reports")
 	if status not in ("Pending", "Resolved"):
 		frappe.throw("Unsupported review status")
 	if sort_by not in ("recent", "most_reported"):
@@ -151,7 +156,7 @@ def queue(community: str, status: str = "Pending", start: int = 0, sort_by: str 
 	Project, Discussion, Comment, Review = [
 		frappe.qb.DocType(dt) for dt in ("GP Project", "GP Discussion", "GP Comment", "GP Review")
 	]
-	visible = community_reviews(community)
+	visible = Criterion.any(community_reviews(name) for name in communities)
 	rows_query = (
 		frappe.qb.from_(Review)
 		.select(
@@ -212,7 +217,7 @@ def queue(community: str, status: str = "Pending", start: int = 0, sort_by: str 
 	discussion_names = {row.reference_name for row in rows if row.reference_doctype == "GP Discussion"} | set(
 		comment_discussions.values()
 	)
-	discussion_titles = {}
+	discussion_titles, discussion_projects = {}, {}
 	if discussion_names:
 		titles = (
 			frappe.qb.from_(Discussion)
@@ -220,12 +225,14 @@ def queue(community: str, status: str = "Pending", start: int = 0, sort_by: str 
 				Discussion.name,
 				Discussion.title,
 				Discussion.owner,
+				Discussion.project,
 				Discussion.hidden_at,
 				Discussion.spam_removed_at,
 			)
 			.where(Discussion.name.isin(discussion_names))
 		).run(as_dict=True)
 		discussion_titles = {str(discussion.name): discussion.title for discussion in titles}
+		discussion_projects = {str(discussion.name): discussion.project for discussion in titles}
 		discussion_titles.update(removed_titles([str(row.name) for row in titles if is_removed(row)]))
 		authors.update({("GP Discussion", str(discussion.name)): discussion.owner for discussion in titles})
 	for row in rows:
@@ -237,7 +244,27 @@ def queue(community: str, status: str = "Pending", start: int = 0, sort_by: str 
 		row["discussion_title"] = discussion_titles.get(discussion, "")
 		row["author"] = authors.get((row.reference_doctype, str(row.reference_name)))
 		row["report_reasons"] = report_reasons.get(row.name, [])
+		row["project"] = discussion_projects.get(discussion)
+	add_communities(rows)
 	return {"items": rows, "has_more": has_more}
+
+
+def project_teams(projects):
+	projects = [str(project) for project in projects if project]
+	if not projects:
+		return {}
+	return {
+		str(name): team
+		for name, team in frappe.get_all(
+			"GP Project", {"name": ["in", projects]}, ["name", "team"], as_list=True
+		)
+	}
+
+
+def add_communities(rows):
+	teams = project_teams({row.get("project") for row in rows})
+	for row in rows:
+		row["community"] = teams.get(str(row.pop("project", None)))
 
 
 @frappe.whitelist(methods=["GET", "POST"])
@@ -321,12 +348,14 @@ def resolve(
 	if decision not in DECISIONS:
 		frappe.throw("Choose a review decision")
 	note = checked_note(note, required=True)
+	last_log = latest_log(doc)
 	if doc.get("auto_hidden"):
 		from gameplan.auto_hide import resolve as resolve_auto_hidden
 
 		resolve_auto_hidden(doc, decision, note)
 	elif decision in ("Hide", "Delete Spam"):
 		getattr(doc, "hide" if decision == "Hide" else "delete_spam")(note)
+	log_decision(doc, review.name, decision, note, last_log, community)
 	review.db_set(
 		{
 			"status": "Resolved",
@@ -335,6 +364,36 @@ def resolve(
 			"decided_by": frappe.session.user,
 			"decided_at": now_datetime(),
 		}
+	)
+
+
+def latest_log(doc):
+	logs = frappe.get_all(
+		"GP Moderation Log",
+		filters=doc._log_filters(),
+		order_by="creation desc, name desc",
+		limit=1,
+		pluck="name",
+	)
+	return logs[0] if logs else None
+
+
+def log_decision(doc, review, decision, note, previous_log, community):
+	current = latest_log(doc)
+	if current and current != previous_log:
+		frappe.db.set_value("GP Moderation Log", current, "review", review, update_modified=False)
+		return current
+	return (
+		frappe.get_doc(
+			doctype="GP Moderation Log",
+			**doc._log_filters(),
+			action=decision,
+			review=review,
+			community=community,
+			reason=note,
+		)
+		.insert(ignore_permissions=True)
+		.name
 	)
 
 

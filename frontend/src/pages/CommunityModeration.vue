@@ -10,7 +10,6 @@
             class="hidden sm:flex"
           >
             <SidebarHeader title="Moderation" :show-logo="false" />
-            <div class="p-3"><slot name="sidebar" /></div>
             <ScrollArea class="min-h-0 flex-1" viewport-class="px-2 pt-0.5 pb-10">
               <SidebarLabel>Community moderation</SidebarLabel>
               <div class="mt-0.5 space-y-0.5">
@@ -19,7 +18,7 @@
                   :key="option.value"
                   :label="option.label"
                   :icon="option.icon"
-                  :active="!siteWide && tab === option.value"
+                  :active="!siteWide && sectionOf(tab) === option.value"
                   @click="selectSection(option.value)"
                 >
                   <template v-if="badgeFor(option.value)" #suffix>
@@ -44,7 +43,7 @@
         <div class="space-y-3 border-b border-outline-gray-2 p-4 sm:hidden">
           <slot name="sidebar" />
           <Select
-            :model-value="siteWide ? '' : tab"
+            :model-value="siteWide ? '' : sectionOf(tab)"
             aria-label="Moderation section"
             :options="sections"
             @update:model-value="selectSection"
@@ -55,28 +54,50 @@
           <div class="body-container">
             <slot v-if="siteWide" name="site-wide" />
             <template v-else>
+              <ReviewInbox
+                v-if="tab === 'review'"
+                :community-id="communityId"
+                :approvals="activity?.approvals"
+                :reports="activity?.reports"
+                @changed="refreshActivity"
+              />
+              <div
+                v-if="sectionOf(tab) === 'removed'"
+                class="mb-4 flex items-center justify-between gap-3 border-b border-outline-gray-1"
+              >
+                <Tabs v-model="tab">
+                  <TabList variant="underline">
+                    <TabTrigger value="removed">Removed posts</TabTrigger>
+                    <TabTrigger value="bans">Banned members</TabTrigger>
+                    <TabTrigger v-if="canManageWords" value="words">Watched words</TabTrigger>
+                  </TabList>
+                </Tabs>
+                <label v-if="tab === 'removed'" class="flex items-center gap-2">
+                  <span class="text-p-sm text-ink-gray-6">Show</span>
+                  <Select
+                    v-model="doctype"
+                    class="w-40"
+                    :options="[
+                      { label: 'Discussions', value: 'GP Discussion' },
+                      { label: 'Replies', value: 'GP Comment' },
+                    ]"
+                  />
+                </label>
+              </div>
               <p v-if="sectionDescriptions[tab]" class="pb-5 text-p-base text-ink-gray-6">
-                {{ sectionDescriptions[tab] }}
+                {{
+                  isAll && tab === 'history'
+                    ? 'Every moderation action across your Communities, newest first.'
+                    : sectionDescriptions[tab]
+                }}
               </p>
               <ErrorMessage
                 v-if="error"
                 class="mt-4"
                 :message="extractServerMessage(error) || 'Could not load moderation data'"
               />
-              <WatchedWords
-                v-if="tab === 'words' && canManageCommunity(community, useSessionUser())"
-                :community-id="communityId"
-              />
+              <WatchedWords v-if="tab === 'words'" :community-id="communityId" />
               <template v-if="tab === 'removed'">
-                <div class="flex items-center justify-between gap-3 pb-3">
-                  <TabButtons
-                    v-model="doctype"
-                    :options="[
-                      { label: 'Discussions', value: 'GP Discussion' },
-                      { label: 'Replies', value: 'GP Comment' },
-                    ]"
-                  />
-                </div>
                 <div v-if="items.length" class="border-t border-outline-gray-1">
                   <template v-for="item in items" :key="item.name">
                     <ModerationRow>
@@ -273,20 +294,6 @@
                 :lifting="liftingBan"
                 @saved="banSaved"
               />
-              <ApprovalQueue
-                v-if="tab === 'approvals'"
-                :key="communityId"
-                :community-id="communityId"
-              >
-                <template #actions>
-                  <ApprovalSettings
-                    v-if="canManageCommunity(community, useSessionUser())"
-                    :key="communityId"
-                    :community-id="communityId"
-                  />
-                </template>
-              </ApprovalQueue>
-              <ReportQueue v-if="tab === 'reports'" :communityId="communityId" />
               <ModerationHistory v-if="tab === 'history'" :communityId="communityId" />
               <p v-if="loading" role="status" class="mt-4 text-base text-ink-gray-5">Loading…</p>
             </template>
@@ -306,9 +313,7 @@ import RestrictionDialog from '@/components/RestrictionDialog.vue'
 import { untilLabel, type RestrictionUser } from '@/data/restrictions'
 import WatchedWords from '@/components/WatchedWords.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import ApprovalQueue from '@/components/ApprovalQueue.vue'
-import ApprovalSettings from '@/components/ApprovalSettings.vue'
-import ReportQueue from '@/components/ReportQueue.vue'
+import ReviewInbox from '@/components/moderation/ReviewInbox.vue'
 import { useRoute, useRouter } from 'vue-router'
 import ModerationHistory from '@/components/ModerationHistory.vue'
 import {
@@ -320,7 +325,9 @@ import {
   Dropdown,
   Select,
   ErrorMessage,
-  TabButtons,
+  TabList,
+  TabTrigger,
+  Tabs,
   call,
   dayjs,
   dialog,
@@ -332,6 +339,7 @@ import ModerationRow from '@/components/moderation/ModerationRow.vue'
 import CommentEditor from '@/components/editor/CommentEditor.vue'
 import { useCommunity } from '@/data/communities'
 import {
+  ALL_COMMUNITIES,
   loadCommunityActivity,
   markModerationTabSeen,
   reloadModerationAttention,
@@ -344,16 +352,14 @@ import { reloadDiscussionLists, useDiscussion } from '@/data/discussions'
 import { extractServerMessage } from '@/utils'
 
 const isMobileViewport = useIsMobile()
-const sections = computed(() => [
-  { label: 'Approvals', value: 'approvals', icon: 'lucide-check-check' },
-  { label: 'Reports', value: 'reports', icon: 'lucide-flag' },
-  { label: 'Removed content', value: 'removed', icon: 'lucide-trash-2' },
-  { label: 'Community bans', value: 'bans', icon: 'lucide-user-x' },
-  ...(canManageCommunity(community.value, useSessionUser())
-    ? [{ label: 'Watched words', value: 'words', icon: 'lucide-text-search' }]
-    : []),
-  { label: 'History', value: 'history', icon: 'lucide-history' },
-])
+const sections = computed(() =>
+  [
+    { label: 'Needs review', value: 'review', icon: 'lucide-inbox' },
+    { label: 'Removed & banned', value: 'removed', icon: 'lucide-ban' },
+    { label: 'History', value: 'history', icon: 'lucide-history' },
+  ].filter((section) => !isAll.value || section.value !== 'removed'),
+)
+const sectionOf = (value: string) => (['bans', 'words'].includes(value) ? 'removed' : value)
 
 const props = defineProps<{ communityId: string; siteWide?: boolean }>()
 const emit = defineEmits<{ community: [section: string] }>()
@@ -364,16 +370,21 @@ function selectSection(section: unknown) {
   else tab.value = section
 }
 const community = useCommunity(() => props.communityId)
-const canModerate = computed(() => canModerateCommunity(community.value, useSessionUser()))
+const isAll = computed(() => props.communityId === ALL_COMMUNITIES)
+const canModerate = computed(
+  () => isAll.value || canModerateCommunity(community.value, useSessionUser()),
+)
 const route = useRoute()
 const router = useRouter()
+const canManageWords = computed(() => canManageCommunity(community.value, useSessionUser()))
 const tab = computed({
   get: () =>
-    ['approvals', 'reports', 'removed', 'bans', 'words', 'history'].includes(
-      String(route.query.tab),
-    )
+    (isAll.value
+      ? ['history']
+      : ['removed', 'bans', 'history', ...(canManageWords.value ? ['words'] : [])]
+    ).includes(String(route.query.tab))
       ? String(route.query.tab)
-      : 'approvals',
+      : 'review',
   set: (value) => {
     router.replace({ query: { ...route.query, tab: value } })
   },
@@ -381,9 +392,14 @@ const tab = computed({
 const activity = ref<ModerationActivity | null>(null)
 let activityRequest = 0
 function badgeFor(section: string): number | boolean {
-  const value = activity.value?.[section as keyof ModerationActivity]
+  const value =
+    section === 'review'
+      ? (activity.value?.approvals || 0) + (activity.value?.reports || 0)
+      : section === 'removed'
+        ? activity.value?.removed || activity.value?.bans
+        : activity.value?.[section as keyof ModerationActivity]
   if (typeof value === 'number') return value > 0 ? value : false
-  return Boolean(value) && !(!props.siteWide && tab.value === section)
+  return Boolean(value) && !(!props.siteWide && sectionOf(tab.value) === section)
 }
 async function refreshActivity() {
   if (!canModerate.value) return
@@ -533,7 +549,7 @@ async function load() {
   bans.value = []
   selected.value = ''
   error.value = null
-  if (!canModerate.value || ['reports', 'approvals', 'history', 'words'].includes(tab.value)) {
+  if (!canModerate.value || ['review', 'history', 'words'].includes(tab.value)) {
     loading.value = false
     return
   }

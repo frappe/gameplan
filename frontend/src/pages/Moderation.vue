@@ -4,11 +4,18 @@
   </PageHeaderMobile>
   <PageHeader class="hidden sm:flex">
     <Breadcrumbs :items="[{ label: sectionTitle }]" />
+    <Select
+      v-if="selected"
+      v-model="selected"
+      class="w-48"
+      aria-label="Community"
+      :options="pickerOptions"
+    />
   </PageHeader>
   <div class="flex min-h-0 flex-1 flex-col text-ink-gray-9">
     <CommunityModeration v-if="selected" :key="selected" :community-id="selected">
       <template #sidebar
-        ><Select v-model="selected" label="Community" :options="options"
+        ><Select v-model="selected" label="Community" :options="pickerOptions"
       /></template>
     </CommunityModeration>
     <p v-else class="py-12 text-center text-base text-ink-gray-6">
@@ -24,28 +31,33 @@ import { communities } from '@/data/communities'
 import { useSessionUser } from '@/data/users'
 import { canModerateCommunity } from '@/utils/permissions'
 import CommunityModeration from './CommunityModeration.vue'
+import { ALL_COMMUNITIES } from '@/data/moderationActivity'
 const route = useRoute()
 const router = useRouter()
 const sectionTitles: Record<string, string> = {
-  approvals: 'Approvals',
-  reports: 'Reports',
-  removed: 'Removed content',
-  bans: 'Community bans',
-  words: 'Watched words',
+  review: 'Needs review',
+  removed: 'Removed & banned',
+  bans: 'Removed & banned',
+  words: 'Removed & banned',
   history: 'History',
 }
 const sectionTitle = computed(() => {
   if (!selected.value) return 'Moderation'
-  return sectionTitles[String(route.query.tab)] || 'Approvals'
+  return sectionTitles[String(route.query.tab)] || 'Needs review'
 })
 const options = computed(() =>
   (communities.data || [])
     .filter((community) => canModerateCommunity(community, useSessionUser()))
     .map((community) => ({ label: community.title, value: community.name })),
 )
+const pickerOptions = computed(() =>
+  options.value.length > 1
+    ? [{ label: 'All communities', value: ALL_COMMUNITIES }, ...options.value]
+    : options.value,
+)
 const selected = computed({
   get: () =>
-    options.value.find((option) => option.value === route.query.community)?.value ||
+    pickerOptions.value.find((option) => option.value === route.query.community)?.value ||
     options.value[0]?.value ||
     '',
   set: (community) => router.replace({ name: 'Moderation', query: { community } }),

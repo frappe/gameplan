@@ -69,3 +69,4 @@ gameplan.gameplan.doctype.gp_posting_settings.patches.set_daily_limit_defaults
 gameplan.patches.store_single_defaults
 gameplan.patches.rename_trust_levels_to_numbers
 gameplan.gameplan.doctype.gp_notification.patches.set_badge_on_badge_notifications
+gameplan.gameplan.doctype.gp_moderation_log.patches.backfill_decisions

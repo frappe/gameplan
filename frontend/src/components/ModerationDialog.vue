@@ -13,7 +13,7 @@
       </header>
       <div class="flex min-h-0 flex-1 flex-col md:flex-row">
         <aside
-          v-if="$slots.sidebar"
+          v-if="$slots.sidebar || $slots.decision"
           class="max-h-[35vh] shrink-0 border-b border-outline-gray-2 bg-surface-gray-1 md:max-h-none md:w-80 md:border-b-0 md:border-r"
         >
           <!-- On wide screens the sidebar takes the dialog's height and scrolls inside it, so a
@@ -23,6 +23,9 @@
             viewport-class="max-h-[35vh] p-5 md:h-full md:max-h-none"
           >
             <slot name="sidebar" />
+            <div v-if="$slots.decision" :class="{ 'mt-5': $slots.sidebar }">
+              <slot name="decision" />
+            </div>
           </ScrollArea>
         </aside>
         <main class="min-h-0 min-w-0 flex-1" data-testid="review-content">
@@ -33,7 +36,7 @@
       </div>
       <footer
         v-if="$slots.actions"
-        class="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-outline-gray-2 bg-surface-gray-1 px-5 py-4"
+        class="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-outline-gray-2 bg-surface-gray-1 px-5 py-4 empty:hidden"
       >
         <slot name="actions" />
       </footer>

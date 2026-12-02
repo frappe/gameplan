@@ -6,7 +6,7 @@ from frappe.utils import now_datetime
 from gameplan.approval_access import can_read_submission, read_criterion, submission_project, target_criterion
 from gameplan.approval_files import published_content
 from gameplan.approval_policy import needs_approval, publishing_submission
-from gameplan.community_bans import can_moderate_community, require_participation
+from gameplan.community_bans import moderation_scope, require_participation
 from gameplan.mixins.archivable import check_if_space_is_archived
 from gameplan.paging import page_start
 from gameplan.permissions import can_moderate_space, can_reply_when_closed, moderatable_project_names
@@ -144,15 +144,18 @@ def community_submissions(projects):
 
 
 @frappe.whitelist(methods=["GET", "POST"])
-def queue(community: str = "", status: str = "Pending", start: int = 0):
-	"""List the author's submissions, or an accessible Community queue for its moderators."""
+def queue(community: str = "", status: str = "Pending", start: int = 0, all_communities: int = 0):
+	"""List the author's submissions, or the queue of one or every Community the caller moderates."""
 	if status not in ("Pending", "Approved", "Rejected", "Withdrawn"):
 		frappe.throw("Choose a submission status")
 	Submission = frappe.qb.DocType("GP Submission")
-	if community:
-		if not can_moderate_community(community):
-			frappe.throw("Only Community moderators can review submissions", frappe.PermissionError)
-		query = community_submissions(moderatable_project_names(community))
+	if community or frappe.utils.cint(all_communities):
+		communities = moderation_scope(
+			community, all_communities, "Only Community moderators can review submissions"
+		)
+		query = community_submissions(
+			[project for name in communities for project in moderatable_project_names(name)]
+		)
 	else:
 		query = frappe.qb.from_(Submission).where(
 			read_criterion(frappe.session.user) & (Submission.owner == frappe.session.user)
@@ -167,6 +170,8 @@ def queue(community: str = "", status: str = "Pending", start: int = 0):
 			Submission.edit_name,
 			Submission.status,
 			Submission.content,
+			Submission.project,
+			Submission.edit_doctype,
 		)
 		.where(Submission.status == status)
 		.orderby(Submission.creation, order=frappe.qb.desc)
@@ -191,6 +196,12 @@ def queue(community: str = "", status: str = "Pending", start: int = 0):
 	for row in rows:
 		row.excerpt = frappe.utils.strip_html(row.pop("content") or "").strip()[:160]
 		row.discussion_title = titles.get(row.discussion) if row.discussion else None
+	if frappe.utils.cint(all_communities):
+		from gameplan.reporting import add_communities
+
+		for row in rows:
+			row.project = submission_project(row)
+		add_communities(rows)
 	return {"items": rows, "has_more": has_more}
 
 
@@ -264,7 +275,26 @@ def decide(name: str, decision: str, expected_modified: str, note: str = ""):
 			frappe.session.sid, frappe.session.data, frappe.local.form_dict = sid, session_data, form_dict
 		values.update(published_doctype=doc.doctype, published_name=str(doc.name))
 	submission.db_set(values)
+	log_decision(submission.name, decision, note, project)
 	return outcome(submission)
+
+
+def log_decision(submission, decision, note, project, decided_by=None, decided_at=None):
+	log = frappe.get_doc(
+		doctype="GP Moderation Log",
+		action=decision,
+		submission=submission,
+		community=frappe.db.get_value("GP Project", project, "team") or "",
+		reason=note or "",
+	).insert(ignore_permissions=True)
+	if decided_by or decided_at:
+		values = {"owner": decided_by, "creation": decided_at}
+		frappe.db.set_value(
+			"GP Moderation Log",
+			log.name,
+			{key: value for key, value in values.items() if value},
+			update_modified=False,
+		)
 
 
 def new_content(doctype, project, discussion, title, content):

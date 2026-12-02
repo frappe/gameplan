@@ -1,8 +1,14 @@
 <template>
   <div class="flex flex-wrap items-center justify-between gap-3 pb-3">
-    <TabButtons v-model="kind" :options="kinds" @update:model-value="applyKind" />
+    <div class="hidden sm:block">
+      <TabButtons v-model="kind" :options="kinds" @update:model-value="applyKind" />
+    </div>
+    <label class="flex items-center gap-2 sm:hidden">
+      <span class="text-p-sm text-ink-gray-6">Show</span>
+      <Select v-model="kind" class="w-40" :options="kinds" @update:model-value="applyKind" />
+    </label>
     <form
-      v-if="kind !== 'all'"
+      v-if="communityId !== ALL_COMMUNITIES && !['all', 'approval', 'report'].includes(kind)"
       class="flex min-w-0 flex-1 justify-end"
       @submit.prevent="applyFilters"
     >
@@ -51,8 +57,13 @@
     <div
       v-for="item in items"
       :key="item.name"
-      class="flex gap-3 border-b border-outline-gray-1 py-3 last:border-b-0"
+      class="flex gap-3 border-b border-outline-gray-1 px-3 py-3 last:border-b-0"
+      :class="opensDecision(item) && 'cursor-pointer hover:bg-surface-gray-1'"
+      :role="opensDecision(item) ? 'button' : undefined"
+      :tabindex="opensDecision(item) ? 0 : undefined"
       data-testid="history-row"
+      @click="openDecision(item)"
+      @keydown.enter.self="openDecision(item)"
     >
       <div class="flex w-7 shrink-0 justify-center pt-0.5">
         <span class="flex size-6 items-center justify-center rounded-full bg-surface-gray-2">
@@ -88,6 +99,9 @@
                 ? 'System'
                 : useUser(item.owner).full_name
             }}
+            <template v-if="communityId === ALL_COMMUNITIES && item.community">
+              · {{ getCommunity(item.community)?.title }}
+            </template>
           </p>
           <Button
             v-if="item.action === 'Author Cleanup' && !item.undone"
@@ -106,7 +120,7 @@
     v-else-if="!error"
     icon="lucide-history"
     title="No moderation history"
-    description="Hides, automatic hides, removals, bans, slow mode and cleanups are recorded here."
+    description="Approvals, report decisions, hides, removals, bans, slow mode and cleanups are recorded here."
   />
   <ModerationPager
     :previous="start > 0"
@@ -114,6 +128,8 @@
     @previous="changePage(-40)"
     @next="changePage(40)"
   />
+  <ReportQueue ref="reportDialog" :community-id="communityId" dialog-only />
+  <ApprovalQueue ref="approvalDialog" :community-id="communityId" dialog-only />
 </template>
 
 <script setup lang="ts">
@@ -124,6 +140,7 @@ import {
   Button,
   Combobox,
   ErrorMessage,
+  Select,
   TabButtons,
   TextInput,
   call,
@@ -132,9 +149,13 @@ import {
 } from 'frappe-ui'
 import { expiryLabel, restrictionTransition } from '@/data/restrictions'
 import { slowModeLabel } from '@/data/slowMode'
+import ApprovalQueue from './ApprovalQueue.vue'
+import ReportQueue from './ReportQueue.vue'
 import ModerationEmpty from './moderation/ModerationEmpty.vue'
 import ModerationPager from './moderation/ModerationPager.vue'
 import { useUser } from '@/data/users'
+import { getCommunity } from '@/data/communities'
+import { ALL_COMMUNITIES, communityScope } from '@/data/moderationActivity'
 import { extractServerMessage } from '@/utils'
 
 const props = defineProps<{ communityId: string }>()
@@ -145,6 +166,8 @@ const kinds = [
   { label: 'Discussions', value: 'discussion' },
   { label: 'Replies', value: 'reply' },
   { label: 'Users', value: 'user' },
+  { label: 'Approvals', value: 'approval' },
+  { label: 'Reports', value: 'report' },
 ]
 const kind = ref('all')
 const target = ref('')
@@ -176,9 +199,22 @@ type HistoryItem = {
   title?: string
   cleanup?: string
   undone?: boolean
+  review?: string
+  submission?: string
+  community?: string
+  author?: string
+  submission_kind?: string
+  submission_title?: string
 }
 const items = ref<HistoryItem[]>([])
+const submissionKinds: Record<string, string> = {
+  Discussion: 'New discussion',
+  Reply: 'New reply',
+  Edit: 'Edit',
+}
 function targetLabel(item: HistoryItem) {
+  if (item.submission_kind)
+    return `${submissionKinds[item.submission_kind]} by ${useUser(item.author).full_name}`
   if (item.comment) return `Reply #${item.comment}`
   if (item.discussion) return `Discussion #${item.discussion}`
   return useUser(item.user).full_name
@@ -212,6 +248,11 @@ const icons: Record<string, string> = {
   'Slow Mode Expired': 'lucide-clock',
   'Author Cleanup': 'lucide-eraser',
   'Undo Cleanup': 'lucide-undo-2',
+  Approve: 'lucide-check',
+  Reject: 'lucide-x',
+  Withdraw: 'lucide-undo-2',
+  Dismiss: 'lucide-flag-off',
+  Uphold: 'lucide-flag',
 }
 const actionIcon = (action: string) => icons[action] || 'lucide-shield'
 function detailLine(item: HistoryItem) {
@@ -224,7 +265,16 @@ function detailLine(item: HistoryItem) {
   if (['Ban', 'Ban Changed', 'Unban', 'Restriction Expired'].includes(item.action))
     return restrictionTransition(item)
   if (['Author Cleanup', 'Undo Cleanup'].includes(item.action)) return item.title || 'In progress'
+  if (item.submission_kind) return item.submission_title || ''
+  if (item.review && !['Dismiss', 'Uphold'].includes(item.action)) return 'Decided on a report'
   return ''
+}
+const reportDialog = ref<InstanceType<typeof ReportQueue> | null>(null)
+const approvalDialog = ref<InstanceType<typeof ApprovalQueue> | null>(null)
+const opensDecision = (item: HistoryItem) => Boolean(item.review || item.submission_kind)
+function openDecision(item: HistoryItem) {
+  if (item.review) reportDialog.value?.openReview({ name: item.review, community: item.community })
+  else if (item.submission_kind && item.submission) approvalDialog.value?.inspect(item.submission)
 }
 function applyKind() {
   target.value = ''
@@ -252,7 +302,7 @@ async function load() {
     const result = await call<{ items: HistoryItem[]; has_more: boolean }>(
       'gameplan.moderation_history.history',
       {
-        community: props.communityId,
+        ...communityScope(props.communityId),
         kind: route.query.kind || 'all',
         target: route.query.target || '',
         start: start.value,

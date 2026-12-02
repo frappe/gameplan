@@ -24,6 +24,20 @@ def can_moderate_community(community, user=None, *, for_update=False):
 	return bool(member and (member.is_admin or member.is_moderator))
 
 
+def moderated_communities(user=None):
+	return [name for name in frappe.get_all("GP Team", pluck="name") if can_moderate_community(name, user)]
+
+
+def moderation_scope(community, all_communities, message):
+	if frappe.utils.cint(all_communities):
+		communities = moderated_communities()
+	else:
+		communities = [community] if community and can_moderate_community(community) else []
+	if not communities:
+		frappe.throw(message, frappe.PermissionError)
+	return communities
+
+
 def is_banned(community, user=None, *, for_update=False):
 	user = user or frappe.session.user
 	if not community or user == "Guest" or is_global_admin(user):

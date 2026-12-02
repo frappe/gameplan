@@ -20,7 +20,9 @@
   "expires_at",
   "cleanup",
   "previous_level",
-  "level"
+  "level",
+  "submission",
+  "review"
  ],
  "fields": [
   {
@@ -35,7 +37,7 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Action",
-   "options": "Hide\nRestore\nDelete Spam\nBan\nUnban\nSlow Mode Changed\nBan Changed\nSuspend\nSuspension Changed\nLift Suspension\nRestriction Expired\nSilence\nSilence Changed\nLift Silence\nAuthor Cleanup\nUndo Cleanup\nSlow Mode Expired\nLevel Changed\nLevel Locked\nLevel Unlocked\nLevel 3 Promotion\nLevel 3 Demotion\nStarting Level\nAuto Hide\nBadge Granted\nBadge Revoked",
+   "options": "Hide\nRestore\nDelete Spam\nBan\nUnban\nSlow Mode Changed\nBan Changed\nSuspend\nSuspension Changed\nLift Suspension\nRestriction Expired\nSilence\nSilence Changed\nLift Silence\nAuthor Cleanup\nUndo Cleanup\nSlow Mode Expired\nLevel Changed\nLevel Locked\nLevel Unlocked\nLevel 3 Promotion\nLevel 3 Demotion\nStarting Level\nAuto Hide\nBadge Granted\nBadge Revoked\nApprove\nReject\nWithdraw\nDismiss\nUphold",
    "reqd": 1
   },
   {
@@ -116,11 +118,25 @@
    "fieldtype": "Data",
    "label": "Level",
    "read_only": 1
+  },
+  {
+   "fieldname": "submission",
+   "fieldtype": "Data",
+   "label": "Submission",
+   "search_index": 1,
+   "description": "The GP Submission this approval decision belongs to."
+  },
+  {
+   "fieldname": "review",
+   "fieldtype": "Data",
+   "label": "Review",
+   "search_index": 1,
+   "description": "The GP Review this report decision resolved."
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-23 12:00:00.000000",
+ "modified": "2026-12-02 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Gameplan",
  "name": "GP Moderation Log",

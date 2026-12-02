@@ -32,6 +32,8 @@
         :maxlength="500"
         :disabled="saving"
         required
+        :autofocus="lifting"
+        @keydown.enter.exact="lifting && submitOnEnter($event)"
       />
       <Checkbox
         v-if="!lifting"
@@ -45,13 +47,9 @@
       />
     </div>
     <template #actions>
-      <Button
-        variant="solid"
-        :loading="saving"
-        :disabled="!user.user || !reason.trim() || (!lifting && duration === 'custom' && !custom)"
-        @click="save"
-        >{{ lifting ? 'Lift restriction' : 'Save restriction' }}</Button
-      >
+      <Button variant="solid" :loading="saving" :disabled="!canSave" @click="save">{{
+        lifting ? 'Lift restriction' : 'Save restriction'
+      }}</Button>
     </template>
   </Dialog>
 </template>
@@ -100,6 +98,16 @@ const durations = [
   { label: 'Until manually lifted', value: '0' },
   ...durationPresets,
 ]
+const canSave = computed(
+  () =>
+    Boolean(props.user.user && reason.value.trim()) &&
+    !(!props.lifting && duration.value === 'custom' && !custom.value),
+)
+function submitOnEnter(event: KeyboardEvent) {
+  if (event.isComposing) return
+  event.preventDefault()
+  if (canSave.value && !saving.value) save()
+}
 async function save() {
   saving.value = true
   error.value = null

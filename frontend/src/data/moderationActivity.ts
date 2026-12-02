@@ -9,6 +9,12 @@ export interface ModerationActivity {
   history: boolean
 }
 
+export const ALL_COMMUNITIES = '*'
+
+export function communityScope(community: string) {
+  return community === ALL_COMMUNITIES ? { all_communities: 1 } : { community }
+}
+
 export type SeenTab = 'removed' | 'bans' | 'history'
 
 export const moderationAttention = ref(false)
@@ -26,9 +32,12 @@ export async function reloadModerationAttention() {
 }
 
 export function loadCommunityActivity(community: string) {
-  return call<ModerationActivity>('gameplan.moderation_activity.activity', { community })
+  return call<ModerationActivity>(
+    'gameplan.moderation_activity.activity',
+    communityScope(community),
+  )
 }
 
 export function markModerationTabSeen(community: string, tab: SeenTab) {
-  return call('gameplan.moderation_activity.mark_seen', { community, tab })
+  return call('gameplan.moderation_activity.mark_seen', { ...communityScope(community), tab })
 }

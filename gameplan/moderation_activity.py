@@ -3,7 +3,7 @@ from frappe.query_builder.functions import Count
 from pypika.terms import Criterion
 
 from gameplan.approvals import community_submissions
-from gameplan.community_bans import can_moderate_community
+from gameplan.community_bans import can_moderate_community, moderated_communities, moderation_scope
 from gameplan.moderation_history import history_sources
 from gameplan.permissions import moderatable_project_names
 from gameplan.reporting import community_reviews
@@ -65,8 +65,17 @@ def needs_attention(activity):
 
 
 @frappe.whitelist(methods=["GET", "POST"])
-def activity(community: str = ""):
+def activity(community: str = "", all_communities: int = 0):
 	"""Count pending queues and flag tabs others changed since you opened them, per Community or overall."""
+	if frappe.utils.cint(all_communities):
+		results = [community_activity(name) for name in moderated_communities()]
+		return {
+			"approvals": sum(result["approvals"] for result in results),
+			"reports": sum(result["reports"] for result in results),
+			"removed": False,
+			"bans": False,
+			"history": any(result["history"] for result in results),
+		}
 	if community:
 		require_moderator(community)
 		return community_activity(community)
@@ -75,9 +84,12 @@ def activity(community: str = ""):
 
 
 @frappe.whitelist(methods=["POST"])
-def mark_seen(community: str, tab: str):
+def mark_seen(community: str = "", tab: str = "", all_communities: int = 0):
 	"""Record that you opened a moderation tab (removed, bans or history), clearing its activity dot."""
-	require_moderator(community)
+	communities = moderation_scope(
+		community, all_communities, "Only community moderators can perform this action"
+	)
 	if tab not in SEEN_TABS:
 		frappe.throw("Unsupported moderation tab")
-	frappe.defaults.set_user_default(seen_key(community, tab), frappe.utils.now())
+	for name in communities:
+		frappe.defaults.set_user_default(seen_key(name, tab), frappe.utils.now())

@@ -392,3 +392,27 @@ Implementation notes:
 - `gameplan.moderation_activity.activity` returns the counts and dots for one Community, or one attention flag across every Community the caller moderates. `mark_seen` records when a tab was opened.
 - "Last opened" is stored per user with Frappe user defaults, so it follows the person across devices without a new doctype.
 - Activity is read from `GP Moderation Log`, using the same Community scope as History.
+
+## Moderation inbox and decision history — December 2, 2026
+
+Confirmed by Jeesha; not yet reviewed by Ebrahim:
+- Approvals and Reports merge into one Needs review section with an Approvals / Reports switch. It lists pending items only. Sort and Approval settings sit at the right of the switch row.
+- Needs review keeps the page width cap. A row opens the review in the existing dialog. Deciding moves to the next pending item.
+- Rejecting a submission needs feedback for the author. Approving does not.
+- The report decision is a dropdown with a one-line description per option. On an automatically hidden post, Dismiss reads "Dismiss and restore".
+- Reports can be selected in bulk by clicking the avatar strip. Once anything is selected, clicking a row selects it too. Approvals get bulk selection later.
+- Removed content, Community bans and Watched words merge into one Removed & banned section with Removed posts, Banned members and Watched words tabs. A Show dropdown picks Discussions or Replies for removed posts. Adding a watched word opens a dialog.
+- The Community picker moves from the sidebar to the top right of the page header.
+- History keeps every decision that used to live in the Approved, Rejected, Withdrawn and Resolved tabs. It gets separate Approvals and Reports filters next to All, Discussions, Replies and Users.
+- A report decision that also hides, removes or restores the post is one History row, not two.
+- A History row for an approval or report decision opens the same read-only review the old Approved, Rejected, Withdrawn and Resolved tabs showed.
+- Moderators of more than one Community get All communities at the top of the Community picker. It works in Needs review and History only. Rows show their Community. Removed & banned, Approval settings, the auto-hide line and bulk report selection stay per Community, so they are hidden under All.
+- History phone layout shows its filters as a Show dropdown.
+
+Implementation notes:
+- Approval and report decisions are written to `GP Moderation Log` with new `submission` and `review` links and the actions Approve, Reject, Withdraw, Dismiss and Uphold. `GP Submission` and `GP Review` still hold the current state.
+- When a report decision already wrote a Hide, Delete Spam or Restore log, that log is tagged with the review instead of adding a second row.
+- The patch `backfill_decisions` writes logs for past decisions with their original moderator and time, and tags matching removal logs within ten seconds of a past report decision.
+- Decisions by other moderators light the History dot, because the dot uses the same scope as History.
+- `all_communities` on the queue, History and activity endpoints combines every Community the caller moderates. The frontend keeps `*` in the URL for it, because Community names are set by hand and no name is safe to reserve.
+

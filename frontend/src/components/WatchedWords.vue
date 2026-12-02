@@ -13,6 +13,7 @@
         </template>
       </TextInput>
       <div class="flex items-center gap-2">
+        <Button variant="solid" icon-left="lucide-plus" @click="openAdd">Add word</Button>
         <Button variant="subtle" icon-left="lucide-flask-conical" @click="testOpen = true"
           >Test rules</Button
         >
@@ -50,22 +51,7 @@
         </FileUploader>
       </div>
     </div>
-    <form
-      class="flex items-center gap-3 border-t border-outline-gray-1 pt-3"
-      @submit.prevent="addWord"
-    >
-      <TextInput
-        v-model="word"
-        placeholder="Add a word or phrase, use * as a wildcard"
-        aria-label="Word or phrase"
-        class="min-w-0 flex-1"
-      />
-      <Select v-model="newRule" class="w-44" :options="ruleOptions" aria-label="Rule" />
-      <Checkbox v-model="caseSensitive" label="Case sensitive" />
-      <Button type="submit" variant="solid" :disabled="!word.trim()" :loading="saving">Add</Button>
-    </form>
-    <p class="pb-3 pt-2 text-p-sm text-ink-gray-6">{{ actionHints[newRule] }}</p>
-    <ErrorMessage v-if="error" class="pb-3" :message="error" />
+    <ErrorMessage v-if="error && !addOpen" class="pb-3" :message="error" />
     <div v-if="items.length" class="border-t border-outline-gray-1">
       <ModerationRow v-for="rule in items" :key="rule.name">
         <template #title
@@ -98,7 +84,7 @@
       :description="
         search.trim()
           ? 'Try another search.'
-          : 'Add words one at a time above, or import a CSV. Download the sample CSV to see its format.'
+          : 'Add words one at a time, or import a CSV. Download the sample CSV to see its format.'
       "
     />
     <ModerationPager
@@ -107,12 +93,43 @@
       @previous="start -= 40"
       @next="start += 40"
     />
+    <Dialog v-model:open="addOpen" title="Add watched word" :dismissible="!saving">
+      <form id="add-watched-word" class="space-y-4" @submit.prevent="addWord">
+        <TextInput
+          v-model="word"
+          label="Word or phrase"
+          placeholder="Use * as a wildcard"
+          :disabled="saving"
+          autofocus
+        />
+        <Select
+          v-model="newRule"
+          label="Rule"
+          :options="ruleOptions"
+          :description="actionHints[newRule]"
+          :disabled="saving"
+        />
+        <Checkbox v-model="caseSensitive" label="Case sensitive" :disabled="saving" />
+        <ErrorMessage v-if="error" :message="error" />
+      </form>
+      <template #actions>
+        <Button
+          type="submit"
+          form="add-watched-word"
+          variant="solid"
+          :disabled="!word.trim()"
+          :loading="saving"
+          >Add</Button
+        >
+      </template>
+    </Dialog>
     <Dialog v-model:open="testOpen" title="Test rules">
       <Textarea
         v-model="testText"
         placeholder="Paste a post or a few words to see which rules match"
         :rows="5"
         aria-label="Text to test"
+        autofocus
       />
       <div v-if="Object.keys(results).length" class="mt-4 divide-y divide-outline-gray-1">
         <div v-for="(words, key) in results" :key="key" class="flex items-center gap-3 py-2">
@@ -266,12 +283,19 @@ async function addWord() {
       case_sensitive: caseSensitive.value,
     })
     word.value = ''
+    addOpen.value = false
     await load()
   } catch (e) {
     showError(e)
   } finally {
     saving.value = false
   }
+}
+const addOpen = ref(false)
+function openAdd() {
+  word.value = ''
+  error.value = ''
+  addOpen.value = true
 }
 function deleteRule(rule: Rule) {
   dialog.danger({
