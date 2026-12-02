@@ -118,7 +118,7 @@ class GPTeam(HasVisibility, Archivable, Document):
 
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
-	def add_members(self, users):
+	def add_members(self, users: list[str]):
 		"""Add `users` (list of user ids) to this Community. Community managers only."""
 		require_can_manage_community(self)
 		for user in users:
@@ -127,7 +127,7 @@ class GPTeam(HasVisibility, Archivable, Document):
 
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
-	def remove_member(self, user):
+	def remove_member(self, user: str):
 		"""Remove `user` from this Community and its private Spaces. Community managers only."""
 		require_can_manage_community(self)
 		member = self.get_member(user)
@@ -141,7 +141,7 @@ class GPTeam(HasVisibility, Archivable, Document):
 
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
-	def remove_guest_access(self, user):
+	def remove_guest_access(self, user: str):
 		"""Remove `user`'s guest access to every Space in this Community."""
 		require_can_manage_community(self)
 		for access_name in self.get_guest_access_names(user):
@@ -149,7 +149,7 @@ class GPTeam(HasVisibility, Archivable, Document):
 
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
-	def remove_guest_invitation(self, invitation):
+	def remove_guest_invitation(self, invitation: str):
 		"""Withdraw this Community's Spaces from a pending guest invitation."""
 		require_can_manage_community(self)
 		invitation = frappe.get_doc("GP Invitation", invitation)
@@ -188,7 +188,7 @@ class GPTeam(HasVisibility, Archivable, Document):
 
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
-	def set_member_admin(self, user, is_admin):
+	def set_member_admin(self, user: str, is_admin: bool):
 		"""Make `user` a Community admin (`is_admin` 1) or a regular member (0)."""
 		require_can_manage_community(self)
 		member = self.get_member(user)

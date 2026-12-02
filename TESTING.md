@@ -47,13 +47,16 @@ gameplan/tests/
 `GameplanTestCase` creates the standard cast fresh in every test and rolls it back in
 `tearDown`. Each is available on `self`.
 
-| Persona         | Email                | Role            | Represents                             |
-| --------------- | -------------------- | --------------- | -------------------------------------- |
-| `admin`         | admin@example.com    | Gameplan Admin  | Global admin                           |
-| `member`        | member@example.com   | Gameplan Member | Owner of the test content              |
-| `second_member` | member2@example.com  | Gameplan Member | Another member in the community        |
-| `guest`         | guest@example.com    | Gameplan Guest  | Guest with access only where granted   |
-| `outsider`      | outsider@example.com | Gameplan Member | A member outside every community/space |
+| Persona         | Email                      | Role            | Represents                             |
+| --------------- | -------------------------- | --------------- | -------------------------------------- |
+| `admin`         | gameplan-admin@example.com | Gameplan Admin  | Global admin                           |
+| `member`        | member@example.com         | Gameplan Member | Owner of the test content              |
+| `second_member` | member2@example.com        | Gameplan Member | Another member in the community        |
+| `guest`         | gameplan-guest@example.com | Gameplan Guest  | Guest with access only where granted   |
+| `outsider`      | outsider@example.com       | Gameplan Member | A member outside every community/space |
+
+Frappe's own Administrator and Guest users own `admin@example.com` and `guest@example.com`,
+and user emails are unique, so the test personas use other addresses.
 
 ### Using `GameplanTestCase`
 
@@ -521,16 +524,16 @@ cd frontend && yarn test
 
 - **Server tests** run the full backend suite three times: on MariaDB
   (`server-tests.yml`), on SQLite (`server-tests-sqlite.yml`), and on MariaDB against
-  Frappe `version-16` (`server-tests-v16.yml`), all via
-  `bench --site gameplan.test run-tests --app gameplan`.
+  Frappe `version-16` (`server-tests-v16.yml`). The MariaDB lane runs nightly at
+  02:30 UTC and on demand, through Pilot; the other two run through `bench`.
 - **Backend coverage** is collected only in the canonical MariaDB lane
   (`server-tests.yml`), which runs with `--coverage`. SQLite and v16 stay cheaper
   compatibility lanes rather than measuring the same Python lines three times.
 - **Frontend coverage** rides on `ui-test.yml`, which builds with
   `GAMEPLAN_COVERAGE=1` so Cypress drives an instrumented bundle.
-- Both post a sticky PR comment and a job summary (`server-tests-report.yml` and
-  `ui-test-report.yml` handle fork PRs, where the token is read-only), and on pushes
-  to `develop` both republish their README badge. See § 2 "Coverage" for what the
+- The server lane writes its report to the job summary. The UI lane posts a sticky
+  PR comment and a job summary (`ui-test-report.yml` handles fork PRs, where the
+  token is read-only). Runs on `develop` republish each lane's README badge. See § 2 "Coverage" for what the
   numbers do and do not count, and why they are not comparable to each other.
 - **UI tests** (`ui-test.yml`) run Cypress and produce JUnit results. A markdown
   report is built from the JUnit XML and posted as a sticky comment on the PR

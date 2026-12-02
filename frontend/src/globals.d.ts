@@ -15,7 +15,6 @@ declare module '@vue/runtime-core' {
     ErrorMessage: (typeof import('frappe-ui'))['ErrorMessage']
     Dialog: (typeof import('frappe-ui'))['Dialog']
     FeatherIcon: (typeof import('frappe-ui'))['FeatherIcon']
-    Alert: (typeof import('frappe-ui'))['Alert']
     Badge: (typeof import('frappe-ui'))['Badge']
     UserAvatar: typeof import('./components/UserAvatar.vue')
   }
@@ -35,12 +34,18 @@ declare global {
     read_only_mode?: boolean
     system_timezone?: string
     max_file_size?: number | string
+    /** GP Settings.enable_tasks_and_pages, from the boot data in `gameplan/www/g.py`. */
+    enable_tasks_and_pages?: boolean
     /** Set from the boot data in `gameplan/www/g.py`; absent when the site has no DSN. */
     gameplan_frontend_sentry_dsn?: string
     /** Boot data: whether people who are not signed in may read Anonymous-tier spaces. */
     public_access_enabled?: boolean
     /** Boot data: whether the site lets people create their own account. */
     signup_enabled?: boolean
+    /** Present only while Cypress drives the app. */
+    Cypress?: unknown
+    /** The realtime socket, exposed only under Cypress so specs can fake server events. */
+    gameplanSocket?: import('socket.io-client').Socket
   }
 }
 

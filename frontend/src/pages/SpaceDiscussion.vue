@@ -8,15 +8,18 @@
       :read-only-mode="Boolean(space?.archived_at) || $readOnlyMode || publicVisitor"
     />
   </div>
+  <SpaceUnavailable v-else :communityId="communityId" />
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
 import DiscussionView from '@/components/DiscussionView.vue'
+import SpaceUnavailable from '@/components/SpaceUnavailable.vue'
 import { useSpace } from '@/data/spaces'
 import { isPublicVisitor } from '@/utils/publicAccess'
 
 interface Props {
+  communityId: string
   spaceId: string
   postId: string
   slug?: string

@@ -50,7 +50,7 @@
               </template>
             </Combobox>
             <Button
-              class="ml-auto w-13 shrink-0"
+              class="ms-auto w-13 shrink-0"
               @click="addMember"
               :loading="spaces.runDocMethod.isLoading(space.name, 'add_member')"
             >
@@ -70,12 +70,13 @@
                 </div>
               </div>
             </div>
-            <EmptyStateBox v-if="!space.members.length" class="py-6">
-              <span class="lucide-users size-5 text-ink-gray-4" />
-              <div class="mt-2 text-p-sm text-ink-gray-5">
-                No users have been added to this private space.
-              </div>
-            </EmptyStateBox>
+            <EmptyStateBox
+              v-if="!space.members.length"
+              class="py-6"
+              icon="lucide-users"
+              title="No members yet"
+              description="No one has been added to this private space."
+            />
           </div>
         </section>
 
@@ -95,7 +96,7 @@
               @keydown.enter="invite"
             />
             <Button
-              class="ml-auto w-13 shrink-0"
+              class="ms-auto w-13 shrink-0"
               @click="invite"
               :loading="spaces.runDocMethod.isLoading(space.name, 'invite_guest')"
             >
@@ -114,7 +115,7 @@
                   {{ user.pending ? 'Pending invitation' : useUser(user.user).email }}
                 </div>
               </div>
-              <div v-if="canInvite" class="ml-auto flex">
+              <div v-if="canInvite" class="ms-auto flex">
                 <Tooltip :text="user.pending ? 'Delete invite' : 'Remove guest'">
                   <Button
                     :label="user.pending ? 'Delete invite' : 'Remove guest'"
@@ -129,7 +130,14 @@
             </div>
           </div>
         </section>
-        <ErrorMessage class="mt-2" :message="spaces.runDocMethod.error" />
+        <ErrorMessage
+          class="mt-2"
+          :message="
+            spaces.runDocMethod.error
+              ? errorText(spaces.runDocMethod.error, 'Could not update access to this space.')
+              : undefined
+          "
+        />
         <Dialog v-bind="removeDialog.options || {}" v-model:open="removeDialog.open" />
       </div>
     </ScrollArea>
@@ -144,6 +152,7 @@ import UserAvatar from '@/components/UserAvatar.vue'
 import { getCommunity } from '@/data/communities'
 import { spaces as spaceList, useSpace } from '@/data/spaces'
 import { isGameplanAdmin, useSessionUser, useUser, users } from '@/data/users'
+import { errorText } from '@/utils'
 import { canInviteGuests, canManageSpace } from '@/utils/permissions'
 import { GPGuestAccess, GPInvitation, GPProject } from '@/types/doctypes'
 import { isMemberAccess, VISIBILITY_ANONYMOUS, visibilityTier } from '@/utils/visibility'

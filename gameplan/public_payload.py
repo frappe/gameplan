@@ -62,13 +62,21 @@ PUBLIC_FIELDS = {
 		"pinned_at",
 		"pin_scope",
 	},
-	"GP Comment": {"content", "reference_doctype", "reference_name", "edited_at", "deleted_at"},
+	"GP Comment": {
+		"content",
+		"reference_doctype",
+		"reference_name",
+		"edited_at",
+		"deleted_at",
+		"highlighted_at",
+	},
 	"GP Poll": {
 		"title",
 		"multiple_answers",
 		"anonymous",
 		"discussion",
 		"comment",
+		"opening_post",
 		"total_votes",
 		"stopped_at",
 	},
@@ -79,7 +87,7 @@ AUTHOR_FIELDS = {
 	"GP Team": {"owner"},
 	"GP Project": {"owner"},
 	"GP Discussion": {"owner", "last_post_by", "closed_by", "pinned_by"},
-	"GP Comment": {"owner"},
+	"GP Comment": {"owner", "highlighted_by"},
 	"GP Poll": {"owner"},
 }
 
