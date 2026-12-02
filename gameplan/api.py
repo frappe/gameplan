@@ -40,6 +40,10 @@ def get_user_info(user: str | None = None):
 		distinct=True,
 	).run(as_dict=1)
 
+	# No Gameplan users yet (e.g. a fresh install): the count queries below would build an empty IN ()
+	if not users:
+		return users
+
 	# Get discussion counts for last 3 months
 	Discussion = frappe.qb.DocType("GP Discussion")
 	discussion_counts = (
