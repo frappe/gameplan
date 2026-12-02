@@ -10,7 +10,7 @@ The names, rules, tiers, and thresholds are Discourse's own, so a badge imported
 | --- | --- |
 | B1 | Reader works as Discourse defines it: read every reply in a discussion with more than 100 replies. |
 | B2 | Out of Love, Higher Love, and Crazy in Love are not ported. They need a daily like limit, and Gameplan has none. |
-| B3 | Tiers are coloured Bronze, Silver, and Gold, with frappe-ui's orange, gray, and yellow. This is a deliberate exception to the gray-tokens rule. |
+| B3 | Tiers are coloured Bronze, Silver, and Gold: a muted earthy bronze, frappe-ui's gray, and its yellow. Bronze is muted so the lowest tier is the quietest. This is a deliberate exception to the gray-tokens rule. |
 | B4 | Each badge family has its own symbol. The tiers of a family share the symbol and differ by medallion colour. |
 | B5 | Badges ship on `forum-features`. |
 
@@ -87,11 +87,11 @@ A new "Badge" notification for each grant. Grants from the first full pass and f
 
 ## Medallions
 
-A medallion is a coin: a ring in the tier colour, a face in a tint of it, an engraved dashed rim, and the family's symbol in a dark shade. Every colour is a frappe-ui token, so dark mode follows the theme.
+A medallion is a coin: a ring in the tier colour, a face in a tint of it, an engraved dashed rim, and the family's symbol in a dark shade. Silver and Gold use frappe-ui tokens. Bronze has its own light and dark values in `index.css`, because frappe-ui's orange made the lowest tier the loudest.
 
-| Tier | frappe-ui colour | Ring | Face | Symbol |
+| Tier | Colour | Ring | Face | Symbol |
 | --- | --- | --- | --- | --- |
-| Bronze | orange | `surface-orange-7` | `surface-orange-2` | `ink-orange-8` |
+| Bronze | earthy bronze | `oklch(52% 0.043 55)` | `oklch(96.2% 0.006 65)` | `oklch(47.8% 0.037 49)` |
 | Silver | gray | `surface-gray-7` | `surface-gray-2` | `ink-gray-7` |
 | Gold | yellow | `surface-yellow-7` | `surface-yellow-2` | `ink-yellow-8` |
 
