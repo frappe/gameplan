@@ -19,6 +19,8 @@ export interface ThreadPolls {
 
 export const threadPollsKey: InjectionKey<ThreadPolls> = Symbol('threadPolls')
 
+export { POLL_FIELDS } from '@/data/discussionTimeline'
+
 export function emptyPollDraft(): PollDraft {
   return {
     title: '',
@@ -41,6 +43,10 @@ export function hasPollBlock(editor: Editor) {
     return !found
   })
   return found
+}
+
+export function contentHasPoll(html?: string | null) {
+  return Boolean(html?.includes('data-type="poll"'))
 }
 
 export function pollDraftInContent(html?: string | null): PollDraft | null {

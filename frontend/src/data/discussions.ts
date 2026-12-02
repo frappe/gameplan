@@ -1,9 +1,10 @@
-import { ref, watch } from 'vue'
+import { type MaybeRefOrGetter, ref, watch } from 'vue'
 import { revalidateOnReconnect } from '@/data/offline/resources'
 import { type CacheKey, UseListOptions, useDoc, useList } from 'frappe-ui'
 import { useDocumentVisibility } from '@vueuse/core'
 import { GPDiscussion } from '@/types/doctypes'
 import type { FeedType } from './discussionFeeds'
+import { createSharedDoc } from './sharedDoc'
 
 // Reload the feed when the tab is re-activated after sitting in the background
 // for at least this long, so new posts show up without a manual refresh.
@@ -123,49 +124,57 @@ export function useDiscussions(options: UseDiscussionOptions) {
   return discussions
 }
 
-let discussionsCache: Record<string, ReturnType<typeof useDoc>> = {}
+interface DiscussionDoc extends GPDiscussion {
+  last_unread_comment: string
+  last_unread_poll: string
+  is_bookmarked: boolean
+  views: number
+  highlighted_reply: {
+    name: string
+    owner: string
+    content: string
+    highlighted_by: string
+    highlighted_at: string
+  } | null
+}
 
-// Cached per discussion, so the id is a plain string: a cached doc bound to a getter follows
-// whatever the getter returns later and ends up showing another discussion under this id.
-export function useDiscussion(name: string) {
-  interface Discussion extends GPDiscussion {
-    last_unread_comment: string
-    last_unread_poll: string
-    is_bookmarked: boolean
-    views: number
-  }
+interface DiscussionMethods {
+  trackVisit: () => void
+  markAsUnread: () => void
+  closeDiscussion: () => void
+  reopenDiscussion: () => void
+  pinDiscussion: (data: { pin_scope: 'Category' | 'Space' }) => void
+  unpinDiscussion: () => void
+  addBookmark: () => void
+  removeBookmark: () => void
+  moveToProject: (data: { project: string }) => void
+  highlightComment: (data: { comment: string }) => void
+  unhighlightComment: (data: { comment: string }) => void
+}
 
-  interface DiscussionMethods {
-    trackVisit: () => void
-    markAsUnread: () => void
-    closeDiscussion: () => void
-    reopenDiscussion: () => void
-    pinDiscussion: (data: { pin_scope: 'Category' | 'Space' }) => void
-    unpinDiscussion: () => void
-    addBookmark: () => void
-    removeBookmark: () => void
-    moveToProject: (data: { project: string }) => void
-  }
+// One document per discussion, shared across mounts (see sharedDoc).
+const sharedDiscussion = createSharedDoc((name: string) =>
+  useDoc<DiscussionDoc, DiscussionMethods>({
+    doctype: 'GP Discussion',
+    name,
+    methods: {
+      trackVisit: 'track_visit',
+      markAsUnread: 'mark_as_unread',
+      closeDiscussion: 'close_discussion',
+      reopenDiscussion: 'reopen_discussion',
+      pinDiscussion: 'pin_discussion',
+      unpinDiscussion: 'unpin_discussion',
+      addBookmark: 'add_bookmark',
+      removeBookmark: 'remove_bookmark',
+      moveToProject: 'move_to_project',
+      highlightComment: 'highlight_comment',
+      unhighlightComment: 'unhighlight_comment',
+    },
+  }),
+)
 
-  if (!discussionsCache[name]) {
-    discussionsCache[name] = useDoc<Discussion, DiscussionMethods>({
-      doctype: 'GP Discussion',
-      name,
-      methods: {
-        trackVisit: 'track_visit',
-        markAsUnread: 'mark_as_unread',
-        closeDiscussion: 'close_discussion',
-        reopenDiscussion: 'reopen_discussion',
-        pinDiscussion: 'pin_discussion',
-        unpinDiscussion: 'unpin_discussion',
-        addBookmark: 'add_bookmark',
-        removeBookmark: 'remove_bookmark',
-        moveToProject: 'move_to_project',
-      },
-    })
-  } else {
-    // Reused by a later mount, which revalidates it on reconnect too.
-    revalidateOnReconnect(discussionsCache[name])
-  }
-  return discussionsCache[name] as ReturnType<typeof useDoc<Discussion, DiscussionMethods>>
+/** The discussion behind `name`, followed as that id changes. It reloads on reconnect while
+ *  the caller is mounted. */
+export function useDiscussion(name: MaybeRefOrGetter<string>) {
+  return revalidateOnReconnect(sharedDiscussion(name))
 }

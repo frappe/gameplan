@@ -302,6 +302,10 @@ export interface GPComment extends DocType {
   edited_at?: string
   /** Deleted At: Datetime */
   deleted_at?: string
+  /** Highlighted By: Link (User) */
+  highlighted_by?: string
+  /** Highlighted At: Datetime */
+  highlighted_at?: string
   /** Tags: Table (GP Tag Link) */
   tags: GPTagLink[]
 }
@@ -344,6 +348,8 @@ export interface GPPoll extends DocType {
   stopped_at?: string
   /** Comment: Link (GP Comment) */
   comment?: string
+  /** In Opening Post: Check */
+  opening_post?: 0 | 1
 }
 
 // Last updated: 2026-10-19 12:00:00.000000

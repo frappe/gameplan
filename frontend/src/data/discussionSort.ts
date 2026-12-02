@@ -4,10 +4,11 @@ import type { DropdownOptions, OrderBy } from 'frappe-ui'
 
 const defaultDiscussionOrderBy: OrderBy = 'last_post_at desc'
 
-const sortChoices: { label: string; value: OrderBy }[] = [
+export const discussionSortChoices: { label: string; value: OrderBy }[] = [
   { label: 'Latest activity', value: 'last_post_at desc' },
   { label: 'Oldest activity', value: 'last_post_at asc' },
   { label: 'Newest created', value: 'creation desc' },
+  { label: 'Most discussed', value: 'comments_count desc' },
 ]
 
 const storedOrderBy = useLocalStorage<OrderBy>('gameplan:discussionSort', defaultDiscussionOrderBy)
@@ -20,13 +21,13 @@ export const discussionOrderBy = computed<OrderBy>({
 })
 
 export const discussionSortLabel = computed(
-  () => sortChoices.find((choice) => choice.value === discussionOrderBy.value)!.label,
+  () => discussionSortChoices.find((choice) => choice.value === discussionOrderBy.value)!.label,
 )
 
 export const discussionSortMenuOptions = computed<DropdownOptions>(() => [
   {
     group: 'Sort by',
-    options: sortChoices.map((choice) => ({
+    options: discussionSortChoices.map((choice) => ({
       label: choice.label,
       icon: discussionOrderBy.value === choice.value ? 'lucide-check' : null,
       onClick: () => (discussionOrderBy.value = choice.value),
@@ -35,6 +36,6 @@ export const discussionSortMenuOptions = computed<DropdownOptions>(() => [
 ])
 
 function normalizeDiscussionOrderBy(value: unknown): OrderBy {
-  const match = sortChoices.find((choice) => choice.value === value)
+  const match = discussionSortChoices.find((choice) => choice.value === value)
   return match ? match.value : defaultDiscussionOrderBy
 }

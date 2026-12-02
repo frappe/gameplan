@@ -120,6 +120,15 @@ export function isEditorContentEmpty(content: string | null | undefined): boolea
 }
 
 /**
+ * True while editor HTML holds an image, video or file that is still uploading.
+ * The editor inserts the upload as a placeholder marked `loading="true"`, with no
+ * src until the upload ends. Saving it then stores an empty image that never shows.
+ */
+export function hasPendingUpload(html: string | null | undefined): boolean {
+  return Boolean(html && /<[^>]+\sloading="true"/.test(html))
+}
+
+/**
  * One readable sentence about a failed request, to put in front of a person.
  *
  * Frappe's own message is used when it reads as a sentence, without the exception name

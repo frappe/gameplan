@@ -30,6 +30,7 @@ import QuoteReplyButton from '@/components/RichQuoteExtension/QuoteReplyButton.v
 import { useRichQuotes, useBacklinkRefresh } from '@/components/RichQuoteExtension/useRichQuotes'
 import { commentExtensions } from './commentExtensions'
 import { hasPollBlock } from '@/components/PollBlock/poll-draft'
+import { hasPendingUpload } from '@/utils'
 
 // gameplan's comment box: the lighter CommentKit (no toc / iframe) + tables +
 // @-mentions + #-tags + RichQuote + slash commands. The shared `gameplanToolbar`
@@ -70,6 +71,8 @@ const emit = defineEmits<{
 }>()
 
 const controller = useRichQuotes()
+
+const uploading = computed(() => props.editable && hasPendingUpload(props.value))
 
 const extensions = commentExtensions({ controller, sourceId: props.quoteSourceId })
 
@@ -198,7 +201,7 @@ function canInsertCodeBlock(editor: Editor) {
       <!-- The slot yields null until the editor mounts, and every control here
       needs one. Same guard as the #top slot above. The error gets its own line,
       right-aligned over Discard and Submit, so a long sentence cannot squeeze the toolbar. -->
-      <ErrorMessage v-if="e && error" class="mt-2 text-right" :message="error" />
+      <ErrorMessage v-if="e && error" class="mt-2 text-end" :message="error" />
       <div v-if="e" class="mt-2 flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
         <ScrollArea orientation="horizontal" class="min-w-0">
           <div class="flex items-center gap-1">
@@ -300,8 +303,13 @@ function canInsertCodeBlock(editor: Editor) {
         </ScrollArea>
         <div class="flex items-center justify-end gap-2">
           <Button class="shrink-0" v-bind="discardButtonProps || {}"> Discard </Button>
-          <Button class="shrink-0" variant="solid" v-bind="submitButtonProps || {}">
-            Submit
+          <Button
+            class="shrink-0"
+            variant="solid"
+            v-bind="submitButtonProps || {}"
+            :disabled="uploading || submitButtonProps?.disabled"
+          >
+            {{ uploading ? 'Uploading…' : 'Submit' }}
           </Button>
         </div>
       </div>

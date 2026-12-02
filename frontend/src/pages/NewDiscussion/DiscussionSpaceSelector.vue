@@ -31,7 +31,7 @@
         </span>
         <template #suffix>
           <span
-            class="lucide-chevron-down ml-auto size-4 shrink-0 text-ink-gray-4"
+            class="lucide-chevron-down ms-auto size-4 shrink-0 text-ink-gray-4"
             aria-hidden="true"
           />
         </template>

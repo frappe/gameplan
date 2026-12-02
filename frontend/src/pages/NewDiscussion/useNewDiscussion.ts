@@ -10,10 +10,11 @@ import { canPostInSpace, getSpace } from '@/data/spaces'
 import { refuseOffline } from '@/data/offline/requests'
 import { useSessionUser, useUser } from '@/data/users'
 import { tags } from '@/data/tags'
-import { errorText } from '@/utils'
+import type { GPDiscussion } from '@/types/doctypes'
+import { errorText, hasPendingUpload, isEditorContentEmpty } from '@/utils'
+import { isPollDraftReady, pollDraftInContent } from '@/components/PollBlock/poll-draft'
 import { captureError } from '@/utils/errorReporting'
 import { confirmDelete } from '@/utils/confirmDelete'
-import type { GPDiscussion } from '@/types/doctypes'
 
 const PUBLISH_DRAFT = 'gameplan.gameplan.doctype.gp_draft.gp_draft.publish_draft'
 const SCHEDULE_DRAFT = 'gameplan.gameplan.doctype.gp_draft.gp_draft.schedule_draft'
@@ -131,8 +132,12 @@ export function useNewDiscussion() {
     },
   })
 
+  // A poll written into the post needs a question and two options, as in a reply.
+  const pollDraft = computed(() => pollDraftInContent(draftData.value?.content))
+  const pollReady = computed(() => !pollDraft.value || isPollDraftReady(pollDraft.value))
+  const uploading = computed(() => hasPendingUpload(draftData.value?.content))
   const canPublish = computed(() =>
-    Boolean(draftData.value?.project && draftData.value?.title?.trim()),
+    Boolean(draftData.value?.project && draftData.value?.title?.trim() && pollReady.value),
   )
 
   // Keep fast IndexedDB/server restores visually quiet, but expose a real status when a
@@ -272,7 +277,7 @@ export function useNewDiscussion() {
   // connection that is fine. A push that actually threw stops us on the first attempt.
   async function flushUntilPushed(): Promise<boolean> {
     for (let attempt = 0; attempt < FLUSH_ATTEMPTS; attempt++) {
-      await draft.flush()
+      await draft.flush({ allowEmptyBody: true })
       if (!draft.saved.value || !draft.dirty.value) return true
       if (draft.lastError.value) return false
     }
@@ -286,7 +291,7 @@ export function useNewDiscussion() {
     submitError.value = null
     // Offline the draft stays; publishing waits for the connection.
     if (refuseOffline()) return
-    if (!validateDraft(true)) return
+    if (!validateDraft(true) || uploading.value) return
 
     publishing.value = true
     try {
@@ -302,9 +307,9 @@ export function useNewDiscussion() {
 
       let discussionId: string | undefined
       const draftRowName = draft.saved.value ? draft.name.value : null
-      if (draft.saved.value) {
+      if (draftRowName) {
         isPublishingSuccessfully.value = true
-        discussionId = await call(PUBLISH_DRAFT, { name: draft.name.value })
+        discussionId = await call(PUBLISH_DRAFT, { name: draftRowName })
       } else {
         // No server row (e.g. the flush failed) — publish directly so nothing is lost.
         isPublishingSuccessfully.value = true
@@ -461,7 +466,9 @@ export function useNewDiscussion() {
     draftData,
     selectedSpace,
     canPublish,
+    pollReady,
     isPersisted: draft.saved,
+    uploading,
     submitError,
     errorMessage,
     sessionUser,

@@ -106,7 +106,7 @@
                  so the time shown and the list order agree. -->
             <Tooltip :text="fullTimestamp(notification.modified)">
               <time
-                class="block shrink-0 whitespace-nowrap text-right text-sm text-ink-gray-5"
+                class="block shrink-0 whitespace-nowrap text-end text-sm text-ink-gray-5"
                 :datetime="notification.modified"
               >
                 <span class="sm:hidden">{{ shortTimestamp(notification.modified) }}</span>
@@ -116,7 +116,7 @@
               </time>
             </Tooltip>
             <div
-              class="mt-1.5 hidden whitespace-nowrap text-right text-sm text-ink-gray-5 sm:block"
+              class="mt-1.5 hidden whitespace-nowrap text-end text-sm text-ink-gray-5 sm:block"
               v-if="notificationLocation(notification)"
             >
               {{ notificationLocation(notification) }}

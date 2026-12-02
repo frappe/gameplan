@@ -9,7 +9,7 @@
         v-for="user in filteredUsers"
         :key="user.name"
         type="button"
-        class="flex w-full items-center gap-2.5 rounded-4 px-2 py-1.5 text-left hover:bg-surface-gray-2 disabled:opacity-60"
+        class="flex w-full items-center gap-2.5 rounded-4 px-2 py-1.5 text-start hover:bg-surface-gray-2 disabled:opacity-60"
         :disabled="Boolean(switchingTo)"
         @click="switchTo(user.name)"
       >

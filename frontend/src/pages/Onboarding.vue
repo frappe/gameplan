@@ -63,12 +63,12 @@
           <span class="lucide-chevron-down size-4 shrink-0 text-ink-gray-5" />
         </div>
         <div class="px-2 pt-0.5">
-          <div class="flex h-7 items-center pl-2 text-base text-ink-gray-5">Spaces</div>
+          <div class="flex h-7 items-center ps-2 text-base text-ink-gray-5">Spaces</div>
           <div class="mt-0.5 space-y-0.5">
             <div
               v-for="previewSpace in previewSpaces"
               :key="previewSpace.key"
-              class="flex h-7 items-center rounded-4 pl-2"
+              class="flex h-7 items-center rounded-4 ps-2"
               :class="
                 previewSpace.isNew
                   ? 'bg-surface-elevation-3 text-ink-gray-8 shadow-sm'
@@ -81,7 +81,7 @@
                 class="size-4 shrink-0"
               />
               <span v-else class="lucide-hash size-4 shrink-0 text-ink-gray-5" />
-              <span class="ml-2 flex-1 truncate text-sm">{{ previewSpace.title }}</span>
+              <span class="ms-2 flex-1 truncate text-sm">{{ previewSpace.title }}</span>
             </div>
           </div>
         </div>
@@ -167,7 +167,7 @@
                 </div>
               </div>
               <div class="mt-8 flex items-center justify-end gap-3">
-                <ErrorMessage class="mr-auto" role="alert" :message="errorMessage" />
+                <ErrorMessage class="me-auto" role="alert" :message="errorMessage" />
                 <Button
                   variant="solid"
                   :loading="onboarding.loading"

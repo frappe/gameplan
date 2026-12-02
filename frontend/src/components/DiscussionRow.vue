@@ -20,13 +20,13 @@
         </div>
         <div class="mt-1.5 flex min-w-0 items-center text-md text-ink-gray-5 sm:text-base">
           <Tooltip v-if="discussion.closed_at" text="Closed">
-            <span class="lucide-lock size-4 shrink-0 p-[1px] mr-1" />
+            <span class="lucide-lock size-4 shrink-0 p-[1px] me-1" />
           </Tooltip>
           <Tooltip v-else-if="post.type == 'GP Comment'" text="Comment">
-            <span class="lucide-reply size-4 shrink-0 mr-1" />
+            <span class="lucide-reply size-4 shrink-0 me-1" />
           </Tooltip>
           <Tooltip v-else-if="post.type == 'GP Poll'" text="Poll">
-            <span class="lucide-align-left size-4 shrink-0 p-[1px] mr-1" />
+            <span class="lucide-align-left size-4 shrink-0 p-[1px] me-1" />
           </Tooltip>
           <!-- One run of text, so a long author or space name pushes the post out of view
                and the line ends in a single ellipsis, not a stub of the post's first letter. -->
@@ -35,7 +35,7 @@
             <span v-if="showSpaceName">&nbsp;in {{ placeLabel }}</span>
             <span
               v-if="showSpaceName && isSpacePrivate(discussion.project)"
-              class="lucide-lock ml-0.5 inline-block h-3 w-3 align-[-1px] text-ink-gray-6"
+              class="lucide-lock ms-0.5 inline-block h-3 w-3 align-[-1px] text-ink-gray-6"
             />
             <span>:&nbsp;{{ post.content }}</span>
           </p>
@@ -54,7 +54,7 @@
           "
         >
           <Tooltip :text="timestamp.tooltip">
-            <div class="shrink-0 whitespace-nowrap text-sm text-ink-gray-5 text-right">
+            <div class="shrink-0 whitespace-nowrap text-sm text-ink-gray-5 text-end">
               {{ relativeTimestamp(timestamp.at) }}
             </div>
           </Tooltip>

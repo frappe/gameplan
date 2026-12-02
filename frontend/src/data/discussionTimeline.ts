@@ -3,8 +3,13 @@
  * which fetches them, and offline downloads, which fills the same cache entries so a
  * downloaded discussion opens offline exactly as if it had been visited.
  */
+import type { useList } from 'frappe-ui'
+import type { GPActivity, GPComment, GPPoll } from '@/types/doctypes'
 
-export const COMMENT_FIELDS = [
+// The field list useList accepts for doctype T. frappe-ui does not export the options type.
+type Fields<T extends { name: string }> = NonNullable<Parameters<typeof useList<T>>[0]['fields']>
+
+export const COMMENT_FIELDS: Fields<GPComment> = [
   'name',
   'content',
   'owner',
@@ -14,9 +19,10 @@ export const COMMENT_FIELDS = [
   'deleted_at',
 ]
 
-export const ACTIVITY_FIELDS = ['name', 'user', 'action', 'data', 'creation']
+export const ACTIVITY_FIELDS: Fields<GPActivity> = ['name', 'user', 'action', 'data', 'creation']
 
-export const POLL_FIELDS = [
+/** What a poll card needs. Shared by the thread's polls and the opening post's poll. */
+export const POLL_FIELDS: Fields<GPPoll> = [
   'name',
   'title',
   'anonymous',
@@ -25,6 +31,7 @@ export const POLL_FIELDS = [
   'owner',
   'stopped_at',
   'comment',
+  'opening_post',
   { options: ['name', 'title', 'idx', 'percentage'] },
   { votes: ['user', 'option'] },
 ]
