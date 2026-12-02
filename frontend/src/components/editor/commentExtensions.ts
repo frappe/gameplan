@@ -7,9 +7,12 @@ import {
   TextStyle,
   Color,
   Highlight,
+  TextAlign,
 } from 'frappe-ui/editor'
 import { gameplanHeadingLevels, suggestionConfig, richQuoteExtensions } from './config'
-import { collapsibleExtensions, slashCommandsWithCollapsible } from './collapsible'
+import { collapsibleExtensions } from './collapsible'
+import { footnoteExtensions } from './footnotes'
+import { gameplanSlashCommands } from './slashCommands'
 import { CustomEmojiExtension } from './customEmojiExtension'
 import { PollBlockExtension } from '@/components/PollBlock/poll-block-extension'
 import type { RichQuoteController } from '@/components/RichQuoteExtension/useRichQuotes'
@@ -37,6 +40,8 @@ export function commentExtensions(
     CommentKit.configure({
       heading: { levels: [...gameplanHeadingLevels] },
       table: { cellMinWidth: 25 },
+      // The footnotes list closes the document; no empty paragraph after it.
+      starterKit: { trailingNode: { notAfter: ['footnotes'] } },
       ...suggestionConfig(true),
     }),
     // TaskItem requires TaskList; Iframe ships the `openIframeDialog` command and
@@ -53,12 +58,17 @@ export function commentExtensions(
     TextStyle,
     Color,
     Highlight,
+    // Discussion bodies are composed with RichTextKit, which can center or
+    // right-align headings and paragraphs. Without TextAlign here, the post body
+    // renders them left-aligned and the next edit saves the alignment away.
+    TextAlign,
     CustomEmojiExtension,
     PollBlockExtension,
     // Collapsible sections load here too, so a section written in a discussion
     // body still renders and edits when that body is reopened in CommentEditor.
     ...collapsibleExtensions(),
-    slashCommandsWithCollapsible(),
+    ...footnoteExtensions(),
+    gameplanSlashCommands(),
     ...richQuoteExtensions(opts.controller, opts.sourceId),
   ]
 }

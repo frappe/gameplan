@@ -62,10 +62,11 @@ class GPUserProfile(HasAttachments, Document):
 			or frappe.flags.in_install
 			or frappe.flags.in_migrate
 			or frappe.flags.in_fixtures
+			or frappe.session.user == "Administrator"
 		):
 			return
-		user = frappe.session.user
-		if user != "Administrator" and self.user != user:
+		# Check the stored owner: `self.user` already holds the submitted value.
+		if self.get_doc_before_save().user != frappe.session.user:
 			frappe.throw("Cannot modify another user's profile", frappe.PermissionError)
 
 	def autoname(self):
@@ -99,7 +100,8 @@ class GPUserProfile(HasAttachments, Document):
 
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
-	def set_image(self, image):
+	def set_image(self, image: str | None):
+		"""Set this profile's image to an uploaded file URL owned by the user."""
 		self.check_image_is_ours(image)
 		self.image = image
 		self.is_image_background_removed = False
@@ -176,7 +178,7 @@ class GPUserProfile(HasAttachments, Document):
 
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
-	def set_cover_image_position(self, position):
+	def set_cover_image_position(self, position: float):
 		"""Reposition the cover from the profile page.
 
 		`cover_image_position` is what every read path reports for a bound cover (see
@@ -260,6 +262,7 @@ def get_list(
 	parent: str | None = None,
 	debug: bool = False,
 ):
+	"""List user profiles with their discussion and comment counts."""
 	# Hinted so frappe checks the types at the boundary, and wide enough for how they
 	# arrive: useList sends fields and filters as GET query strings (like get_discussions).
 	doctype = "GP User Profile"
@@ -347,6 +350,7 @@ def get_list(
 
 @frappe.whitelist(methods=["GET", "POST"])
 def get_my_bento_cards():
+	"""Return the current user's profile card layout."""
 	profile = get_session_user_profile()
 	profile.check_permission("read")
 	return get_profile_bento_response(profile)
@@ -354,6 +358,7 @@ def get_my_bento_cards():
 
 @frappe.whitelist(methods=["POST"])
 def save_my_bento_cards(cards: list | str):
+	"""Save the current user's profile card layout and return it."""
 	profile = get_session_user_profile()
 	check_profile_bento_save_permission(profile)
 	profile.set("bento_cards", normalize_bento_cards(cards))
@@ -383,6 +388,7 @@ def reset_my_bento_cards():
 
 @frappe.whitelist(methods=["GET", "POST"])
 def get_bento_cards(profile: str):
+	"""Return the profile card layout of user profile `profile`."""
 	profile_doc = frappe.get_doc("GP User Profile", profile)
 	profile_doc.check_permission("read")
 	return get_profile_bento_response(profile_doc)
@@ -747,6 +753,7 @@ def normalize_quick_reaction_emojis(value):
 
 @frappe.whitelist()
 def get_last_post():
+	"""Return when the current user last posted a discussion or comment, or None."""
 	discussions = frappe.db.get_list(
 		"GP Discussion",
 		filters={"owner": frappe.session.user},

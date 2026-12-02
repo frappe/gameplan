@@ -1,7 +1,8 @@
-import { MaybeRefOrGetter, toValue } from 'vue'
+import { MaybeRefOrGetter } from 'vue'
 import { toast, useDoc } from 'frappe-ui'
 import { GPTask } from '@/types/doctypes'
 import { OptimisticSave } from '@/utils/optimisticSave'
+import { createSharedEntry } from './sharedDoc'
 
 interface Task extends GPTask {}
 
@@ -18,36 +19,31 @@ interface CachedTask {
   spaceMove: OptimisticSave<string | undefined>
 }
 
-let tasksCache: Record<string, CachedTask> = {}
+const sharedTask = createSharedEntry<CachedTask>((name) => {
+  const resource = useDoc<Task, TaskMethods>({
+    doctype: 'GP Task',
+    name,
+    methods: {
+      trackVisit: 'track_visit',
+    },
+    transform(doc) {
+      return {
+        ...doc,
+        project: doc.project ? String(doc.project) : undefined,
+      }
+    },
+  })
+  return { resource, spaceMove: createSpaceMove(resource) }
+})
 
+/** The task behind `taskId`, followed as that id changes. */
 export function useTask(taskId: MaybeRefOrGetter<string>) {
-  return cachedTask(taskId).resource
+  return sharedTask(taskId, (entry) => entry.resource)
 }
 
 /** Moves a task to another space, one save at a time. */
 export function useTaskSpaceMove(taskId: MaybeRefOrGetter<string>) {
-  return cachedTask(taskId).spaceMove
-}
-
-function cachedTask(taskId: MaybeRefOrGetter<string>) {
-  let name = toValue(taskId)
-  if (!tasksCache[name]) {
-    let resource = useDoc<Task, TaskMethods>({
-      doctype: 'GP Task',
-      name: taskId,
-      methods: {
-        trackVisit: 'track_visit',
-      },
-      transform(doc) {
-        return {
-          ...doc,
-          project: doc.project ? String(doc.project) : undefined,
-        }
-      },
-    })
-    tasksCache[name] = { resource, spaceMove: createSpaceMove(resource) }
-  }
-  return tasksCache[name]
+  return sharedTask(taskId, (entry) => entry.spaceMove)
 }
 
 function createSpaceMove(task: TaskResource) {

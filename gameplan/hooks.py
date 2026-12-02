@@ -7,6 +7,7 @@ app_license = "AGPLv3"
 app_icon_url = "/assets/gameplan/manifest/favicon-180.png"
 app_icon_title = "Gameplan"
 app_icon_route = "/g"
+require_type_annotated_api_methods = True
 
 add_to_apps_screen = [
 	{
@@ -100,7 +101,8 @@ after_install = "gameplan.install.after_install"
 
 # Creates any Gameplan role that went missing. A no-op on a healthy site — it never writes
 # to a Role that already exists, so migrate cannot trip Role.on_update. See gameplan/roles.py.
-after_migrate = ["gameplan.roles.sync_roles"]
+# sync_agent_instructions keeps the MCP agent guide current. See gameplan/mcp.py.
+after_migrate = ["gameplan.roles.sync_roles", "gameplan.mcp.sync_agent_instructions"]
 
 # Uninstallation
 # ------------
