@@ -16,7 +16,7 @@ from functools import wraps
 
 import frappe
 from frappe.tests.utils import whitelist_for_tests
-from frappe.utils import cint
+from frappe.utils import cint, get_user_by_email
 
 # Roles this seed API may mint an invitation for. `gameplan.api.accept_invitation` is
 # `allow_guest`, GET-reachable, and hands the invitation's role straight to
@@ -104,13 +104,14 @@ def _delete_gameplan_data():
 
 
 def _reset_personas():
-	keep_users = ["Administrator", "Guest", *[email for email, _, _ in PERSONAS]]
+	persona_users = [user for email, _, _ in PERSONAS if (user := get_user_by_email(email))]
+	keep_users = ["Administrator", "Guest", *persona_users]
 	for user in frappe.get_all("User", filters={"name": ["not in", keep_users]}):
 		frappe.delete_doc("User", user.name)
 
 	for email, first_name, role in PERSONAS:
-		if frappe.db.exists("User", email):
-			user = frappe.get_doc("User", email)
+		if name := get_user_by_email(email):
+			user = frappe.get_doc("User", name)
 			user.first_name = first_name
 			user.middle_name = None
 			user.last_name = None
@@ -126,7 +127,7 @@ def _reset_personas():
 		# Personas use a shared trivial password; the site's password policy would reject it.
 		user.flags.ignore_password_policy = True
 		user.save(ignore_permissions=True)
-		if role not in frappe.get_roles(email):
+		if role not in frappe.get_roles(user.name):
 			user.add_roles(role)
 
 
@@ -161,7 +162,7 @@ def _create_community(title):
 	"""Community that always includes member + member2 so their sidebars resolve."""
 	community = frappe.get_doc(doctype="GP Team", title=title)
 	for email in (MEMBER, SECOND_MEMBER):
-		community.append("members", {"user": email})
+		community.append("members", {"user": get_user_by_email(email)})
 	community.insert(ignore_permissions=True)
 	return community
 
@@ -174,20 +175,20 @@ def _create_space(title, community, *, is_private=0, members=()):
 	space = frappe.get_doc(doctype="GP Project", title=title, team=community.name, is_private=is_private)
 	space.insert(ignore_permissions=True)
 	for email in members:
-		space.append("members", {"user": email})
+		space.append("members", {"user": get_user_by_email(email)})
 	space.save(ignore_permissions=True)
 	return space
 
 
 def _create_discussion(title, space, *, content="Seed content", owner=MEMBER):
-	with _as_user(owner):
+	with _as_user(get_user_by_email(owner)):
 		return frappe.get_doc(doctype="GP Discussion", title=title, project=space, content=content).insert(
 			ignore_permissions=True
 		)
 
 
 def _create_page(title, space, *, content="Seed content", owner=MEMBER):
-	with _as_user(owner):
+	with _as_user(get_user_by_email(owner)):
 		return frappe.get_doc(doctype="GP Page", title=title, project=space, content=content).insert(
 			ignore_permissions=True
 		)
@@ -217,9 +218,9 @@ def _private_space_with_guest():
 	community = _create_community("Acme")
 	general = _general_space(community)
 	private_space = _create_space("Secret Plans", community, is_private=1, members=[MEMBER])
-	frappe.get_doc(doctype="GP Guest Access", user=GUEST, project=private_space.name).insert(
-		ignore_permissions=True
-	)
+	frappe.get_doc(
+		doctype="GP Guest Access", user=get_user_by_email(GUEST), project=private_space.name
+	).insert(ignore_permissions=True)
 	# Both discussions share the word "roadmap" so a single search separates who may see
 	# what: member is in the private space, member2 is only in the community.
 	public_discussion = _create_discussion(
