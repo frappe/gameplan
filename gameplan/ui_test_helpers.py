@@ -27,13 +27,13 @@ INVITABLE_ROLES = ("Gameplan Member", "Gameplan Guest")
 PERSONAS = [
 	("member@example.com", "Member", "Gameplan Member"),
 	("member2@example.com", "Second Member", "Gameplan Member"),
-	("guest@example.com", "Guest", "Gameplan Guest"),
+	("gameplan-guest@example.com", "Guest", "Gameplan Guest"),
 	("outsider@example.com", "Outsider", "Gameplan Member"),
 ]
 
 MEMBER = "member@example.com"
 SECOND_MEMBER = "member2@example.com"
-GUEST = "guest@example.com"
+GUEST = "gameplan-guest@example.com"
 
 
 def whitelist(fn):
