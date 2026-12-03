@@ -2,8 +2,13 @@
   <FrappeUIProvider>
     <div class="relative isolate h-full overflow-hidden">
       <!-- A signed-out visitor reads public pages inside the layout. The invalid-invitation page
-           stands alone, whoever opens it. -->
-      <router-view v-if="['Onboarding', 'Login', 'InvitationInvalid'].includes($route.name)" />
+           stands alone, whoever opens it, and so do the guidelines while public access is off. -->
+      <router-view
+        v-if="
+          ['Onboarding', 'Login', 'InvitationInvalid'].includes($route.name) ||
+          ($route.name === 'Guidelines' && !$session.isLoggedIn && !isPublicVisitor())
+        "
+      />
       <Layout v-else-if="$session.isLoggedIn || isPublicVisitor()">
         <!-- While on a /settings/* URL, keep rendering the page the dialog was
              opened over (displayedRoute) so it stays visible behind the overlay. -->

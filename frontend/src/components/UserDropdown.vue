@@ -76,6 +76,11 @@ const dropdownItems = computed(() => [
     route: { name: 'MySubmissions' },
   },
   {
+    icon: 'lucide-book-open',
+    label: 'Community guidelines',
+    route: { name: 'Guidelines' },
+  },
+  {
     icon: 'lucide-settings',
     label: 'Settings',
     condition: () => !isAnonymousVisitor(),

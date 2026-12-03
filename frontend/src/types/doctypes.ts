@@ -134,10 +134,12 @@ export interface GPNotification extends DocType {
   from_user?: string
   /** Reacted By: JSON */
   reacted_by?: any
+  /** Badge: Link (GP Badge) */
+  badge?: string
   /** To User: Link (User) */
   to_user: string
   /** Type: Select */
-  type: 'Mention' | 'Reaction' | 'Rich Quote'
+  type: 'Mention' | 'Reaction' | 'Rich Quote' | 'Trust Level' | 'Badge'
   /** Message: Text Editor */
   message?: string
   /** Read: Check */
@@ -407,6 +409,10 @@ export interface GPDraft extends DocType {
   project?: string
   /** Team: Link (GP Team) */
   team?: string
+  /** Scheduled At: Datetime */
+  scheduled_at?: string
+  /** Publication error: Small Text */
+  publication_error?: string
 }
 
 // Last updated: 2025-05-22 13:12:57.407226

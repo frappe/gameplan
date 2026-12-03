@@ -308,6 +308,8 @@ function markAsRead(name: string) {
 }
 
 function notificationRoute(notification: NotificationRow): RouteLocationRaw | null {
+  if (notification.type === 'Trust Level') return { name: 'MySubmissions' }
+  if (notification.type === 'Badge') return { name: 'Badges' }
   if (notification.discussion) {
     return {
       name: 'Discussion',
@@ -339,6 +341,8 @@ function notificationRoute(notification: NotificationRow): RouteLocationRaw | nu
 
 function notificationIcon(notification: NotificationRow) {
   if (notification.type === 'Rich Quote') return 'lucide-text-quote'
+  if (notification.type === 'Trust Level') return 'lucide-award'
+  if (notification.type === 'Badge') return 'lucide-medal'
   return 'lucide-at-sign'
 }
 
@@ -419,7 +423,9 @@ function shortTimestamp(timestamp: string) {
 }
 
 function showAvatar(notification: NotificationRow) {
-  return Boolean(notification.from_user && notification.type !== 'Reaction')
+  return Boolean(
+    notification.from_user && !['Reaction', 'Trust Level', 'Badge'].includes(notification.type),
+  )
 }
 
 /** The people who reacted, newest first. The list API returns the JSON field as text. */

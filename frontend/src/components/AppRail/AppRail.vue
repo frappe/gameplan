@@ -116,9 +116,10 @@ import { useActiveNavRoute } from '@/utils/navigationTarget'
 import { hasUnseenEntries } from '@/data/changelog'
 import UnseenDot from '../Changelog/UnseenDot.vue'
 import { activeCommunities, communities } from '@/data/communities'
-import { canModerateCommunity } from '@/utils/permissions'
+import { canModerateCommunity, isGlobalAdmin } from '@/utils/permissions'
 import type { Community } from '@/data/communities'
 import { draftCount } from '@/data/drafts'
+import { siteSettings } from '@/data/siteSettings'
 import { unreadNotifications } from '@/data/notifications'
 import { currentShowAllDiscussions, currentSidebarBadgeStyle } from '@/data/sidebarPreferences'
 import { getSpaceUnreadCount, spaces } from '@/data/spaces'
@@ -169,19 +170,13 @@ const allDiscussionsShortcut = computed<RailShortcut>(() => ({
 }))
 
 const shortcuts = computed<RailShortcut[]>(() => [
-  {
-    label: 'Search',
-    icon: 'lucide-search',
-    isActive: isRoute('Search'),
-    route: { name: 'Search' },
-  },
-  ...(communities.data?.some((community) => canModerateCommunity(community, sessionUser))
+  ...(siteSettings.search_enabled
     ? [
         {
-          label: 'Moderation',
-          icon: 'lucide-shield-check',
-          isActive: isRoute('Moderation'),
-          route: { name: 'Moderation' },
+          label: 'Search',
+          icon: 'lucide-search',
+          isActive: isRoute('Search'),
+          route: { name: 'Search' },
         },
       ]
     : []),
@@ -213,6 +208,26 @@ const shortcuts = computed<RailShortcut[]>(() => [
     route: { name: 'Drafts' },
     description: countLabel(draftCount.value, 'draft'),
   },
+  ...(canModerateAny.value
+    ? [
+        {
+          label: 'Moderation',
+          icon: 'lucide-shield-check',
+          isActive: isRoute('Moderation'),
+          route: { name: 'Moderation' },
+        },
+      ]
+    : []),
+  ...(isGlobalAdmin(sessionUser)
+    ? [
+        {
+          label: 'Admin settings',
+          icon: 'lucide-monitor-cog',
+          isActive: isRoute('AdminSettings'),
+          route: { name: 'AdminSettings' },
+        },
+      ]
+    : []),
 ])
 
 const visibleShortcuts = computed(() =>
@@ -276,5 +291,9 @@ function updateCommunityScrollState() {
 onMounted(() => nextTick(updateCommunityScrollState))
 useEventListener(communityScrollEl, 'scroll', updateCommunityScrollState, { passive: true })
 useResizeObserver(communityScrollEl, updateCommunityScrollState)
+const canModerateAny = computed(() =>
+  Boolean(communities.data?.some((community) => canModerateCommunity(community, sessionUser))),
+)
+
 watch(activeCommunities, () => nextTick(updateCommunityScrollState), { flush: 'post' })
 </script>

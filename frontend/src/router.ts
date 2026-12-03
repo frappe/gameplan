@@ -9,7 +9,8 @@ import {
 import { until } from '@vueuse/core'
 import { call } from 'frappe-ui'
 import { session } from './data/session'
-import { isSessionUserSettled, sessionUserInfo, usersReady } from './data/users'
+import { isSessionUserSettled, sessionUserInfo, useSessionUser, usersReady } from './data/users'
+import { isGlobalAdmin } from './utils/permissions'
 import { communities, getCommunity } from './data/communities'
 import { spaces, getSpace, fetchSpace } from './data/spaces'
 import type { Space } from './data/spaces'
@@ -30,6 +31,7 @@ import { shellScrollContainer } from 'frappe-ui'
 import { isNetworkError } from './data/offline/requests'
 import { isOnline } from './data/online'
 import { navigationTarget } from './utils/navigationTarget'
+import { siteSettings } from './data/siteSettings'
 
 declare const __FRONTEND_ROUTE__: string
 
@@ -168,6 +170,21 @@ const routes: RouteRecordRaw[] = [
     path: '/moderation',
     name: 'Moderation',
     component: () => import('@/pages/Moderation.vue'),
+    beforeEnter: (to) =>
+      to.query.scope !== 'site' || {
+        name: 'AdminSettings',
+        query: {
+          tab:
+            { 'posting-limits': 'posting', 'trust-levels': 'trust-levels' }[String(to.query.tab)] ||
+            'account-restrictions',
+        },
+      },
+  },
+  {
+    path: '/admin-settings',
+    name: 'AdminSettings',
+    component: () => import('@/pages/AdminSettings.vue'),
+    beforeEnter: () => isGlobalAdmin(useSessionUser()) || { name: 'NotFound' },
   },
   {
     path: '/community/:communityId',
@@ -256,6 +273,19 @@ const routes: RouteRecordRaw[] = [
     meta: { prefetch: true },
   },
   {
+    name: 'Badges',
+    path: '/badges',
+    component: () => import('@/pages/Badges.vue'),
+  },
+  {
+    name: 'Badge',
+    path: '/badges/:badgeId',
+    component: () => import('@/pages/Badge.vue'),
+    props: true,
+    // Who holds a badge is for admins.
+    beforeEnter: () => isGlobalAdmin(useSessionUser()) || { name: 'Badges' },
+  },
+  {
     name: 'MySubmissions',
     path: '/submissions',
     component: () => import('@/pages/MySubmissions.vue'),
@@ -300,6 +330,7 @@ const routes: RouteRecordRaw[] = [
     name: 'Search',
     component: () => import('@/pages/Search.vue'),
     meta: { public: true, prefetch: true },
+    beforeEnter: () => siteSettings.search_enabled || { name: 'NotFound' },
   },
   {
     path: '/onboarding',
@@ -323,6 +354,12 @@ const routes: RouteRecordRaw[] = [
     path: '/invitation-invalid',
     name: 'InvitationInvalid',
     component: () => import('@/pages/InvitationInvalid.vue'),
+    meta: { public: true },
+  },
+  {
+    path: '/guidelines',
+    name: 'Guidelines',
+    component: () => import('@/pages/Guidelines.vue'),
     meta: { public: true },
   },
   {
@@ -467,6 +504,11 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/pages/PersonProfileReplies.vue'),
       },
       {
+        name: 'PersonProfileBadges',
+        path: 'badges',
+        component: () => import('@/pages/PersonProfileBadges.vue'),
+      },
+      {
         name: 'PersonProfileBookmarks',
         path: 'bookmarks',
         redirect: { name: 'Bookmarks' },
@@ -503,6 +545,10 @@ const routes: RouteRecordRaw[] = [
         name: 'SettingsCommunity',
         component: () => import('@/pages/SettingsPage.vue'),
         meta: { settingsOverlay: true },
+      },
+      {
+        path: 'users',
+        redirect: { name: 'AdminSettings', query: { tab: 'users' } },
       },
       {
         path: ':tab',
@@ -883,8 +929,10 @@ router.beforeEach(async (to, from) => {
   saveAndRestoreScrollPosition(to, from)
 
   // `meta.public` marks a page anonymous visitors may read, which still needs the guards
-  // below. Only the invitation error page stands outside the app and skips them.
+  // below. Only the invitation error page, and the guidelines for a signed-out visitor
+  // while public access is off, stand outside the app and skip them.
   if (to.name === 'InvitationInvalid') return true
+  if (to.name === 'Guidelines' && !session.isLoggedIn && !publicAccessEnabled()) return true
 
   if (to.name === 'Login' && session.isLoggedIn) {
     return { name: 'Home' }

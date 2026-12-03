@@ -1,0 +1,332 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-11-12 14:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "enabled",
+  "level1_section",
+  "level1_entered",
+  "level1_days",
+  "level1_accepted",
+  "level2_section",
+  "level2_days",
+  "level2_given",
+  "level2_received",
+  "level2_replied",
+  "level2_entered",
+  "level3_section",
+  "level3_window",
+  "level3_days",
+  "level3_replied",
+  "level3_entered_percent",
+  "level3_entered_max",
+  "level3_given",
+  "level3_received",
+  "level3_received_users",
+  "level3_max_removed",
+  "level3_restriction_days",
+  "level3_grace_days",
+  "level0_limits_section",
+  "signup_start_level",
+  "invited_start_level",
+  "level0_first_day_discussions",
+  "level0_first_day_replies",
+  "level0_replies_per_discussion",
+  "level0_max_links",
+  "level0_max_media",
+  "level0_max_attachments",
+  "level0_max_mentions",
+  "level1_limits_section",
+  "level1_first_day_discussions",
+  "level1_first_day_replies",
+  "daily_limits_section",
+  "level2_daily_multiplier",
+  "level3_daily_multiplier",
+  "level4_daily_multiplier"
+ ],
+ "fields": [
+  {
+   "default": "0",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Use trust levels"
+  },
+  {
+   "fieldname": "level1_section",
+   "fieldtype": "Section Break",
+   "label": "Level 1"
+  },
+  {
+   "default": "5",
+   "fieldname": "level1_entered",
+   "fieldtype": "Int",
+   "label": "Discussions entered",
+   "non_negative": 1
+  },
+  {
+   "default": "2",
+   "fieldname": "level1_days",
+   "fieldtype": "Int",
+   "label": "Days visited",
+   "non_negative": 1
+  },
+  {
+   "default": "1",
+   "fieldname": "level1_accepted",
+   "fieldtype": "Int",
+   "label": "Accepted posts",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "level2_section",
+   "fieldtype": "Section Break",
+   "label": "Level 2"
+  },
+  {
+   "default": "15",
+   "fieldname": "level2_days",
+   "fieldtype": "Int",
+   "label": "Days visited",
+   "non_negative": 1
+  },
+  {
+   "default": "1",
+   "fieldname": "level2_given",
+   "fieldtype": "Int",
+   "label": "Reactions given",
+   "non_negative": 1
+  },
+  {
+   "default": "1",
+   "fieldname": "level2_received",
+   "fieldtype": "Int",
+   "label": "Reactions received",
+   "non_negative": 1
+  },
+  {
+   "default": "3",
+   "fieldname": "level2_replied",
+   "fieldtype": "Int",
+   "label": "Discussions replied to",
+   "non_negative": 1
+  },
+  {
+   "default": "20",
+   "fieldname": "level2_entered",
+   "fieldtype": "Int",
+   "label": "Discussions entered",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "level3_section",
+   "fieldtype": "Section Break",
+   "label": "Level 3"
+  },
+  {
+   "default": "100",
+   "fieldname": "level3_window",
+   "fieldtype": "Int",
+   "label": "Window in days",
+   "non_negative": 1
+  },
+  {
+   "default": "50",
+   "fieldname": "level3_days",
+   "fieldtype": "Int",
+   "label": "Days visited in the window",
+   "non_negative": 1
+  },
+  {
+   "default": "10",
+   "fieldname": "level3_replied",
+   "fieldtype": "Int",
+   "label": "Discussions replied to in the window",
+   "non_negative": 1
+  },
+  {
+   "default": "25",
+   "fieldname": "level3_entered_percent",
+   "fieldtype": "Int",
+   "label": "Percent of new discussions entered",
+   "non_negative": 1
+  },
+  {
+   "default": "500",
+   "fieldname": "level3_entered_max",
+   "fieldtype": "Int",
+   "label": "Most discussions entered required",
+   "non_negative": 1
+  },
+  {
+   "default": "30",
+   "fieldname": "level3_given",
+   "fieldtype": "Int",
+   "label": "Reactions given in the window",
+   "non_negative": 1
+  },
+  {
+   "default": "20",
+   "fieldname": "level3_received",
+   "fieldtype": "Int",
+   "label": "Reactions received in the window",
+   "non_negative": 1
+  },
+  {
+   "default": "5",
+   "fieldname": "level3_received_users",
+   "fieldtype": "Int",
+   "label": "People the reactions come from",
+   "non_negative": 1
+  },
+  {
+   "default": "5",
+   "fieldname": "level3_max_removed",
+   "fieldtype": "Int",
+   "label": "Most posts removed by moderators in the window",
+   "non_negative": 1
+  },
+  {
+   "default": "180",
+   "fieldname": "level3_restriction_days",
+   "fieldtype": "Int",
+   "label": "Days without a ban, suspension or silence",
+   "non_negative": 1
+  },
+  {
+   "default": "14",
+   "fieldname": "level3_grace_days",
+   "fieldtype": "Int",
+   "label": "Grace period in days",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "level0_limits_section",
+   "fieldtype": "Section Break",
+   "label": "Level 0 limits"
+  },
+  {
+   "fieldname": "signup_start_level",
+   "fieldtype": "Int",
+   "label": "Starting level for new accounts",
+   "default": "0",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "invited_start_level",
+   "fieldtype": "Int",
+   "label": "Starting level for invited accounts",
+   "default": "1",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "level0_first_day_discussions",
+   "fieldtype": "Int",
+   "label": "Level 0: discussions on the first day",
+   "default": "3",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "level0_first_day_replies",
+   "fieldtype": "Int",
+   "label": "Level 0: replies on the first day",
+   "default": "10",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "level0_replies_per_discussion",
+   "fieldtype": "Int",
+   "label": "Level 0: maximum consecutive replies in a discussion",
+   "default": "3",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "level0_max_links",
+   "fieldtype": "Int",
+   "label": "Level 0: links per post",
+   "default": "2",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "level0_max_media",
+   "fieldtype": "Int",
+   "label": "Level 0: images, videos and audio per post",
+   "default": "5",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "level0_max_attachments",
+   "fieldtype": "Int",
+   "label": "Level 0: files per post",
+   "default": "0",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "level0_max_mentions",
+   "fieldtype": "Int",
+   "label": "Level 0: mentions per post",
+   "default": "2",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "level1_limits_section",
+   "fieldtype": "Section Break",
+   "label": "Level 1 limits"
+  },
+  {
+   "fieldname": "level1_first_day_discussions",
+   "fieldtype": "Int",
+   "label": "Level 1: discussions on the first day",
+   "default": "6",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "level1_first_day_replies",
+   "fieldtype": "Int",
+   "label": "Level 1: replies on the first day",
+   "default": "30",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "daily_limits_section",
+   "fieldtype": "Section Break",
+   "label": "Daily action limits"
+  },
+  {
+   "fieldname": "level2_daily_multiplier",
+   "fieldtype": "Float",
+   "label": "Level 2: daily reactions, edits and reports",
+   "default": "1.5",
+   "precision": "1"
+  },
+  {
+   "fieldname": "level3_daily_multiplier",
+   "fieldtype": "Float",
+   "label": "Level 3: daily reactions, edits and reports",
+   "default": "2",
+   "precision": "1"
+  },
+  {
+   "fieldname": "level4_daily_multiplier",
+   "fieldtype": "Float",
+   "label": "Level 4: daily reactions, edits and reports",
+   "default": "3",
+   "precision": "1"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-11-23 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Gameplan",
+ "name": "GP Trust Settings",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "issingle": 1,
+ "description": "Site-wide trust level switch and requirements. Global admins edit them in Site administration."
+}

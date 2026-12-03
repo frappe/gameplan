@@ -117,6 +117,7 @@ def _delete_gameplan_data():
 		# A single doctype has no table of its own; its values live in Singles.
 		if doctype.issingle:
 			frappe.db.delete("Singles", {"doctype": doctype.name})
+			frappe.clear_cache(doctype=doctype.name)
 		else:
 			frappe.db.delete(doctype.name)
 
@@ -404,6 +405,26 @@ def _public_space():
 	}
 
 
+def _badges():
+	"""Badges on, and one like that earns member2 First Like and the member Welcome."""
+	from gameplan.badges import catalog
+	from gameplan.badges.engine import check_user
+
+	ids = _space_with_discussion()
+	# The reset deleted the catalogue along with every other Gameplan table.
+	catalog.sync()
+	frappe.db.set_single_value("GP Badge Settings", "enabled", 1)
+	frappe.clear_cache(doctype="GP Badge Settings")
+	with _as_user(SECOND_MEMBER):
+		frappe.get_doc("GP Discussion", ids["discussion"]).react([{"emoji": "👍", "operation": "add"}])
+	check_user(MEMBER, notify=False)
+	check_user(SECOND_MEMBER, notify=False)
+	profile = frappe.db.get_value("GP User Profile", {"user": MEMBER})
+	# An empty profile shows no cards, and favourites hang from the name card.
+	frappe.db.set_value("GP User Profile", profile, "bio", "Writes the release notes.")
+	return {**ids, "member_profile": profile}
+
+
 SCENARIOS = {
 	"onboarded": _onboarded,
 	"space_with_discussion": _space_with_discussion,
@@ -412,6 +433,7 @@ SCENARIOS = {
 	"two_communities": _two_communities,
 	"unread_discussion": _unread_discussion,
 	"public_space": _public_space,
+	"badges": _badges,
 }
 
 

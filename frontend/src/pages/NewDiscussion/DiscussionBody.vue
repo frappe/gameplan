@@ -37,7 +37,14 @@
         description="Your changes are still on this page. Gameplan tries again as you edit."
         :primary-action="{ label: 'Retry', onClick: retrySave }"
       />
-      <ErrorMessage v-else :message="errorMessage || scheduleWarning" />
+      <ErrorMessage v-else :message="errorMessage || publicationError || scheduleWarning" />
+      <p
+        v-if="postingMessage"
+        class="mb-3 text-base text-ink-gray-6"
+        data-testid="posting-limit-status"
+      >
+        {{ postingMessage }}
+      </p>
       <textarea
         ref="titleTextarea"
         class="mt-1 w-full bg-transparent resize-none border-0 px-0 py-0.5 text-3xl-semibold text-ink-gray-8 placeholder-ink-gray-3 focus:ring-0"
@@ -83,6 +90,8 @@ const { textarea: titleTextarea, triggerResize } = useTextareaAutosize()
 
 const {
   errorMessage,
+  publicationError,
+  postingMessage,
   submitError,
   publishing,
   draftData,
