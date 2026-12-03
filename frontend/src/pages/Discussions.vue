@@ -66,7 +66,7 @@
         class="-mx-3"
         :filters="filters"
         :orderBy="() => discussionOrderBy"
-        :cacheKey="`Discussions-${communityId}-${feedType}`"
+        :cacheKey="communityFeedKey(communityId, feedType)"
         :key="JSON.stringify(filters)"
         :empty-state="feedEmptyStates[feedType]"
       />
@@ -94,8 +94,8 @@ import DiscussionFeedBar from '@/components/DiscussionFeedBar.vue'
 import DiscussionList from '@/components/DiscussionList.vue'
 import LastPostReminder from '@/components/LastPostReminder.vue'
 import PublicLoginButtons from '@/components/Public/PublicLoginButtons.vue'
+import { communityFeedKey, reloadDiscussionLists } from '@/data/discussions'
 import { communityState } from '@/data/communityState'
-import { reloadDiscussionLists } from '@/data/discussions'
 import { useCommunity } from '@/data/communities'
 import { feedEmptyStates, feedTitles, type FeedType } from '@/data/discussionFeeds'
 import { discussionOrderBy } from '@/data/discussionSort'
