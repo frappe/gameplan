@@ -430,10 +430,11 @@ class TestSchedulingTheEnd(PollTestCase):
 
 	def test_another_member_cannot_change_the_end_time(self):
 		poll = self.poll()
+		refused = r"Only the owner or an admin can change the end time of the poll"
 		with self.as_user(self.second_member):
-			with self.assertRaises(frappe.PermissionError):
+			with self.assertRaisesRegex(frappe.PermissionError, refused):
 				poll.schedule_end("2099-01-01 09:00:00")
-			with self.assertRaises(frappe.PermissionError):
+			with self.assertRaisesRegex(frappe.PermissionError, refused):
 				poll.unschedule_end()
 
 

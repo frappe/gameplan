@@ -230,7 +230,7 @@ class GPPoll(HasReactions, Document, GPPollAttributes):
 	@with_stored_document
 	def stop_poll(self):
 		"""Close this poll to new votes. Only the owner or an admin can stop it."""
-		self.check_can_stop()
+		self.check_can_end(action="stop")
 		self.stopped_at = frappe.utils.now()
 		self.save()
 
@@ -238,7 +238,7 @@ class GPPoll(HasReactions, Document, GPPollAttributes):
 	@with_stored_document
 	def schedule_end(self, ends_at: str | datetime):
 		"""Close this poll to new votes at `ends_at` (site time). Only the owner or an admin can."""
-		self.check_can_stop()
+		self.check_can_end(action="change the end time of")
 		self.check_if_stopped()
 		self.check_end_time(ends_at)
 		self.stopped_at = get_datetime(ends_at)
@@ -248,15 +248,18 @@ class GPPoll(HasReactions, Document, GPPollAttributes):
 	@with_stored_document
 	def unschedule_end(self):
 		"""Remove this poll's end time, so it runs until someone stops it. Only the owner or an admin can."""
-		self.check_can_stop()
+		self.check_can_end(action="change the end time of")
 		self.check_if_stopped()
 		self.stopped_at = None
 		self.save()
 
-	def check_can_stop(self):
+	def check_can_end(self, *, action):
+		"""Refuse unless the user may end this poll. `action` names what they tried, as in "stop"."""
 		if not can_delete_content(frappe.session.user, self):
-			frappe.throw(_("Only the owner or an admin can stop the poll"), frappe.PermissionError)
-		check_if_space_is_archived(self, action="stop", content_type="polls")
+			frappe.throw(
+				_("Only the owner or an admin can {0} the poll").format(action), frappe.PermissionError
+			)
+		check_if_space_is_archived(self, action=action, content_type="polls")
 
 	def check_end_time(self, ends_at):
 		if poll_has_stopped(ends_at):
