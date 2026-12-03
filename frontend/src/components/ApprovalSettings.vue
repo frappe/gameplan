@@ -34,7 +34,7 @@
     <section class="mt-6 border-t border-outline-gray-1 pt-5" aria-labelledby="auto-hide-title">
       <div class="flex items-start justify-between gap-4">
         <div>
-          <h3 id="auto-hide-title" class="text-base font-medium text-ink-gray-8">Auto-hide</h3>
+          <h3 id="auto-hide-title" class="text-base-medium text-ink-gray-8">Auto-hide</h3>
           <p class="mt-1 text-p-sm text-ink-gray-6">
             Hide a post until review once enough members report it as spam or abuse.
           </p>

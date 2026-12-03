@@ -29,7 +29,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { Breadcrumbs, PageHeader, PageHeaderBackButton, PageHeaderMobile, Select } from 'frappe-ui'
 import { communities } from '@/data/communities'
 import { useSessionUser } from '@/data/users'
-import { canModerateCommunity } from '@/utils/permissions'
+import { canModerateCommunity, isGlobalAdmin } from '@/utils/permissions'
 import CommunityModeration from './CommunityModeration.vue'
 import { ALL_COMMUNITIES } from '@/data/moderationActivity'
 const route = useRoute()
@@ -50,15 +50,18 @@ const options = computed(() =>
     .filter((community) => canModerateCommunity(community, useSessionUser()))
     .map((community) => ({ label: community.title, value: community.name })),
 )
+const showAll = computed(
+  () => options.value.length > 1 || (options.value.length > 0 && isGlobalAdmin(useSessionUser())),
+)
 const pickerOptions = computed(() =>
-  options.value.length > 1
+  showAll.value
     ? [{ label: 'All communities', value: ALL_COMMUNITIES }, ...options.value]
     : options.value,
 )
 const selected = computed({
   get: () =>
     pickerOptions.value.find((option) => option.value === route.query.community)?.value ||
-    options.value[0]?.value ||
+    (showAll.value ? ALL_COMMUNITIES : options.value[0]?.value) ||
     '',
   set: (community) => router.replace({ name: 'Moderation', query: { community } }),
 })

@@ -16,7 +16,7 @@
       </div>
     </div>
     <div class="min-w-0 flex-1">
-      <p class="truncate text-base font-medium text-ink-gray-9"><slot name="title" /></p>
+      <p class="truncate text-base-medium text-ink-gray-9"><slot name="title" /></p>
       <div v-if="$slots.status" class="mt-1 flex flex-wrap gap-1 sm:hidden">
         <slot name="status" />
       </div>

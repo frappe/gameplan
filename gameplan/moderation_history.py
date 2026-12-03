@@ -158,8 +158,10 @@ def history(
 		if row.action not in ("Author Cleanup", "Undo Cleanup"):
 			row.pop("title")
 	add_decision_details(rows)
+	posts = post_discussions(rows)
+	add_post_titles(rows, posts)
 	if frappe.utils.cint(all_communities):
-		add_post_communities(rows)
+		add_post_communities(rows, posts)
 	return {"items": rows[:40], "has_more": len(rows) > 40}
 
 
@@ -199,7 +201,7 @@ def add_decision_details(rows):
 			row.review_decision = decisions.get(row.review)
 
 
-def add_post_communities(rows):
+def post_discussions(rows):
 	comments = [row.comment for row in rows if row.comment]
 	comment_discussions = {
 		str(name): str(discussion)
@@ -209,9 +211,30 @@ def add_post_communities(rows):
 			else []
 		)
 	}
+	return {
+		row.name: str(row.discussion) if row.discussion else comment_discussions.get(str(row.comment))
+		for row in rows
+		if row.discussion or row.comment
+	}
+
+
+def add_post_titles(rows, posts):
+	discussions = list({post for post in posts.values() if post})
+	titles = {
+		str(name): title
+		for name, title in (
+			frappe.get_all("GP Discussion", {"name": ["in", discussions]}, ["name", "title"], as_list=True)
+			if discussions
+			else []
+		)
+	}
 	for row in rows:
-		row.post = str(row.discussion) if row.discussion else comment_discussions.get(str(row.comment))
-	discussions = list({row.post for row in rows if row.post})
+		if row.name in posts:
+			row.post_title = titles.get(posts[row.name])
+
+
+def add_post_communities(rows, posts):
+	discussions = list({post for post in posts.values() if post})
 	projects = {
 		str(name): project
 		for name, project in (
@@ -222,6 +245,6 @@ def add_post_communities(rows):
 	}
 	teams = project_teams(set(projects.values()))
 	for row in rows:
-		post = row.pop("post")
+		post = posts.get(row.name)
 		if post:
 			row.community = teams.get(str(projects.get(post))) or row.community

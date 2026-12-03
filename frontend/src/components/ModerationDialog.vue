@@ -8,7 +8,7 @@
       >
         <DialogTitle as="h2" class="text-xl-semibold">{{ title }}</DialogTitle>
         <Button variant="ghost" aria-label="Close review" :disabled="busy" @click="open = false"
-          ><span class="lucide-x size-4 text-ink-gray-9"
+          ><span class="lucide-x size-4 text-ink-gray-9" aria-hidden="true"
         /></Button>
       </header>
       <div class="flex min-h-0 flex-1 flex-col md:flex-row">

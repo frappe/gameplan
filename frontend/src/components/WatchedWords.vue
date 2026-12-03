@@ -1,9 +1,9 @@
 <template>
   <div class="text-ink-gray-9">
-    <div class="flex items-center justify-between gap-3 pb-3">
+    <div class="flex flex-wrap items-center justify-between gap-3 pb-3">
       <TextInput
         v-model="search"
-        class="min-w-0 max-w-sm flex-1"
+        class="w-full sm:w-auto sm:min-w-0 sm:max-w-sm sm:flex-1"
         type="search"
         placeholder="Search words"
         aria-label="Search words"

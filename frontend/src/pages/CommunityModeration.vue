@@ -177,7 +177,6 @@
                     v-model:query="userQuery"
                     :open="userPickerOpen"
                     :loading="userSearchLoading"
-                    variant="outline"
                     open-on-click
                     placeholder="Find a member to ban"
                     aria-label="Member"
@@ -199,10 +198,8 @@
                     <Button variant="solid" icon-left="lucide-user-x" @click="banUser">Ban</Button>
                     <Button @click="cleanupOpen = true">Remove all posts</Button>
                   </template>
-                  <p v-else class="ms-auto text-p-sm text-ink-gray-6">
-                    {{
-                      bans.length ? `${bans.length}${hasMore ? '+' : ''} active` : 'No active bans'
-                    }}
+                  <p v-else-if="bans.length" class="ms-auto text-p-sm text-ink-gray-6">
+                    {{ bans.length }}{{ hasMore ? '+' : '' }} active
                   </p>
                 </div>
                 <div v-if="bans.length" class="border-t border-outline-gray-1">

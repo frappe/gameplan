@@ -2,8 +2,8 @@
   <template v-if="!dialogOnly">
     <Teleport defer to="#moderation-review-toolbar">
       <label class="flex items-center gap-2">
-        <span class="text-p-sm text-ink-gray-6">Sort</span>
-        <Select v-model="sortBy" class="w-40" :options="sortOptions" />
+        <span class="hidden text-p-sm text-ink-gray-6 sm:inline">Sort</span>
+        <Select v-model="sortBy" class="w-32 sm:w-40" aria-label="Sort" :options="sortOptions" />
       </label>
     </Teleport>
     <!-- Nothing about auto-hide shows while a Community has it off. -->
@@ -220,7 +220,7 @@
           />
         </template>
         <div v-else class="space-y-2 text-base">
-          <p class="font-medium">
+          <p class="text-base-medium">
             {{ details.review.decision }} by {{ useUser(details.review.decided_by).full_name }}
           </p>
           <p class="whitespace-pre-wrap text-ink-gray-7">{{ details.review.decision_note }}</p>

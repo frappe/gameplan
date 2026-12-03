@@ -1,9 +1,6 @@
 <template>
   <div class="flex flex-wrap items-center justify-between gap-3 pb-3">
-    <div class="hidden sm:block">
-      <TabButtons v-model="kind" :options="kinds" @update:model-value="applyKind" />
-    </div>
-    <label class="flex items-center gap-2 sm:hidden">
+    <label class="flex items-center gap-2">
       <span class="text-p-sm text-ink-gray-6">Show</span>
       <Select v-model="kind" class="w-40" :options="kinds" @update:model-value="applyKind" />
     </label>
@@ -18,7 +15,6 @@
         v-model:query="userQuery"
         :open="userPickerOpen"
         :loading="userSearchLoading"
-        variant="outline"
         open-on-click
         placeholder="Filter by user"
         aria-label="Filter by user"
@@ -73,7 +69,7 @@
       <div class="min-w-0 flex-1">
         <div class="flex items-baseline justify-between gap-3">
           <p class="truncate text-base text-ink-gray-9">
-            <span class="font-medium">{{ item.action }}</span>
+            <span class="text-base-medium">{{ actionLabel(item.action) }}</span>
             <span class="text-ink-gray-6"> · {{ targetLabel(item) }}</span>
           </p>
           <time
@@ -141,7 +137,6 @@ import {
   Combobox,
   ErrorMessage,
   Select,
-  TabButtons,
   TextInput,
   call,
   dayjsLocal,
@@ -205,6 +200,7 @@ type HistoryItem = {
   author?: string
   submission_kind?: string
   submission_title?: string
+  post_title?: string
 }
 const items = ref<HistoryItem[]>([])
 const submissionKinds: Record<string, string> = {
@@ -215,10 +211,12 @@ const submissionKinds: Record<string, string> = {
 function targetLabel(item: HistoryItem) {
   if (item.submission_kind)
     return `${submissionKinds[item.submission_kind]} by ${useUser(item.author).full_name}`
-  if (item.comment) return `Reply #${item.comment}`
-  if (item.discussion) return `Discussion #${item.discussion}`
+  if (item.comment)
+    return item.post_title ? `Reply in “${item.post_title}”` : `Reply #${item.comment}`
+  if (item.discussion) return item.post_title || `Discussion #${item.discussion}`
   return useUser(item.user).full_name
 }
+const actionLabel = (action: string) => action.charAt(0) + action.slice(1).toLowerCase()
 function applyFilters() {
   router.replace({
     query: {
