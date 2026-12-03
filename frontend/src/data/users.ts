@@ -148,10 +148,12 @@ export function updateUserInfo(user: UserInfo) {
   if (listedUser) Object.assign(listedUser, user)
 }
 
+const STANDARD_USERS = ['Administrator', 'Guest']
+
 // Shared so `useUser('')` is referentially stable across renders, and never lands in
 // `usersByName` (its key would be the empty string and the next unknown actor would
 // inherit whatever the last one merged into it).
-const unknownUser = getPlaceholderUser('', 'Unknown')
+const unknownUser = getPlaceholderUser('')
 
 /**
  * Resolve a user id to its `UserInfo`, or to a placeholder (`isPlaceholder`) when the id
@@ -172,14 +174,21 @@ export function useUser(...args: [] | [email: string | null | undefined]): UserI
   }
   if (!email) return unknownUser
   if (!usersByName[email]) {
-    usersByName[email] = getPlaceholderUser(email, email.split('@')[0])
+    usersByName[email] = getPlaceholderUser(email)
   }
   return usersByName[email]
 }
 
-function getPlaceholderUser(email: string, full_name: string) {
+function getPlaceholderUser(user: string) {
+  const email = user.includes('@') ? user : ''
+  let full_name = 'Unknown'
+  if (email) {
+    full_name = email.split('@')[0]
+  } else if (STANDARD_USERS.includes(user)) {
+    full_name = user
+  }
   return {
-    name: email,
+    name: user,
     email: email,
     full_name: full_name,
     isPlaceholder: true,
