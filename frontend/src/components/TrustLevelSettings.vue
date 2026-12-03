@@ -31,17 +31,21 @@
         </template>
       </p>
       <div v-if="group" class="mt-3 divide-y divide-outline-gray-1">
-        <section v-for="part in sections" :key="part.title" class="pt-5 pb-2">
-          <h3 class="text-base-medium text-ink-gray-8">{{ part.title }}</h3>
+        <section v-for="part in sections" :key="part.title" class="pt-6 pb-4">
+          <h3 class="text-md-semibold text-ink-gray-9">{{ part.title }}</h3>
           <p v-if="part.description" class="mt-1 text-p-sm text-ink-gray-6">
             {{ part.description }}
           </p>
-          <div class="mt-1 divide-y divide-outline-gray-1">
+          <div class="mt-2">
             <SettingsRow
-              v-for="[field] in part.fields"
+              v-for="([field], index) in part.fields"
               :key="field"
               :title="settingFor(field).label"
-              :class="{ 'unsaved-row': unsaved.includes(trustPrefix + field) }"
+              class="!py-2 [&_label]:!font-normal [&_label]:text-ink-gray-7"
+              :class="{
+                'unsaved-row': unsaved.includes(trustPrefix + field),
+                'item-line': index > 0,
+              }"
             >
               <Select
                 v-if="STARTING_LEVEL_FIELDS.includes(field)"
@@ -115,6 +119,13 @@ function settingFor(field: string) {
 }
 </script>
 <style scoped>
+.item-line {
+  @apply relative;
+}
+.item-line::before {
+  content: '';
+  @apply absolute inset-x-0 top-0 border-t border-outline-gray-1 opacity-60;
+}
 .unsaved-row > :deep(div:first-child > :first-child::after) {
   content: '';
   @apply ms-1.5 inline-block size-1.5 rounded-full bg-surface-gray-7 align-middle;

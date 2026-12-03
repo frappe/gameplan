@@ -42,7 +42,7 @@ export interface AdminSection {
   groups: AdminSettingGroup[]
 }
 
-const roles = ['Admins only', 'Community admins and up', 'Community staff and up', 'All members']
+const roles = ['Admins only', 'Moderators and admins', 'All members']
 const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 const fileTypes = [
   'jpg',
@@ -61,6 +61,7 @@ const fileTypes = [
   'txt',
   'json',
 ]
+
 const pages = ['None', 'Community guidelines', 'Terms of service', 'Privacy policy']
 
 export const postingLimitPrefix = 'posting_limits_'
@@ -87,14 +88,19 @@ export const adminSections: AdminSection[] = [
         heading: 'General',
         layout: 'identity',
         settings: [
-          { key: 'site_name', label: 'Site name', type: 'text', default: 'Frappe Forum' },
+          {
+            key: 'site_name',
+            label: 'Site name',
+            type: 'text',
+            default: 'Frappe Forum',
+            description: 'The name people see across the site',
+          },
           {
             key: 'site_description',
             label: 'Short description',
             type: 'text',
             default: 'Forum for Frappe and ERPNext community',
-            description:
-              'Shown on the sign-in page and in link previews when someone shares the site.',
+            description: 'Shown on the sign-in page and link previews',
           },
           {
             key: 'logo',
@@ -158,8 +164,8 @@ export const adminSections: AdminSection[] = [
             label: 'Blocked email domains',
             type: 'list',
             default: '',
-            placeholder: 'One domain per line',
-            description: 'Sign-ups from these domains are refused',
+            placeholder: 'mailinator.com',
+            description: 'Sign-ups from these domains are refused. One per line',
           },
         ],
       },
@@ -169,22 +175,6 @@ export const adminSections: AdminSection[] = [
           {
             key: 'guidelines_page',
             label: 'Community guidelines',
-            type: 'select',
-            default: 'None',
-            options: pages,
-            description: 'Linked from the footer and the sign-up form',
-          },
-          {
-            key: 'terms_page',
-            label: 'Terms of service',
-            type: 'select',
-            default: 'None',
-            options: pages,
-            description: 'People agree to it when they sign up',
-          },
-          {
-            key: 'privacy_page',
-            label: 'Privacy policy',
             type: 'select',
             default: 'None',
             options: pages,
@@ -235,8 +225,8 @@ export const adminSections: AdminSection[] = [
             key: 'invite_role',
             label: 'Who can invite people',
             type: 'select',
-            default: 'Site admins only',
-            options: ['Site admins only', 'Community and site admins', 'All members'],
+            default: 'Admins only',
+            options: ['Admins only', 'Admins and Community admins', 'All members'],
           },
           {
             key: 'allow_email_change',
@@ -309,7 +299,7 @@ export const adminSections: AdminSection[] = [
             key: 'min_title_length',
             label: 'Title length',
             type: 'number',
-            default: 0,
+            default: 15,
             description: 'Fewest and most characters a title can have',
             placeholder: 'Min',
             max: 'max_title_length',
@@ -318,7 +308,7 @@ export const adminSections: AdminSection[] = [
             key: 'max_title_length',
             label: 'Longest title',
             type: 'number',
-            default: 0,
+            default: 140,
             placeholder: 'Max',
             inline: true,
           },
@@ -326,7 +316,7 @@ export const adminSections: AdminSection[] = [
             key: 'min_post_length',
             label: 'Post length',
             type: 'number',
-            default: 0,
+            default: 20,
             description: 'Fewest characters a post needs',
             placeholder: 'Min',
           },
@@ -336,7 +326,7 @@ export const adminSections: AdminSection[] = [
             type: 'switch',
             default: false,
             description:
-              'How many new discussions and replies one account can post. Global admins are exempt',
+              'Limit how many discussions and replies each member can post. Admins have no limit',
           },
           postingLimit('discussions_hour', 'Discussions per hour', 'enabled'),
           postingLimit('discussions_day', 'Discussions per 24 hours', 'enabled'),
@@ -348,7 +338,7 @@ export const adminSections: AdminSection[] = [
             type: 'switch',
             default: false,
             description:
-              'Stop one post from carrying too many links, images, files or mentions, a common spam pattern. Community staff are exempt in their own Communities',
+              'Limit the links, images, files and mentions in one post. Moderators have no limit',
           },
           postingLimit('max_links', 'Links per post', 'caps_enabled'),
           postingLimit('max_images', 'Images per post', 'caps_enabled'),
@@ -360,7 +350,7 @@ export const adminSections: AdminSection[] = [
             type: 'switch',
             default: false,
             description:
-              'How many reactions, edits and reports one account can make in 24 hours. Higher trust levels get more. Community staff are exempt in their own Communities',
+              'Limit the reactions, edits and reports each member can make in a day. Moderators have no limit',
           },
           postingLimit('reactions_day', 'Reactions per 24 hours', 'daily_enabled'),
           postingLimit('edits_day', 'Edits per 24 hours', 'daily_enabled'),
@@ -371,7 +361,7 @@ export const adminSections: AdminSection[] = [
             type: 'switch',
             default: false,
             description:
-              'For forums. Authors edit and close their own posts, Level 3 members can retitle and move, and Level 4 members and Community staff can edit, close and pin any post. Off, every member can do all of this',
+              'Level 3 members can rename and move posts. Level 4 members and moderators can also edit, close and pin them',
           },
         ],
       },
@@ -410,15 +400,6 @@ export const adminSections: AdminSection[] = [
             type: 'switch',
             default: true,
             description: 'Label discussions and filter by tag',
-          },
-          {
-            key: 'tag_create_role',
-            label: 'Who can create new tags',
-            type: 'select',
-            default: 'All members',
-            options: roles,
-            description: 'Everyone else picks from existing tags',
-            parent: 'tags_enabled',
           },
           {
             key: 'polls_enabled',

@@ -47,7 +47,7 @@
         />
       </div>
       <p v-if="!levelsEnabled" class="mt-2 text-p-sm text-ink-gray-6">
-        Needs trust levels, which a global admin turns on in Admin settings.
+        Needs trust levels, which an admin turns on in Admin settings.
       </p>
       <TextInput
         v-if="autoHideEnabled"

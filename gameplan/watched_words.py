@@ -6,7 +6,7 @@ from frappe.utils import cint
 from frappe.utils.csvutils import build_csv_response, read_csv_content
 
 from gameplan.paging import page_start
-from gameplan.permissions import require_can_manage_community
+from gameplan.permissions import can_manage_community, require_can_manage_community
 from gameplan.watched_word_matching import matches
 
 ACTIONS = ("Block", "Censor", "Require approval", "Flag")
@@ -54,10 +54,19 @@ def normalize_rule(doc):
 
 
 @frappe.whitelist(methods=["GET", "POST"])
-def rules(community: str, action: str = "", query: str = "", start: int = 0):
-	"""List one Community's watched words for its admins, all rules or one, newest first."""
-	require_can_manage_community(community)
-	filters = {"community": community}
+def rules(community: str = "", action: str = "", query: str = "", start: int = 0, all_communities: int = 0):
+	"""List watched words in one Community, or in every Community the admin manages, newest first."""
+	if cint(all_communities):
+		user = frappe.session.user
+		communities = [
+			name for name in frappe.get_all("GP Team", pluck="name") if can_manage_community(user, name)
+		]
+		if not communities:
+			frappe.throw("Only community admins can perform this action", frappe.PermissionError)
+	else:
+		require_can_manage_community(community)
+		communities = [community]
+	filters = {"community": ["in", communities]}
 	if action:
 		if action not in ACTIONS:
 			frappe.throw("Choose a watched-word action")
@@ -68,7 +77,7 @@ def rules(community: str, action: str = "", query: str = "", start: int = 0):
 	rows = frappe.get_all(
 		"GP Watched Word",
 		filters=filters,
-		fields=["name", "word", "action", "case_sensitive"],
+		fields=["name", "word", "action", "case_sensitive", "community"],
 		order_by="creation desc, name desc",
 		limit_start=page_start(start),
 		limit_page_length=41,

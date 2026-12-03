@@ -79,15 +79,17 @@
               {{ group.title }}
             </h2>
             <div v-if="group.layout === 'identity'" class="grid gap-6">
-              <AdminSettingField
-                v-for="setting in group.settings.filter((s) => s.type !== 'image')"
-                :id="`admin-setting-${setting.key}`"
-                :key="setting.key"
-                v-model="values[setting.key]"
-                :setting="setting"
-                :unsaved="pageChanges.includes(setting.key)"
-                field
-              />
+              <div class="grid gap-6 sm:grid-cols-2">
+                <AdminSettingField
+                  v-for="setting in group.settings.filter((s) => s.type !== 'image')"
+                  :id="`admin-setting-${setting.key}`"
+                  :key="setting.key"
+                  v-model="values[setting.key]"
+                  :setting="setting"
+                  :unsaved="pageChanges.includes(setting.key)"
+                  field
+                />
+              </div>
               <div class="divide-y divide-outline-gray-1">
                 <AdminSettingField
                   v-for="setting in group.settings.filter((s) => s.type === 'image')"
@@ -113,7 +115,7 @@
             </div>
             <div v-else class="divide-y divide-outline-gray-1" :class="{ 'mt-2': group.title }">
               <AdminSettingField
-                v-for="setting in group.settings.filter((s) => !s.inline)"
+                v-for="(setting, index) in rowsOf(group)"
                 :id="`admin-setting-${setting.key}`"
                 :key="setting.key"
                 v-model="values[setting.key]"
@@ -124,9 +126,7 @@
                   pageChanges.includes(setting.key) ||
                   (!!setting.max && pageChanges.includes(setting.max))
                 "
-                :class="{
-                  'ms-1 !border-t-0 border-s border-outline-gray-2 !py-2.5 ps-4': setting.parent,
-                }"
+                :class="childClass(group, index)"
                 @save="saveImage(setting)"
               />
             </div>
@@ -159,6 +159,7 @@ import {
   postingLimitPrefix,
   trustPrefix,
   type AdminSetting,
+  type AdminSettingGroup,
 } from '@/components/AdminSettings/sections'
 import AccountSuspensions from '@/components/AccountSuspensions.vue'
 import AdminUsers from '@/components/AdminSettings/AdminUsers.vue'
@@ -232,6 +233,23 @@ const groups = computed(() =>
     settings: group.settings.filter((setting) => !setting.parent || values[setting.parent]),
   })),
 )
+
+function rowsOf(group: AdminSettingGroup) {
+  return group.settings.filter((setting) => !setting.inline)
+}
+
+function childClass(group: AdminSettingGroup, index: number) {
+  const rows = rowsOf(group)
+  const setting = rows[index]
+  if (!setting.parent) return ''
+  const first = rows[index - 1]?.parent !== setting.parent
+  const last = rows[index + 1]?.parent !== setting.parent
+  return [
+    'relative !border-t-0 !py-2 [&>div:first-child>:first-child]:!font-normal [&>div:first-child>:first-child]:text-ink-gray-7',
+    !first && 'child-line',
+    last && '!pb-3.5',
+  ]
+}
 
 const postingLimitKeys = Object.keys(values).filter((key) => key.startsWith(postingLimitPrefix))
 
@@ -385,3 +403,9 @@ onMounted(() => {
   loadTrustSettings()
 })
 </script>
+<style scoped>
+.child-line::before {
+  content: '';
+  @apply absolute inset-x-0 top-0 border-t border-outline-gray-1 opacity-60;
+}
+</style>

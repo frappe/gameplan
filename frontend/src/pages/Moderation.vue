@@ -4,18 +4,11 @@
   </PageHeaderMobile>
   <PageHeader class="hidden sm:flex">
     <Breadcrumbs :items="[{ label: sectionTitle }]" />
-    <Select
-      v-if="selected"
-      v-model="selected"
-      class="w-48"
-      aria-label="Community"
-      :options="pickerOptions"
-    />
   </PageHeader>
   <div class="flex min-h-0 flex-1 flex-col text-ink-gray-9">
     <CommunityModeration v-if="selected" :key="selected" :community-id="selected">
-      <template #sidebar
-        ><Select v-model="selected" label="Community" :options="pickerOptions"
+      <template #picker
+        ><Select v-model="selected" class="w-48" aria-label="Community" :options="pickerOptions"
       /></template>
     </CommunityModeration>
     <p v-else class="py-12 text-center text-base text-ink-gray-6">
@@ -63,6 +56,10 @@ const selected = computed({
     pickerOptions.value.find((option) => option.value === route.query.community)?.value ||
     (showAll.value ? ALL_COMMUNITIES : options.value[0]?.value) ||
     '',
-  set: (community) => router.replace({ name: 'Moderation', query: { community } }),
+  set: (community) =>
+    router.replace({
+      name: 'Moderation',
+      query: { community, tab: route.query.tab, queue: route.query.queue },
+    }),
 })
 </script>

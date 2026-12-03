@@ -60,36 +60,27 @@
                 :approvals="activity?.approvals"
                 :reports="activity?.reports"
                 @changed="refreshActivity"
-              />
+              >
+                <template #community><slot name="picker" /></template>
+              </ReviewInbox>
               <div
                 v-if="sectionOf(tab) === 'removed'"
-                class="mb-4 flex items-center justify-between gap-3 border-b border-outline-gray-1"
+                class="mb-4 flex flex-wrap items-center gap-2 border-b border-outline-gray-1 pb-3"
               >
-                <Tabs v-model="tab">
-                  <TabList variant="underline">
-                    <TabTrigger value="removed">Removed posts</TabTrigger>
-                    <TabTrigger value="bans">Banned members</TabTrigger>
-                    <TabTrigger v-if="canManageWords" value="words">Watched words</TabTrigger>
-                  </TabList>
-                </Tabs>
-                <label v-if="tab === 'removed'" class="flex items-center gap-2">
-                  <span class="text-p-sm text-ink-gray-6">Show</span>
-                  <Select
-                    v-model="doctype"
-                    class="w-40"
-                    :options="[
-                      { label: 'Discussions', value: 'GP Discussion' },
-                      { label: 'Replies', value: 'GP Comment' },
-                    ]"
-                  />
-                </label>
+                <span class="text-p-sm text-ink-gray-6">Show</span>
+                <Select
+                  v-model="removedView"
+                  class="w-48"
+                  aria-label="Show"
+                  :options="removedViews"
+                />
+                <template v-if="$slots.picker">
+                  <span class="text-p-sm text-ink-gray-6">from</span>
+                  <slot name="picker" />
+                </template>
               </div>
               <p v-if="sectionDescriptions[tab]" class="pb-5 text-p-base text-ink-gray-6">
-                {{
-                  isAll && tab === 'history'
-                    ? 'Every moderation action across your Communities, newest first.'
-                    : sectionDescriptions[tab]
-                }}
+                {{ sectionDescriptions[tab] }}
               </p>
               <ErrorMessage
                 v-if="error"
@@ -110,7 +101,9 @@
                       </template>
                       <template #title>{{ item.title }}</template>
                       <template v-if="item.reason" #detail>{{ item.reason }}</template>
-                      <template #meta>{{ useUser(item.owner).full_name }}</template>
+                      <template #meta>{{
+                        withCommunity(useUser(item.owner).full_name, item.community)
+                      }}</template>
                       <template #status>
                         <Badge :label="item.spam_removed_at ? 'Spam' : 'Hidden'" />
                       </template>
@@ -136,7 +129,7 @@
                                 router.push({
                                   name: 'Discussion',
                                   params: {
-                                    communityId,
+                                    communityId: item.community || communityId,
                                     spaceId: item.project,
                                     postId: item.discussion,
                                     slug: item.slug,
@@ -161,7 +154,6 @@
                   :title="
                     doctype === 'GP Comment' ? 'No removed replies' : 'No removed discussions'
                   "
-                  description="Hidden posts and spam removals appear here, ready to restore."
                 />
                 <ModerationPager
                   :previous="start > 0"
@@ -172,6 +164,14 @@
               </template>
               <template v-else-if="tab === 'bans'">
                 <div class="flex flex-wrap items-center gap-2 pb-3">
+                  <Select
+                    v-if="isAll"
+                    v-model="banCommunity"
+                    class="w-48"
+                    aria-label="Community to ban from"
+                    placeholder="Community"
+                    :options="moderatedOptions"
+                  />
                   <Combobox
                     v-model="targetUser"
                     v-model:query="userQuery"
@@ -180,6 +180,7 @@
                     open-on-click
                     placeholder="Find a member to ban"
                     aria-label="Member"
+                    :disabled="!banScope"
                     class="w-full max-w-sm"
                     :options="userOptions"
                     :filterable="false"
@@ -196,14 +197,22 @@
                   </Combobox>
                   <template v-if="targetUser">
                     <Button variant="solid" icon-left="lucide-user-x" @click="banUser">Ban</Button>
-                    <Button @click="cleanupOpen = true">Remove all posts</Button>
+                    <Button
+                      @click="
+                        () => {
+                          cleanupCommunity = banScope
+                          cleanupOpen = true
+                        }
+                      "
+                      >Remove all posts</Button
+                    >
                   </template>
                   <p v-else-if="bans.length" class="ms-auto text-p-sm text-ink-gray-6">
                     {{ bans.length }}{{ hasMore ? '+' : '' }} active
                   </p>
                 </div>
                 <div v-if="bans.length" class="border-t border-outline-gray-1">
-                  <ModerationRow v-for="ban in bans" :key="ban.user">
+                  <ModerationRow v-for="ban in bans" :key="`${ban.community}-${ban.user}`">
                     <template #lead>
                       <Avatar
                         :image="useUser(ban.user).user_image"
@@ -213,7 +222,9 @@
                     </template>
                     <template #title>{{ ban.full_name || useUser(ban.user).full_name }}</template>
                     <template v-if="ban.reason" #detail>{{ ban.reason }}</template>
-                    <template #meta>{{ untilLabel(ban.expires_at) }}</template>
+                    <template #meta>{{
+                      withCommunity(untilLabel(ban.expires_at), ban.community)
+                    }}</template>
                     <template #status>
                       <Badge
                         :label="
@@ -241,6 +252,7 @@
                             icon: 'lucide-trash-2',
                             onClick: () => {
                               targetUser = ban.user
+                              cleanupCommunity = ban.community || ''
                               cleanupOpen = true
                             },
                           },
@@ -266,7 +278,6 @@
                   v-else-if="!loading"
                   icon="lucide-user-x"
                   title="No one is banned"
-                  description="Banned members can still read, but cannot post, react or vote in this Community."
                 />
                 <ModerationPager
                   :previous="start > 0"
@@ -280,18 +291,20 @@
                 v-model:open="cleanupOpen"
                 :user="targetUser"
                 :label="useUser(targetUser).full_name || targetUser"
-                :community="communityId"
+                :community="cleanupCommunity || communityId"
               />
               <RestrictionDialog
                 v-if="banTarget"
                 :key="`${banTarget.user}-${liftingBan}`"
                 v-model:open="banDialogOpen"
                 :user="banTarget"
-                :community="communityId"
+                :community="banTarget.community || communityId"
                 :lifting="liftingBan"
                 @saved="banSaved"
               />
-              <ModerationHistory v-if="tab === 'history'" :communityId="communityId" />
+              <ModerationHistory v-if="tab === 'history'" :communityId="communityId">
+                <template #community><slot name="picker" /></template>
+              </ModerationHistory>
               <p v-if="loading" role="status" class="mt-4 text-base text-ink-gray-5">Loading…</p>
             </template>
           </div>
@@ -322,9 +335,6 @@ import {
   Dropdown,
   Select,
   ErrorMessage,
-  TabList,
-  TabTrigger,
-  Tabs,
   call,
   dayjs,
   dialog,
@@ -334,7 +344,7 @@ import ModerationEmpty from '@/components/moderation/ModerationEmpty.vue'
 import ModerationPager from '@/components/moderation/ModerationPager.vue'
 import ModerationRow from '@/components/moderation/ModerationRow.vue'
 import CommentEditor from '@/components/editor/CommentEditor.vue'
-import { useCommunity } from '@/data/communities'
+import { communities, getCommunity, useCommunity } from '@/data/communities'
 import {
   ALL_COMMUNITIES,
   loadCommunityActivity,
@@ -344,18 +354,20 @@ import {
   type SeenTab,
 } from '@/data/moderationActivity'
 import { useSessionUser, useUser } from '@/data/users'
-import { canModerateCommunity, canManageCommunity } from '@/utils/permissions'
+import {
+  canModerateCommunity,
+  canManageCommunity,
+  getManageableCommunities,
+} from '@/utils/permissions'
 import { reloadDiscussionLists, useDiscussion } from '@/data/discussions'
 import { extractServerMessage } from '@/utils'
 
 const isMobileViewport = useIsMobile()
-const sections = computed(() =>
-  [
-    { label: 'Needs review', value: 'review', icon: 'lucide-inbox' },
-    { label: 'Removed & banned', value: 'removed', icon: 'lucide-ban' },
-    { label: 'History', value: 'history', icon: 'lucide-history' },
-  ].filter((section) => !isAll.value || section.value !== 'removed'),
-)
+const sections = computed(() => [
+  { label: 'Needs review', value: 'review', icon: 'lucide-inbox' },
+  { label: 'Removed & banned', value: 'removed', icon: 'lucide-ban' },
+  { label: 'History', value: 'history', icon: 'lucide-history' },
+])
 const sectionOf = (value: string) => (['bans', 'words'].includes(value) ? 'removed' : value)
 
 const props = defineProps<{ communityId: string; siteWide?: boolean }>()
@@ -373,13 +385,29 @@ const canModerate = computed(
 )
 const route = useRoute()
 const router = useRouter()
-const canManageWords = computed(() => canManageCommunity(community.value, useSessionUser()))
+const canManageWords = computed(() =>
+  isAll.value
+    ? getManageableCommunities(communities.data || [], useSessionUser()).length > 0
+    : canManageCommunity(community.value, useSessionUser()),
+)
+const moderatedOptions = computed(() =>
+  (communities.data || [])
+    .filter((option) => canModerateCommunity(option, useSessionUser()))
+    .map((option) => ({ label: option.title, value: option.name })),
+)
+const banCommunity = ref('')
+const banScope = computed(() => (isAll.value ? banCommunity.value : props.communityId))
+const cleanupCommunity = ref('')
+function withCommunity(text: string | undefined, name?: string) {
+  if (!isAll.value || !name) return text
+  const title = getCommunity(name)?.title || name
+  return text ? `${text} · ${title}` : title
+}
 const tab = computed({
   get: () =>
-    (isAll.value
-      ? ['history']
-      : ['removed', 'bans', 'history', ...(canManageWords.value ? ['words'] : [])]
-    ).includes(String(route.query.tab))
+    ['removed', 'bans', 'history', ...(canManageWords.value ? ['words'] : [])].includes(
+      String(route.query.tab),
+    )
       ? String(route.query.tab)
       : 'review',
   set: (value) => {
@@ -415,6 +443,23 @@ async function refreshActivity() {
 }
 watch([() => props.communityId, tab, canModerate], refreshActivity, { immediate: true })
 const doctype = ref('GP Discussion')
+const removedViews = computed(() => [
+  { label: 'Removed discussions', value: 'GP Discussion' },
+  { label: 'Removed replies', value: 'GP Comment' },
+  { label: 'Banned members', value: 'bans' },
+  ...(canManageWords.value ? [{ label: 'Watched words', value: 'words' }] : []),
+])
+const removedView = computed({
+  get: () => (tab.value === 'removed' ? doctype.value : tab.value),
+  set: (value: string) => {
+    if (value === 'bans' || value === 'words') {
+      tab.value = value
+      return
+    }
+    doctype.value = value
+    tab.value = 'removed'
+  },
+})
 const discussionType = useDoctype('GP Discussion')
 const commentType = useDoctype('GP Comment')
 const targetType = () => (doctype.value === 'GP Discussion' ? discussionType : commentType)
@@ -430,6 +475,7 @@ type RemovedItem = {
   owner: string
   reason: string
   spam_removed_at?: string
+  community?: string
 }
 const items = ref<RemovedItem[]>([])
 const bans = ref<RestrictionUser[]>([])
@@ -441,15 +487,15 @@ const selected = ref('')
 const previewContent = ref('')
 const targetUser = ref('')
 const cleanupOpen = ref(false)
-const sectionDescriptions: Record<string, string> = {
-  approvals: 'Posts from new members wait here until a moderator approves them.',
-  reports:
-    'Content members have flagged. Review each report, or select several to resolve together.',
+const sectionDescriptions = computed<Record<string, string>>(() => ({
   removed: 'Hidden posts and spam removals. Restoring brings a post back exactly as it was.',
-  bans: 'Banned members keep reading access but cannot participate in this Community.',
-  words: 'Words and phrases that block, hold, flag or censor posts in this Community.',
-  history: 'Every moderation action in this Community, newest first.',
-}
+  bans: isAll.value
+    ? 'Banned members keep reading access but cannot participate in the Community they are banned from.'
+    : 'Banned members keep reading access but cannot participate in this Community.',
+  words: isAll.value
+    ? 'Words and phrases that block, hold, flag or censor posts. Each word applies to its own Community.'
+    : 'Words and phrases that block, hold, flag or censor posts in this Community.',
+}))
 const userQuery = ref('')
 const userPickerOpen = ref(false)
 const userSearchLoading = ref(false)
@@ -466,7 +512,7 @@ async function loadBanCandidates(query: string, request: number, after = '') {
       has_more: boolean
       next_cursor: string
     }>('gameplan.moderation.ban_candidates', {
-      community: props.communityId,
+      community: banScope.value,
       query,
       after,
     })
@@ -486,7 +532,7 @@ async function loadBanCandidates(query: string, request: number, after = '') {
   }
 }
 
-watch([userQuery, userPickerOpen, () => props.communityId], ([query, open]) => {
+watch([userQuery, userPickerOpen, banScope], ([query, open]) => {
   const request = ++userSearchRequest
   clearTimeout(userSearchTimer)
   userSearchLoading.value = false
@@ -539,6 +585,7 @@ onMounted(waitForSidebarTarget)
 onBeforeUnmount(() => cancelAnimationFrame(targetFrame))
 onBeforeUnmount(() => document.removeEventListener('scroll', loadMoreBanCandidatesOnScroll, true))
 
+const scopeParams = () => (isAll.value ? { all_communities: 1 } : { community: props.communityId })
 let request = 0
 async function load() {
   const current = ++request
@@ -555,14 +602,14 @@ async function load() {
     if (tab.value === 'removed') {
       const result = await call<{ items: RemovedItem[]; has_more: boolean }>(
         'gameplan.moderation.removed_content',
-        { community: props.communityId, doctype: doctype.value, start: start.value },
+        { ...scopeParams(), doctype: doctype.value, start: start.value },
       )
       if (current !== request) return
       items.value = result.items
       hasMore.value = result.has_more
     } else {
       const result = await call<typeof bans.value>('gameplan.moderation.community_bans', {
-        community: props.communityId,
+        ...scopeParams(),
         start: start.value,
       })
       if (current === request) {
@@ -613,7 +660,11 @@ function restore(item: RemovedItem) {
   })
 }
 function banUser() {
-  editBan({ user: targetUser.value, full_name: useUser(targetUser.value).full_name })
+  editBan({
+    user: targetUser.value,
+    full_name: useUser(targetUser.value).full_name,
+    community: banScope.value,
+  })
 }
 function editBan(user: RestrictionUser, lifting = false) {
   banTarget.value = user

@@ -20,7 +20,6 @@
   "restrict_content_management",
   "features_section",
   "tags_enabled",
-  "tag_create_role",
   "polls_enabled",
   "everyone_mention_role",
   "search_enabled",
@@ -55,11 +54,11 @@
    "label": "Default quick reactions"
   },
   {
-   "default": "Site admins only",
+   "default": "Admins only",
    "fieldname": "invite_role",
    "fieldtype": "Select",
    "label": "Who can invite people",
-   "options": "Site admins only\nCommunity and site admins\nAll members"
+   "options": "Admins only\nAdmins and Community admins\nAll members"
   },
   {
    "fieldname": "posting_section",
@@ -67,19 +66,19 @@
    "label": "Posting rules"
   },
   {
-   "default": "0",
+   "default": "15",
    "fieldname": "min_title_length",
    "fieldtype": "Int",
    "label": "Shortest title"
   },
   {
-   "default": "0",
+   "default": "140",
    "fieldname": "max_title_length",
    "fieldtype": "Int",
    "label": "Longest title"
   },
   {
-   "default": "0",
+   "default": "20",
    "fieldname": "min_post_length",
    "fieldtype": "Int",
    "label": "Shortest post"
@@ -96,13 +95,6 @@
    "label": "Tags"
   },
   {
-   "default": "All members",
-   "fieldname": "tag_create_role",
-   "fieldtype": "Select",
-   "label": "Who can create new tags",
-   "options": "Admins only\nCommunity admins and up\nCommunity staff and up\nAll members"
-  },
-  {
    "default": "1",
    "fieldname": "polls_enabled",
    "fieldtype": "Check",
@@ -113,7 +105,7 @@
    "fieldname": "everyone_mention_role",
    "fieldtype": "Select",
    "label": "Mention everyone",
-   "options": "Admins only\nCommunity admins and up\nCommunity staff and up\nAll members"
+   "options": "Admins only\nModerators and admins\nAll members"
   },
   {
    "default": "1",
@@ -145,7 +137,7 @@
  "index_web_pages_for_search": 0,
  "issingle": 1,
  "links": [],
- "modified": "2026-11-27 12:00:00.000000",
+ "modified": "2026-12-03 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "Gameplan",
  "name": "GP Settings",

@@ -5,13 +5,18 @@ from gameplan.approvals import decide
 from gameplan.approvals import detail as submission_detail
 from gameplan.approvals import queue as approval_queue
 from gameplan.approvals import submit as submit_post
+from gameplan.community_bans import set_ban
 from gameplan.gameplan.doctype.gp_moderation_log.patches.backfill_decisions import execute as backfill
+from gameplan.moderation import community_bans, removed_content
 from gameplan.moderation_history import history
 from gameplan.reporting import detail, resolve
 from gameplan.reporting import queue as report_queue
 from gameplan.reporting import submit as submit_report
+from gameplan.reporting_bulk import preview as bulk_preview
 from gameplan.tests.base import GameplanTestCase
 from gameplan.tests.fixtures import create_comment, create_community, create_discussion, create_space
+from gameplan.watched_words import add as add_word
+from gameplan.watched_words import rules as word_rules
 
 
 class TestDecisionHistory(GameplanTestCase):
@@ -144,5 +149,47 @@ class TestDecisionHistory(GameplanTestCase):
 		self.assertEqual((row.action, row.community), ("Hide", other.name))
 		with self.as_user(self.member):
 			for call in (report_queue, approval_queue, history):
+				with self.subTest(call=call.__name__), self.assertRaises(frappe.PermissionError):
+					call(all_communities=1)
+
+	def test_removed_bans_words_and_bulk_review_combine_every_community_you_moderate(self):
+		other = create_community("Removed two", members=[self.member, self.second_member, self.outsider])
+		other.set_member_moderator(self.outsider.name, 1)
+		other_space = create_space("Removed two Space", other)
+		other_post = create_discussion("Other removed topic", other_space, owner=self.member)
+		unmoderated = create_community("Removed three", members=[self.member, self.second_member])
+		unseen = create_discussion(
+			"Unmoderated removed topic", create_space("Removed three Space", unmoderated), owner=self.member
+		)
+		reviews = [self.review(post) for post in (self.discussion, other_post)]
+		for post in (self.discussion, other_post, unseen):
+			post.hide("Off topic")
+		for community in (self.community, other, unmoderated):
+			set_ban(community.name, self.second_member.name, 1, "Spam")
+		for community in (self.community, other, unmoderated):
+			add_word(community.name, "Block", f"word-{community.name}")
+		with self.as_user(self.outsider):
+			removed = removed_content(all_communities=1)["items"]
+			bans = community_bans(all_communities=1)
+		self.assertEqual(
+			{(row.name, row.community) for row in removed},
+			{(self.discussion.name, self.community.name), (other_post.name, other.name)},
+		)
+		self.assertEqual(
+			{(row.user, row.community) for row in bans},
+			{(self.second_member.name, self.community.name), (self.second_member.name, other.name)},
+		)
+		self.community.set_member_admin(self.outsider.name, 1)
+		with self.as_user(self.outsider):
+			words = word_rules(all_communities=1)["items"]
+		self.assertEqual([row.community for row in words], [self.community.name])
+		for post in (self.discussion, other_post):
+			post.reload()
+			post.restore("Back")
+		with self.as_user(self.outsider):
+			items = bulk_preview(reviews=reviews, all_communities=1)
+		self.assertEqual({item.get("community") for item in items}, {self.community.name, other.name})
+		with self.as_user(self.member):
+			for call in (removed_content, community_bans, word_rules):
 				with self.subTest(call=call.__name__), self.assertRaises(frappe.PermissionError):
 					call(all_communities=1)

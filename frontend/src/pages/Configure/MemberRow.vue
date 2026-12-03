@@ -46,7 +46,6 @@ import { panelAsPage } from '@/components/Settings'
 import { ListCell, ListRow } from 'frappe-ui/list'
 import UserAvatar from '@/components/UserAvatar.vue'
 import { useUser } from '@/data/users'
-import { LEVEL_NAMES } from '@/data/trustLevels'
 import type { Community, CommunityMember } from '@/data/communities'
 import MemberOptions from './MemberOptions.vue'
 
@@ -54,18 +53,12 @@ const props = defineProps<{
   community: Community
   member: CommunityMember
   canManage: boolean
-  level?: number
 }>()
 
 const user = computed(() => useUser(props.member.user))
-const roleLabel = computed(() => {
-  const role = props.member.is_admin
-    ? 'Community Admin'
-    : props.member.is_moderator
-      ? 'Moderator'
-      : 'Member'
-  return props.level === undefined ? role : `${role} · ${LEVEL_NAMES[props.level]}`
-})
+const roleLabel = computed(() =>
+  props.member.is_admin ? 'Community Admin' : props.member.is_moderator ? 'Moderator' : 'Member',
+)
 const profileRoute = computed(() => {
   return user.value.user_profile
     ? { name: 'PersonProfileProfile', params: { personId: user.value.user_profile } }

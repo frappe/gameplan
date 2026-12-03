@@ -19,7 +19,7 @@
       <template v-else>Auto-hide is paused while trust levels are off.</template>
       <template v-if="!autoHide.can_edit"> Community admins change it.</template>
     </p>
-    <div v-if="status === 'Pending' && !isAll && items.length" class="flex h-11 items-center gap-3">
+    <div v-if="status === 'Pending' && items.length" class="flex h-11 items-center gap-3 px-3">
       <div class="flex w-5 shrink-0 justify-center">
         <Checkbox
           size="sm"
@@ -54,7 +54,7 @@
         "
         @click="rowClick(item, $event)"
       >
-        <template v-if="status === 'Pending' && !isAll" #select>
+        <template v-if="status === 'Pending'" #select>
           <span class="flex" @click.stop>
             <Checkbox
               size="sm"
@@ -340,7 +340,7 @@ function toggleSelection(name: string, checked: boolean | number | undefined) {
 }
 function rowClick(item: Review, event: MouseEvent) {
   const inSelectZone = (event.target as HTMLElement).closest('[data-select-zone]')
-  if (status.value === 'Pending' && !isAll.value && (selected.value.size || inSelectZone)) {
+  if (status.value === 'Pending' && (selected.value.size || inSelectZone)) {
     toggleSelection(item.name, !selected.value.has(item.name))
   } else {
     openReview(item)

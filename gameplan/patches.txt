@@ -70,3 +70,5 @@ gameplan.patches.store_single_defaults
 gameplan.patches.rename_trust_levels_to_numbers
 gameplan.gameplan.doctype.gp_notification.patches.set_badge_on_badge_notifications
 gameplan.gameplan.doctype.gp_moderation_log.patches.backfill_decisions
+gameplan.gameplan.doctype.gp_settings.patches.rename_invite_roles
+gameplan.gameplan.doctype.gp_settings.patches.rename_role_choices

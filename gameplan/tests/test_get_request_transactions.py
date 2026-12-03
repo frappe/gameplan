@@ -80,7 +80,6 @@ READ_ONLY_ENDPOINTS = frozenset(
 		"gameplan.badges.api.user_badges",
 		"gameplan.badges.api.get_settings",
 		"gameplan.trust_levels.member_levels",
-		"gameplan.trust_levels.community_levels",
 		"gameplan.approval_policy.get_level_policy",
 		"gameplan.auto_hide.get_settings",
 		"gameplan.reporting.detail",
@@ -269,6 +268,19 @@ class TestGetRequestTransactions(FrappeAPITestCase):
 		self.teams = []
 		self.users = []
 		self.addCleanup(self.cleanup_committed_fixtures)
+		self.relax_post_lengths()
+
+	def relax_post_lengths(self):
+		fields = ("min_title_length", "max_title_length", "min_post_length")
+		saved = {field: frappe.db.get_single_value("GP Settings", field) for field in fields}
+		frappe.db.set_single_value("GP Settings", dict.fromkeys(fields, 0))
+		frappe.db.commit()
+
+		def restore():
+			frappe.db.set_single_value("GP Settings", saved)
+			frappe.db.commit()
+
+		self.addCleanup(restore)
 
 	def login_as(self, user: str):
 		set_request(path="/")

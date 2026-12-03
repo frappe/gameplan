@@ -597,16 +597,6 @@ class TestReading(TrustLevelTestCase):
 		with self.as_user(self.second_member), self.assertRaises(frappe.PermissionError):
 			member_levels()
 
-	def test_community_staff_read_their_members_levels(self):
-		from gameplan.trust_levels import community_levels
-
-		with self.as_user(self.admin):
-			set_level(self.member.name, LEVEL_1, "Known")
-		with self.as_user(self.second_member):
-			self.assertEqual(community_levels(self.community.name)["levels"].get(self.member.name), LEVEL_1)
-		with self.as_user(self.member), self.assertRaises(frappe.PermissionError):
-			community_levels(self.community.name)
-
 	def test_the_level_list_pages_after_the_last_person_without_gaps(self):
 		from gameplan import trust_levels
 

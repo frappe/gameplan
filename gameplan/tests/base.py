@@ -48,6 +48,9 @@ class GameplanTestCase(FrappeTestCase):
 		# deliberate: the leak arrives through frappe's update_doc_index doc_event, so any
 		# test that saves a discussion, comment, task or page can cause it.
 		guard_real_index(self)
+		frappe.db.set_single_value(
+			"GP Settings", {"min_title_length": 0, "max_title_length": 0, "min_post_length": 0}
+		)
 		self.admin = create_admin()
 		self.member = create_member("member@example.com", "Member")
 		self.second_member = create_member("member2@example.com", "Second Member")

@@ -9,7 +9,12 @@ import frappe
 
 from gameplan.api import invite_by_email, search_sqlite
 from gameplan.public_access import PUBLIC_ACCESS_CONFIG_KEY
-from gameplan.site_settings import check_email_domain, get_settings, save_setting, save_settings
+from gameplan.site_settings import (
+	check_email_domain,
+	get_settings,
+	save_setting,
+	save_settings,
+)
 from gameplan.tests.base import GameplanTestCase
 from gameplan.tests.fixtures import (
 	create_community,
@@ -127,7 +132,7 @@ class TestInviting(SiteSettingsTestCase):
 			self.assertRaises(frappe.PermissionError, self.invite, "as-admin@invite.test", "Gameplan Admin")
 
 	def test_community_admins_invite_when_allowed(self):
-		self.configure(invite_role="Community and site admins")
+		self.configure(invite_role="Admins and Community admins")
 		create_community("Inviting Community", admins=[self.second_member])
 		with self.as_user(self.member):
 			self.assertRaises(frappe.PermissionError, self.invite, "plain-member@invite.test")
@@ -170,16 +175,19 @@ class TestFeatureSwitches(SiteSettingsTestCase):
 			content='<p><span class="tag-item" data-tag-label="brand-new">#brand-new</span></p>',
 		)
 
-	def test_tag_creation_role_still_lets_members_reuse_existing_tags(self):
-		tag = '<p><span class="tag-item" data-tag-label="shared-tag">#shared-tag</span></p>'
-		create_discussion("Admin tagged", self.space, content=tag)
-		self.configure(tag_create_role="Admins only")
-		new_tag = '<p><span class="tag-item" data-tag-label="member-tag">#member-tag</span></p>'
-		with self.as_user(self.member):
-			create_discussion("Member reuses", self.space, content=tag)
-			self.assertRaises(
-				frappe.ValidationError, create_discussion, "Member invents", self.space, content=new_tag
-			)
+	def test_moderators_and_admins_covers_community_moderators_and_admins(self):
+		from gameplan.site_settings import has_community_role
+
+		community = create_community(
+			"Staff Community", members=[self.member, self.second_member], admins=[self.outsider]
+		)
+		community.set_member_moderator(self.second_member.name, 1)
+		allowed = {self.member: False, self.second_member: True, self.outsider: True, self.admin: True}
+		for user, expected in allowed.items():
+			with self.subTest(user=user.name):
+				staff = has_community_role("Moderators and admins", community.name, user.name)
+				admins = has_community_role("Admins only", community.name, user.name)
+				self.assertEqual((staff, admins), (expected, user == self.admin))
 
 	def test_search_off(self):
 		self.configure(search_enabled=0)

@@ -8,6 +8,7 @@ export type RestrictionUser = {
   kind?: 'Suspend' | 'Silence'
   expires_at?: string | null
   modified?: string
+  community?: string
 }
 
 // Elapsed-time presets shared by restrictions and slow mode, in seconds.

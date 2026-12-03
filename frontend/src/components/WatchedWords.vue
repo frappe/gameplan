@@ -14,10 +14,15 @@
       </TextInput>
       <div class="flex items-center gap-2">
         <Button variant="solid" icon-left="lucide-plus" @click="openAdd">Add word</Button>
-        <Button variant="subtle" icon-left="lucide-flask-conical" @click="testOpen = true"
+        <Button
+          v-if="!isAll"
+          variant="subtle"
+          icon-left="lucide-flask-conical"
+          @click="testOpen = true"
           >Test rules</Button
         >
         <FileUploader
+          v-if="!isAll"
           :file-types="['.csv']"
           :private="true"
           :validate-file="validateFile"
@@ -57,6 +62,9 @@
         <template #title
           ><span class="font-mono">{{ rule.word }}</span></template
         >
+        <template v-if="isAll && rule.community" #meta>{{
+          getCommunity(rule.community)?.title || rule.community
+        }}</template>
         <template #status>
           <Badge v-if="rule.case_sensitive" label="Case sensitive" />
         </template>
@@ -84,7 +92,9 @@
       :description="
         search.trim()
           ? 'Try another search.'
-          : 'Add words one at a time, or import a CSV. Download the sample CSV to see its format.'
+          : isAll
+            ? 'Add words one at a time, or pick a Community to import a CSV.'
+            : 'Add words one at a time, or import a CSV. Download the sample CSV to see its format.'
       "
     />
     <ModerationPager
@@ -95,6 +105,14 @@
     />
     <Dialog v-model:open="addOpen" title="Add watched word" :dismissible="!saving">
       <form id="add-watched-word" class="space-y-4" @submit.prevent="addWord">
+        <Select
+          v-if="isAll"
+          v-model="wordCommunity"
+          label="Community"
+          placeholder="Choose a Community"
+          :options="manageableOptions"
+          :disabled="saving"
+        />
         <TextInput
           v-model="word"
           label="Word or phrase"
@@ -117,7 +135,7 @@
           type="submit"
           form="add-watched-word"
           variant="solid"
-          :disabled="!word.trim()"
+          :disabled="!word.trim() || !wordScope"
           :loading="saving"
           >Add</Button
         >
@@ -167,7 +185,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   Badge,
   Button,
@@ -188,7 +206,20 @@ import { extractServerMessage } from '@/utils'
 import ModerationEmpty from './moderation/ModerationEmpty.vue'
 import ModerationPager from './moderation/ModerationPager.vue'
 import ModerationRow from './moderation/ModerationRow.vue'
+import { communities, getCommunity } from '@/data/communities'
+import { ALL_COMMUNITIES } from '@/data/moderationActivity'
+import { useSessionUser } from '@/data/users'
+import { getManageableCommunities } from '@/utils/permissions'
 const props = defineProps<{ communityId: string }>()
+const isAll = computed(() => props.communityId === ALL_COMMUNITIES)
+const manageableOptions = computed(() =>
+  getManageableCommunities(communities.data || [], useSessionUser()).map((option) => ({
+    label: option.title,
+    value: option.name,
+  })),
+)
+const wordCommunity = ref('')
+const wordScope = computed(() => (isAll.value ? wordCommunity.value : props.communityId))
 const actions = ['Block', 'Censor', 'Require approval', 'Flag']
 const ruleOptions = actions.map((value) => ({ label: value, value }))
 const actionHints: Record<string, string> = {
@@ -206,7 +237,13 @@ const newRule = ref('Block'),
   caseSensitive = ref(false),
   start = ref(0),
   hasMore = ref(false)
-type Rule = { name: string; word: string; action: string; case_sensitive: number }
+type Rule = {
+  name: string
+  word: string
+  action: string
+  case_sensitive: number
+  community?: string
+}
 type Preview = { expected: string; added: number; duplicates: number; words: string[] }
 const items = ref<Rule[]>([]),
   preview = ref<Preview | null>(null),
@@ -227,7 +264,11 @@ async function load() {
   try {
     const result = await call<{ items: Rule[]; has_more: boolean }>(
       'gameplan.watched_words.rules',
-      { community: props.communityId, query: search.value.trim(), start: start.value },
+      {
+        ...(isAll.value ? { all_communities: 1 } : { community: props.communityId }),
+        query: search.value.trim(),
+        start: start.value,
+      },
     )
     if (request !== loadRequest) return
     items.value = result.items
@@ -277,7 +318,7 @@ async function addWord() {
   saving.value = true
   try {
     await call('gameplan.watched_words.add', {
-      community: props.communityId,
+      community: wordScope.value,
       action: newRule.value,
       word: word.value,
       case_sensitive: caseSensitive.value,
@@ -305,7 +346,7 @@ function deleteRule(rule: Rule) {
     onConfirm: async () => {
       try {
         await call('gameplan.watched_words.remove', {
-          community: props.communityId,
+          community: rule.community || props.communityId,
           name: rule.name,
         })
         await load()
@@ -326,7 +367,7 @@ async function changeRule(rule: Rule, action: string) {
   error.value = ''
   try {
     await call('gameplan.watched_words.set_action', {
-      community: props.communityId,
+      community: rule.community || props.communityId,
       name: rule.name,
       action,
     })

@@ -1,9 +1,19 @@
 <template>
   <div class="flex flex-wrap items-center justify-between gap-3 pb-3">
-    <label class="flex items-center gap-2">
+    <div class="flex flex-wrap items-center gap-2">
       <span class="text-p-sm text-ink-gray-6">Show</span>
-      <Select v-model="kind" class="w-40" :options="kinds" @update:model-value="applyKind" />
-    </label>
+      <Select
+        v-model="kind"
+        class="w-40"
+        aria-label="Show"
+        :options="kinds"
+        @update:model-value="applyKind"
+      />
+      <template v-if="$slots.community">
+        <span class="text-p-sm text-ink-gray-6">from</span>
+        <slot name="community" />
+      </template>
+    </div>
     <form
       v-if="communityId !== ALL_COMMUNITIES && !['all', 'approval', 'report'].includes(kind)"
       class="flex min-w-0 flex-1 justify-end"

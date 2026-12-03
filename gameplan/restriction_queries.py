@@ -33,6 +33,12 @@ def matching(query):
 	return "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
+def community_condition(Restriction, community):
+	if isinstance(community, list):
+		return Restriction.community.isin(community)
+	return Restriction.community == community
+
+
 def active_rows(community="", start=0, after="", query=""):
 	Restriction = frappe.qb.DocType("GP User Restriction")
 	User = frappe.qb.DocType("User")
@@ -46,10 +52,11 @@ def active_rows(community="", start=0, after="", query=""):
 			Restriction.kind,
 			Restriction.expires_at,
 			Restriction.modified,
+			Restriction.community,
 			User.full_name,
 			User.user_image,
 		)
-		.where((Restriction.community == community) & active_condition(Restriction))
+		.where(community_condition(Restriction, community) & active_condition(Restriction))
 	)
 	pattern = matching(query)
 	if pattern:

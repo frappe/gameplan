@@ -1,15 +1,15 @@
 <template>
-  <div class="mb-4 flex items-center justify-between gap-3 border-b border-outline-gray-1">
-    <Tabs v-model="queue">
-      <TabList variant="underline">
-        <TabTrigger v-for="option in queues" :key="option.value" :value="option.value">
-          <template #default>{{ option.label }}</template>
-          <template v-if="option.count" #suffix>
-            <span class="text-xs text-ink-gray-5">{{ option.count }}</span>
-          </template>
-        </TabTrigger>
-      </TabList>
-    </Tabs>
+  <div
+    class="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-outline-gray-1 pb-3"
+  >
+    <div class="flex flex-wrap items-center gap-2">
+      <span class="text-p-sm text-ink-gray-6">Show</span>
+      <Select v-model="queue" class="w-40" aria-label="Show" :options="queues" />
+      <template v-if="$slots.community">
+        <span class="text-p-sm text-ink-gray-6">from</span>
+        <slot name="community" />
+      </template>
+    </div>
     <div id="moderation-review-toolbar" class="flex items-center gap-2" />
   </div>
   <ApprovalQueue
@@ -31,7 +31,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { TabList, TabTrigger, Tabs } from 'frappe-ui'
+import { Select } from 'frappe-ui'
 import ApprovalQueue from '@/components/ApprovalQueue.vue'
 import ApprovalSettings from '@/components/ApprovalSettings.vue'
 import ReportQueue from '@/components/ReportQueue.vue'
@@ -45,9 +45,10 @@ const community = useCommunity(() => props.communityId)
 const route = useRoute()
 const router = useRouter()
 const queues = computed(() => [
-  { label: 'Approvals', value: 'approvals', count: props.approvals },
-  { label: 'Reports', value: 'reports', count: props.reports },
+  { label: withCount('Approvals', props.approvals), value: 'approvals' },
+  { label: withCount('Reports', props.reports), value: 'reports' },
 ])
+const withCount = (label: string, count?: number) => (count ? `${label} (${count})` : label)
 const queue = computed({
   get: () =>
     route.query.queue === 'reports' || route.query.tab === 'reports' ? 'reports' : 'approvals',

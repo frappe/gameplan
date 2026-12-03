@@ -803,27 +803,6 @@ def user_levels(users: list[str] | str):
 	return {"enabled": int(is_enabled()), "levels": levels}
 
 
-@frappe.whitelist(methods=["GET", "POST"])
-def community_levels(community: str):
-	"""Return each member's stored level for a Community's staff to read. Changes are global-admin only."""
-	from gameplan.community_bans import can_moderate_community
-
-	if not can_moderate_community(community):
-		frappe.throw(_("Only Community moderators can see levels"), frappe.PermissionError)
-	if not is_enabled():
-		return {"enabled": 0, "levels": {}}
-	Member, Level = frappe.qb.DocType("GP Member"), frappe.qb.DocType("GP Trust Level")
-	rows = (
-		frappe.qb.from_(Member)
-		.join(Level)
-		.on(Level.name == Member.user)
-		.select(Member.user, Level.level)
-		.where((Member.parenttype == "GP Team") & (Member.parent == str(community)))
-		.run(as_dict=True)
-	)
-	return {"enabled": 1, "levels": {row.user: cint(row.level) for row in rows}}
-
-
 # Jobs -----------------------------------------------------------------------------------------
 
 

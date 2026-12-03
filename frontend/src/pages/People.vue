@@ -8,6 +8,14 @@
           </template>
           <template #suffix>
             <Button
+              v-if="isAdmin"
+              variant="ghost"
+              size="md"
+              icon="lucide-user-cog"
+              label="Manage users"
+              :route="manageUsersRoute"
+            />
+            <Button
               v-if="siteSettings.can_invite_people"
               variant="ghost"
               size="md"
@@ -48,6 +56,13 @@
                   <span class="lucide-search w-4 text-ink-gray-5" />
                 </template>
               </TextInput>
+              <Button
+                v-if="isAdmin"
+                class="hidden sm:inline-flex"
+                icon-left="lucide-user-cog"
+                label="Manage users"
+                :route="manageUsersRoute"
+              />
               <Button
                 v-if="siteSettings.can_invite_people"
                 class="hidden sm:inline-flex"
@@ -293,7 +308,7 @@ import {
 } from 'frappe-ui'
 import { List, ListCell, ListHeader, ListHeaderCellSort, ListRow } from 'frappe-ui/list'
 import InvitePeople from '@/components/Settings/InvitePeople.vue'
-import { loadMemberCount, memberCount, useUser } from '@/data/users'
+import { loadMemberCount, memberCount, useSessionUser, useUser } from '@/data/users'
 import { siteSettings } from '@/data/siteSettings'
 import {
   people,
@@ -313,6 +328,7 @@ import UserAvatarWithHover from '@/components/UserAvatarWithHover.vue'
 import ReactionFaceIcon from '@/components/ReactionFaceIcon.vue'
 import { useLoadFailure } from '@/data/loadFailure'
 import { errorText } from '@/utils'
+import { isGlobalAdmin } from '@/utils/permissions'
 
 defineOptions({
   name: 'People',
@@ -320,6 +336,8 @@ defineOptions({
 
 const search = peopleSearch
 const showInviteDialog = ref(false)
+const isAdmin = computed(() => isGlobalAdmin(useSessionUser()))
+const manageUsersRoute = { name: 'AdminSettings', query: { tab: 'users' } }
 const skeletonRowCount = 3
 
 // Counts change between visits, and a failed load should not stick, so fetch on each visit.

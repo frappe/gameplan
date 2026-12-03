@@ -23,7 +23,7 @@
     <Textarea
       v-model="reason"
       class="mt-4"
-      label="Reason (seen by global admins only)"
+      label="Reason (seen by admins only)"
       :maxlength="500"
       :disabled="saving"
       required
