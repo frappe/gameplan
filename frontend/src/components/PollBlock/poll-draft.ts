@@ -9,8 +9,8 @@ export interface PollDraft {
   options: Array<{ title: string }>
   anonymous: boolean
   multiple_answers: boolean
-  /** When voting ends, in site time. Drafts saved before end times existed lack it. */
-  stopped_at?: string | null
+  /** When voting ends, in site time, or null for no end time. */
+  stopped_at: string | null
 }
 
 export interface ThreadPolls {
@@ -95,5 +95,6 @@ export function parseDraft(value: string | null): PollDraft | null {
     typeof draft?.title === 'string' &&
     Array.isArray(draft.options) &&
     draft.options.every((option: { title?: unknown } | null) => typeof option?.title === 'string')
-  return valid ? (draft as PollDraft) : null
+  // Drafts saved before end times existed have no stopped_at.
+  return valid ? ({ ...draft, stopped_at: draft.stopped_at ?? null } as PollDraft) : null
 }
