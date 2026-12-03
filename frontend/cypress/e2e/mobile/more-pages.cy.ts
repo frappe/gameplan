@@ -44,8 +44,9 @@ describe('Mobile More-menu pages', () => {
     // never sees that particular relocated header action.
     cy.loginAs('admin')
 
-    openMore()
-    cy.contains('button', /^Tasks$/).click()
+    // My Tasks and My Pages are off the More menu while GP Settings keeps the deprecated
+    // Tasks and Pages switched off, so open them at their own URLs.
+    cy.visit('/g/tasks')
     cy.iconButton('Add task').should('be.visible')
 
     openMore()
@@ -54,10 +55,7 @@ describe('Mobile More-menu pages', () => {
       .click()
     cy.iconButton('Invite').should('be.visible')
 
-    openMore()
-    cy.contains('button', /^Pages$/)
-      .scrollIntoView()
-      .click()
+    cy.visit('/g/pages')
     // Sort control moves into the right slot of the mobile header (default order
     // is "Date Updated").
     cy.get('header').filter(':visible').contains('Date Updated').should('be.visible')

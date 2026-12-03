@@ -49,6 +49,7 @@ READ_ONLY_ENDPOINTS = frozenset(
 		"gameplan.api.search_users",
 		"gameplan.api.get_member_count",
 		"gameplan.api.unread_notifications",
+		"gameplan.api.get_notifications",
 		# Unsplash proxy. Talks to a third party with our key and writes nothing of ours.
 		"gameplan.unsplash.search_photos",
 		# Search. The SQLite index lives outside the transaction, but these only query it.

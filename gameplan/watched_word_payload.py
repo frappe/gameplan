@@ -79,9 +79,9 @@ def clean(payload, community=None, *, scopes=None):
 			scopes.target("GP Discussion", row.get("_watched_reference_name") or row.get("reference_name"))
 			or community
 		)
-	community = community_for_target(row.get("doctype"), row.get("name")) or community
+	community = scopes.target(row.get("_watched_doctype") or row.get("doctype"), row.get("name")) or community
 	if row.get("discussion"):
-		community = community_for_target("GP Discussion", row.discussion) or community
+		community = scopes.target("GP Discussion", row.discussion) or community
 	fields = text_fields()
 	if row.get("type") and row.get("discussion"):
 		fields.add("message")

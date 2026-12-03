@@ -38,7 +38,7 @@ THREAD_POLLS = {"comment": ("is", "not set"), "opening_post": 0}
 class GPDiscussion(Moderatable, HasActivity, HasAttachments, HasMentions, HasReactions, HasTags, Document):
 	# Class Configuration
 	# GP Activity is removed in on_trash, not here. See remove_all_activities.
-	on_delete_cascade = ["GP Comment", "GP Discussion Visit", "GP Discussion Subscription", "GP Poll"]
+	on_delete_cascade = ["GP Comment", "GP Discussion Visit", "GP Poll"]
 	on_delete_set_null = ["GP Notification"]
 	activities = [
 		"Discussion Closed",
@@ -111,7 +111,6 @@ class GPDiscussion(Moderatable, HasActivity, HasAttachments, HasMentions, HasRea
 		self.remove_all_bookmarks()
 		self.remove_all_activities()
 		self.remove_all_reactions()
-		frappe.db.delete("GP Backlink", {"discussion": str(self.name)})
 		GPUnreadRecord.delete_unread_records_for_discussion(self.name)
 
 	def after_delete(self):
@@ -382,6 +381,10 @@ class GPDiscussion(Moderatable, HasActivity, HasAttachments, HasMentions, HasRea
 		return {"discussion": str(self.name), "user": frappe.session.user, "comment": ("is", "not set")}
 
 	def check_can_highlight_comment(self):
+		from gameplan.community_bans import require_participation
+
+		self.check_permission("read")
+		require_participation(self)
 		if not can_highlight_comment(frappe.session.user, self):
 			frappe.throw(
 				_("Only the author of this discussion can accept an answer."), frappe.PermissionError
@@ -395,6 +398,8 @@ class GPDiscussion(Moderatable, HasActivity, HasAttachments, HasMentions, HasRea
 				"reference_doctype": self.doctype,
 				"reference_name": str(self.name),
 				"deleted_at": ("is", "not set"),
+				"hidden_at": ("is", "not set"),
+				"spam_removed_at": ("is", "not set"),
 			},
 			["owner", "highlighted_at"],
 			as_dict=True,
@@ -419,6 +424,8 @@ class GPDiscussion(Moderatable, HasActivity, HasAttachments, HasMentions, HasRea
 				"reference_name": str(self.name),
 				"deleted_at": ("is", "not set"),
 				"highlighted_at": ("is", "set"),
+				"hidden_at": ("is", "not set"),
+				"spam_removed_at": ("is", "not set"),
 			},
 			["name", "owner", "content", "highlighted_by", "highlighted_at"],
 			as_dict=True,

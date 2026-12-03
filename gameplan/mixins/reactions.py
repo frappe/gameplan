@@ -140,7 +140,7 @@ class HasReactions:
 
 	def _relight_reaction_row(self, people) -> None:
 		"""One row per piece of content, reused every time: a reaction that arrives after
-		the row was read, emailed or skipped has to surface as the news it is. The message
+		the row was read has to surface as the news it is. The message
 		describes the post as it now stands, so it stays true however many reactions moved."""
 		message = reaction_message(people, REACTION_TARGET_NOUNS.get(self.doctype, "post"))
 		values = frappe._dict(
@@ -177,6 +177,7 @@ class HasReactions:
 		# The bell draws these as stacked avatars. `from_user` is the latest of them.
 		doc.reacted_by = people
 		doc.from_user = people[0]
+		doc.read = 0
 		doc.flags.ignore_permissions = True
 		doc.save()
 

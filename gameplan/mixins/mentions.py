@@ -98,8 +98,9 @@ class HasMentions:
 		return can_view_content(user_email, self)
 
 	def _notify_user(self, user_email, is_everyone=False, notification_type="Mention"):
+		"""Create a notification for a specific user, if they may be notified at all."""
 		if not self._can_notify(user_email):
-			return False
+			return
 		self._create_notification(user_email, is_everyone, notification_type)
 
 	def _create_notification(self, user_email, is_everyone=False, notification_type="Mention"):
@@ -110,6 +111,20 @@ class HasMentions:
 			type=notification_type,
 		)
 
+		if self.doctype == "GP Discussion":
+			values.discussion = self.name
+		elif self.doctype == "GP Task":
+			values.task = self.name
+			values.project = self.project
+		elif self.doctype == "GP Comment":
+			values.comment = self.name
+			if self.reference_doctype == "GP Discussion":
+				values.discussion = self.reference_name
+			elif self.reference_doctype == "GP Task":
+				values.task = self.reference_name
+				values.project = frappe.db.get_value("GP Task", self.reference_name, "project")
+
+		# Skip if notification already exists
 		if frappe.db.exists("GP Notification", values):
 			return
 
