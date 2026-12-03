@@ -42,7 +42,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Button, DatePicker, Dialog, ErrorMessage, TimePicker, dayjsLocal } from 'frappe-ui'
+import { Button, DatePicker, Dialog, ErrorMessage, TimePicker, dayjs, dayjsLocal } from 'frappe-ui'
 
 interface Props {
   title: string
@@ -88,7 +88,8 @@ function confirm() {
     error.value = 'Pick a date and time'
     return
   }
-  if (!dayjsLocal(value.value).isAfter(dayjsLocal())) {
+  // The picked value is the viewer's wall time, not site time, so dayjsLocal() cannot parse it.
+  if (!dayjs.tz(value.value, timezone).isAfter(dayjs())) {
     error.value = 'Pick a time in the future'
     return
   }
