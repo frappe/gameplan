@@ -1,4 +1,7 @@
-"""Badge endpoints. Anyone signed in reads badges. Who holds a badge, settings and manual changes are for admins."""
+"""Badge endpoints. Anyone signed in reads badges.
+
+Who holds a badge, settings and manual changes are for admins.
+"""
 
 import frappe
 from frappe import _
@@ -38,7 +41,10 @@ def resolve_user(user):
 
 @frappe.whitelist(methods=["GET"])
 def list_badges():
-	"""Return every enabled badge by group and whether you hold it. Admins also get how many people hold each."""
+	"""Return every enabled badge by group and whether you hold it.
+
+	Admins also get how many people hold each.
+	"""
 	require_signed_in()
 	if not is_enabled():
 		return {"enabled": 0, "badges": []}
@@ -68,7 +74,10 @@ def list_badges():
 
 @frappe.whitelist(methods=["GET"])
 def badge_holders(badge: str, before: str = ""):
-	"""Return a badge and the people who earned it, newest first, 50 at a time before grant `before`. Admins only."""
+	"""Return a badge and the people who earned it, newest first. Admins only.
+
+	Pages hold 50 grants each, before grant `before`.
+	"""
 	require_admin()
 	info = badge_or_throw(badge)
 	Grant = frappe.qb.DocType("GP User Badge")

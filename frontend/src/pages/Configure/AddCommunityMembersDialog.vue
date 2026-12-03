@@ -71,12 +71,12 @@
           </div>
         </div>
 
-        <EmptyStateBox v-else-if="!matches.length && !searchTerm" class="mt-6">
-          <span class="lucide-users size-5 text-ink-gray-4" aria-hidden="true" />
-          <div class="mt-2 text-p-sm text-ink-gray-5">
-            Everyone already belongs to this community.
-          </div>
-        </EmptyStateBox>
+        <EmptyStateBox
+          v-else-if="!matches.length && !searchTerm"
+          class="mt-6"
+          icon="lucide-users"
+          title="Everyone already belongs to this community"
+        />
 
         <EmptyStateBox
           v-else-if="!matches.length"

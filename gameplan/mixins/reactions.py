@@ -8,8 +8,6 @@ from frappe.query_builder import Criterion
 from frappe.utils import get_fullname
 
 from gameplan.activity_counts import queue_activity_counts
-from gameplan.notifications import records
-from gameplan.notifications.preferences import wants_content_feedback
 from gameplan.utils.document import with_stored_document
 
 REACTION_FIELDS = ["name", "reference_doctype", "reference_name", "emoji", "user"]
@@ -135,10 +133,15 @@ class HasReactions:
 		# delta, so it stays true however many rows moved.
 		if not can_view_content(self.owner, self):
 			return
-
 		people = reactors_latest_first(reactions, exclude=self.owner)
 		if not people:
 			return
+		self._relight_reaction_row(people)
+
+	def _relight_reaction_row(self, people) -> None:
+		"""One row per piece of content, reused every time: a reaction that arrives after
+		the row was read, emailed or skipped has to surface as the news it is. The message
+		describes the post as it now stands, so it stays true however many reactions moved."""
 		message = reaction_message(people, REACTION_TARGET_NOUNS.get(self.doctype, "post"))
 		values = frappe._dict(
 			to_user=self.owner,
@@ -174,7 +177,6 @@ class HasReactions:
 		# The bell draws these as stacked avatars. `from_user` is the latest of them.
 		doc.reacted_by = people
 		doc.from_user = people[0]
-		doc.read = 0
 		doc.flags.ignore_permissions = True
 		doc.save()
 

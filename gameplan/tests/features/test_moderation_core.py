@@ -1,7 +1,6 @@
 from unittest.mock import patch
 
 import frappe
-from frappe.utils import add_days, now_datetime
 
 from gameplan.community_bans import content_is_banned, is_banned, set_ban
 from gameplan.mixins.moderation import is_removed

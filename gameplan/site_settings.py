@@ -22,8 +22,6 @@ GP_FIELDS = (
 	"tags_enabled",
 	"tag_create_role",
 	"polls_enabled",
-	"direct_messages_enabled",
-	"direct_message_role",
 	"everyone_mention_role",
 	"search_enabled",
 	"unsplash_access_key",
@@ -33,7 +31,6 @@ CHECKS = {
 	"restrict_content_management",
 	"tags_enabled",
 	"polls_enabled",
-	"direct_messages_enabled",
 	"search_enabled",
 }
 INTS = {"min_title_length", "max_title_length", "min_post_length"}
@@ -84,7 +81,7 @@ def join_default_communities(doc, method=None):
 	"""`on_update` of a User: put someone who just became a member into the default communities."""
 	from gameplan.gameplan.doctype.gp_team.gp_team import get_public_team_names
 
-	if skip_checks():
+	if skip_checks() or doc.flags.skip_default_communities:
 		return
 	before = doc.get_doc_before_save()
 	had = {row.role for row in before.roles} if before else set()
@@ -103,13 +100,18 @@ def join_default_communities(doc, method=None):
 		team.save(ignore_permissions=True)
 
 
+def drop_memberships(doc, method=None):
+	"""`on_trash` of a User: a deleted account leaves every Community and Space it was in."""
+	frappe.db.delete("GP Member", {"user": doc.name, "parenttype": ("in", ("GP Team", "GP Project"))})
+
+
 def unsplash_access_key():
 	if not settings_doc().unsplash_access_key:
 		return None
 	return settings_doc().get_password(SECRET, raise_exception=False) or None
 
 
-@frappe.whitelist(methods=["GET", "POST"])
+@frappe.whitelist(methods=["POST"])
 def get_settings():
 	"""Return the Admin settings values this module stores, to global admins."""
 	require_admin()
@@ -137,7 +139,7 @@ def get_settings():
 
 
 @frappe.whitelist(methods=["POST"])
-def save_setting(key: str, value=None):
+def save_setting(key: str, value: str | int | float | bool | list | dict | None = None):
 	"""Save one Admin settings value. Global admins only."""
 	save_settings({key: value})
 
@@ -240,9 +242,7 @@ def boot_settings():
 		"default_quick_reactions": json_list(doc.default_quick_reactions),
 		"tags_enabled": feature_enabled("tags_enabled"),
 		"polls_enabled": feature_enabled("polls_enabled"),
-		"direct_messages_enabled": feature_enabled("direct_messages_enabled"),
 		"search_enabled": feature_enabled("search_enabled"),
-		"can_start_conversations": can_start_conversations(),
 		"can_invite_people": can_invite_people(),
 		"min_title_length": cint(doc.min_title_length),
 		"max_title_length": cint(doc.max_title_length),
@@ -285,21 +285,6 @@ def is_community_staff_anywhere(user):
 	)
 
 
-def can_start_conversations(user=None):
-	from gameplan.trust_levels import level_of
-
-	user = user or frappe.session.user
-	role = settings_doc().direct_message_role or ALL_MEMBERS
-	if role == ALL_MEMBERS or gameplan.is_admin(user):
-		return True
-	if role == "Community staff and up":
-		return is_community_staff_anywhere(user)
-	level = level_of(user)
-	if level is None:
-		return True
-	return level >= (1 if role == "Level 1 and up" else 2)
-
-
 def can_invite_people(user=None):
 	"""Whether the user may invite people, under Admin settings' "Who can invite people"."""
 	user = user or frappe.session.user
@@ -311,11 +296,6 @@ def can_invite_people(user=None):
 	if role == "Community and site admins":
 		return bool(frappe.db.exists("GP Member", {"user": user, "parenttype": "GP Team", "is_admin": 1}))
 	return False
-
-
-def require_can_start_conversation():
-	if not can_start_conversations():
-		frappe.throw("You cannot start new conversations yet", frappe.PermissionError)
 
 
 def content_team(doc):

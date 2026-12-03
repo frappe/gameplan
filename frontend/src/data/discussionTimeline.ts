@@ -26,6 +26,7 @@ export const COMMENT_FIELDS: Fields<GPComment> = [
 
 export const ACTIVITY_FIELDS: Fields<GPActivity> = ['name', 'user', 'action', 'data', 'creation']
 
+/** What a poll card needs. Shared by the thread's polls and the opening post's poll. */
 export const POLL_FIELDS: Fields<GPPoll> = [
   'name',
   'title',

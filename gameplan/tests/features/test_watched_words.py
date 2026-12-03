@@ -175,9 +175,9 @@ class TestWatchedWords(GameplanTestCase):
 				"Acme,Flag,true\n"
 				"DARN,Censor,no\n"
 			)
-			file = frappe.get_doc(
-				doctype="File", file_name="rules.csv", content=content, is_private=1
-			).save(ignore_permissions=True)
+			file = frappe.get_doc(doctype="File", file_name="rules.csv", content=content, is_private=1).save(
+				ignore_permissions=True
+			)
 			preview = upload(self.community.name, file.name)
 			self.assertEqual((preview["added"], preview["duplicates"]), (4, 1))
 			self.assertIn("darn · Censor", preview["words"])
@@ -193,7 +193,9 @@ class TestWatchedWords(GameplanTestCase):
 				},
 			)
 			self.assertEqual([r.word for r in rules(self.community.name, "Flag")["items"]], ["Acme"])
-			self.assertEqual([r.word for r in rules(self.community.name, query="MONEY")["items"]], ["free money"])
+			self.assertEqual(
+				[r.word for r in rules(self.community.name, query="MONEY")["items"]], ["free money"]
+			)
 
 	def test_csv_without_a_rule_is_refused_unless_a_default_is_given(self):
 		with self.as_user(self.member):
@@ -211,9 +213,9 @@ class TestWatchedWords(GameplanTestCase):
 	def test_the_sample_csv_imports_cleanly_with_every_rule(self):
 		with self.as_user(self.member):
 			content = "\n".join(["word,rule,case_sensitive", *[",".join(row) for row in CSV_SAMPLE]])
-			file = frappe.get_doc(
-				doctype="File", file_name="sample.csv", content=content, is_private=1
-			).save(ignore_permissions=True)
+			file = frappe.get_doc(doctype="File", file_name="sample.csv", content=content, is_private=1).save(
+				ignore_permissions=True
+			)
 			preview = upload(self.community.name, file.name)
 			self.assertEqual(preview["added"], len(CSV_SAMPLE))
 			self.assertEqual({row[1] for row in CSV_SAMPLE}, {"Block", "Censor", "Require approval", "Flag"})

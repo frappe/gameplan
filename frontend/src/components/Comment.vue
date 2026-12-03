@@ -167,6 +167,7 @@ import {
   errorText,
   extractServerMessage,
   fullTimestamp,
+  hasPendingUpload,
   relativeTimestamp,
 } from '@/utils'
 import UserProfileLink from './UserProfileLink.vue'
@@ -296,7 +297,8 @@ function moderateReply(spam = false) {
 const isEditing = ref(false)
 const isUpdating = ref(false)
 const updateError = ref<unknown>(null)
-// What failed, so the fallback text names it. The server's own message still wins.
+// What failed, so the fallback text names it. The server's own message still wins, such as a
+// new account's 24-hour edit window.
 const failedAction = ref<'save' | 'discard'>('save')
 const updateErrorText = computed(() =>
   updateError.value

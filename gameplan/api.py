@@ -8,7 +8,7 @@ import frappe
 from frappe import _
 from frappe.query_builder import Case, Order
 from frappe.query_builder.functions import Count, Min
-from frappe.utils import cint, split_emails, validate_email_address
+from frappe.utils import cint, cstr, split_emails, validate_email_address
 
 import gameplan
 from gameplan.activity_counts import ACTIVITY_COUNT_FIELDS
@@ -28,9 +28,12 @@ def require_admin():
 		frappe.throw(_("Only admins can perform this action"), frappe.PermissionError)
 
 
+USER_INFO_BATCH_LIMIT = 100
+
+
 @frappe.whitelist(allow_guest=True)
-def get_user_info(user: str | None = None):
-	"""Return Gameplan users with role, profile and recent activity counts. Pass `user` for one."""
+def get_user_info(user: str | None = None, users: list[str] | str | None = None):
+	"""Return Gameplan users with role, profile and 3-month counts: `user` for one, `users` for up to 100."""
 	if frappe.session.user == "Guest":
 		frappe.throw("Authentication failed", exc=frappe.AuthenticationError)
 	if not has_app_access():
@@ -40,8 +43,6 @@ def get_user_info(user: str | None = None):
 
 	if user:
 		if gameplan.is_guest() and user != frappe.session.user:
-			from gameplan.guest_payload import users_for_handles
-
 			user = users_for_handles([user]).get(user)
 			if not user:
 				frappe.throw("Use a profile handle to look up another user.", frappe.PermissionError)
@@ -75,6 +76,8 @@ def user_info_rows(names):
 		order_by="full_name asc",
 		distinct=True,
 	).run(as_dict=1)
+	if not users:
+		return []
 
 	# Get discussion counts for last 3 months
 	Discussion = frappe.qb.DocType("GP Discussion")
@@ -98,11 +101,10 @@ def user_info_rows(names):
 	).run(as_dict=1)
 	comment_count_map = {c.owner: c.count for c in comment_counts}
 
-	roles = frappe.db.get_all(
-		"Has Role",
-		filters={"parenttype": "User", "role": ["in", GAMEPLAN_ROLES]},
-		fields=["role", "parent"],
-	)
+	role_filters = {"parenttype": "User", "role": ["in", GAMEPLAN_ROLES]}
+	if names is not None:
+		role_filters["parent"] = ["in", [u.name for u in users]]
+	roles = frappe.db.get_all("Has Role", filters=role_filters, fields=["role", "parent"])
 	# GAMEPLAN_ROLES is ordered by privilege, so after sorting the last role per user wins.
 	role_map = {r.parent: r.role for r in sorted(roles, key=lambda r: GAMEPLAN_ROLES.index(r.role))}
 	user_profiles = frappe.db.get_all(
@@ -129,9 +131,7 @@ def user_info_rows(names):
 	)
 	user_profile_map = {u.user: u for u in user_profiles}
 	from gameplan.badges.api import favorites as favorite_badges
-	from gameplan.direct_messages import blocks_with
 
-	blocked, blocked_me = blocks_with(frappe.session.user, [u.name for u in users])
 	favorites = favorite_badges([u.name for u in users])
 	for user in users:
 		if frappe.session.user == user.name:
@@ -172,6 +172,10 @@ def user_info_rows(names):
 		user.comments_count_3m = comment_count_map.get(user.name, 0)
 		user.favorite_badges = favorites.get(user.name, [])
 
+	if names is not None:
+		position = {name: index for index, name in enumerate(names)}
+		users.sort(key=lambda user: position.get(user.name, len(position)))
+
 	# Guests get the directory for @-mentions/avatars but not other members' emails.
 	if gameplan.is_guest():
 		for user in users:
@@ -199,7 +203,6 @@ def search_users(
 	community: str | None = None,
 	exclude_community: str | None = None,
 	exclude_space: str | int | None = None,
-	direct_messages: bool = False,
 	trust_level: str = "",
 ):
 	"""Page through Gameplan users whose name or email matches `query`, in get_user_info's shape."""
@@ -220,8 +223,6 @@ def search_users(
 	q = user_search_query(
 		query, include_guests, include_disabled, community, exclude_community, exclude_space
 	)
-	if direct_messages:
-		q = q.where(accepts_direct_messages(User.name)).where(not_blocked_with(User.name))
 	if trust_level:
 		from gameplan.trust_levels import level_condition
 
@@ -601,13 +602,11 @@ def get_notifications(
 	start: int | str = 0,
 	limit: int | str = 20,
 ):
-	filters = frappe.parse_json(filters) or {}
-	or_filters = {field: filters.pop(field) for field in ("team", "project") if field in filters}
+	"""List the current user's notifications, with badge details on Badge rows."""
 	rows = frappe.qb.get_query(
 		"GP Notification",
 		fields=frappe.parse_json(fields),
-		filters=filters,
-		or_filters=or_filters,
+		filters=frappe.parse_json(filters),
 		order_by=order_by,
 		offset=cint(start),
 		limit=cint(limit),
@@ -769,7 +768,7 @@ def get_search_filter_options():
 
 
 @frappe.whitelist(methods=["GET", "POST"])
-def get_search_author_counts(authors=None):
+def get_search_author_counts(authors: list[str] | str | None = None):
 	"""Count indexed posts by each of up to 100 authors, within the current viewer's access."""
 	from gameplan.public_search import search_for_viewer
 

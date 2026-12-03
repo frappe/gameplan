@@ -1,10 +1,5 @@
 import { resetData, type SeedIds } from '../../support/seed'
 
-function pageCheckbox() {
-  return cy
-    .contains('label', 'Select this page')
-    .then(($label) => cy.get(`input[id="${$label.attr('for')}"]`))
-}
 function openReports(ids: SeedIds) {
   cy.switchUser('admin')
   cy.visit(`/g/community/${ids.community}/moderation`)

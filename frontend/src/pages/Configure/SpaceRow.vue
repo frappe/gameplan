@@ -73,13 +73,6 @@
 
     <ListCell class="justify-end gap-1">
       <Button
-        v-if="!space.archived_at && !asPage"
-        variant="ghost"
-        :icon="isSpaceNotifying(space.name) ? 'lucide-bell' : 'lucide-bell-off'"
-        :tooltip="isSpaceNotifying(space.name) ? 'Notifications on' : 'Notifications off'"
-        @click="toggleSpaceNotifications(space.name)"
-      />
-      <Button
         v-if="space.archived_at && canRestoreSpace"
         variant="ghost"
         icon="lucide-archive-restore"
@@ -101,7 +94,6 @@ import IconPicker from '@/components/IconPicker.vue'
 import SpaceAccessDialog from '@/components/SpaceAccessDialog.vue'
 import SpaceIcon from '@/components/SpaceIcon.vue'
 import SpaceOptions from '@/components/SpaceOptions.vue'
-import { isSpaceNotifying, toggleSpaceNotifications } from '@/data/spaceNotifications'
 import {
   isDocMethodLoading,
   spaces,

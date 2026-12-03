@@ -38,12 +38,14 @@
         </Button>
       </template>
     </SpaceHeaderActions>
+    <!-- While the deprecated Tasks and Pages are on, the space tabs take the feed tabs'
+         place, as they did before the feed tabs existed. -->
     <div v-if="!publicVisitor && tasksAndPagesEnabled" class="mb-3 flex items-center justify-between gap-2">
       <SpaceTabs :spaceId="spaceId" />
       <DiscussionSortDropdown />
     </div>
     <DiscussionFeedBar
-      v-else
+      v-else-if="!publicVisitor"
       v-model="feedType"
       :counts="{ unread: getSpaceUnreadCount(spaceId) }"
       @mark-all-as-read="currentSpace && markAllAsRead([spaceId], currentSpace.title)"
@@ -122,12 +124,12 @@ import {
   canPostInSpace,
   spaces,
   getSpaceUnreadCount,
-  markAllAsRead,
-  archiveSpace,
-  unarchiveSpace,
   hasJoined,
   joinSpace,
   confirmLeaveSpace,
+  markAllAsRead,
+  archiveSpace,
+  unarchiveSpace,
 } from '@/data/spaces'
 import { spaceFeedKey } from '@/data/discussions'
 import { copyToClipboard, errorText } from '@/utils'

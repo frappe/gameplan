@@ -15,6 +15,7 @@ import { errorText, hasPendingUpload, isEditorContentEmpty } from '@/utils'
 import { isPollDraftReady, pollDraftInContent } from '@/components/PollBlock/poll-draft'
 import { captureError } from '@/utils/errorReporting'
 import { createRequestKey } from '@/utils/requestKey'
+import { confirmDelete } from '@/utils/confirmDelete'
 import { usePostingLimit } from '@/data/postingLimits'
 
 const PUBLISH_DRAFT = 'gameplan.gameplan.doctype.gp_draft.gp_draft.publish_draft'
@@ -305,8 +306,10 @@ export function useNewDiscussion() {
   // row is deleted server-side by publish, so we only forget the local copy afterwards.
   async function publish() {
     hasInteracted.value = true
-    publishError.value = null
-    if (postingWait.value || !validateDraft(true)) return
+    submitError.value = null
+    // Offline the draft stays; publishing waits for the connection.
+    if (refuseOffline()) return
+    if (postingWait.value || !validateDraft(true) || uploading.value) return
 
     publishing.value = true
     try {

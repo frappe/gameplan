@@ -310,11 +310,10 @@ class TestEveryoneMentionQueryCount(NotificationTestCase):
 	genuinely one insert per recipient and is supposed to scale.
 	"""
 
-	# The eight reads, whatever the member list holds: the space's members and guests,
-	# which of them are enabled, then users_who_can_view_space's GP Project
-	# (name/team/visibility), GP Project and GP Team membership rows, GP Guest Access,
-	# and GP Team.visibility.
-	AUDIENCE_QUERY_BUDGET = 8
+	# Ten reads, regardless of audience size: the space's members and guests, which of them
+	# are enabled, removal status, GP Project (name/team/visibility), the GP Project and
+	# GP Team membership rows, GP Guest Access, GP Team.visibility, and Has Role.
+	AUDIENCE_QUERY_BUDGET = 10
 
 	def test_everyone_audience_query_count_does_not_grow_with_the_member_list(self):
 		space = create_space("Joined", self.community, members=[self.member, self.second_member])
@@ -473,7 +472,8 @@ class TestReactionNotifications(NotificationTestCase):
 		self.assertEqual(str(poll_row.discussion), str(self.discussion.name))
 		self.assertEqual(
 			poll_row.message,
-			f"{get_fullname(self.admin.name)} and {get_fullname(self.second_member.name)} reacted to your poll",
+			f"{get_fullname(self.admin.name)} and {get_fullname(self.second_member.name)} "
+			"reacted to your poll",
 		)
 		self.assertEqual(frappe.parse_json(poll_row.reacted_by), [self.admin.name, self.second_member.name])
 		self.assertEqual(str(discussion_row.discussion), str(self.discussion.name))

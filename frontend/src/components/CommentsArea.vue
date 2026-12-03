@@ -38,7 +38,7 @@
           v-if="item.doctype == 'GP Comment'"
           class="pt-14 sm:pt-0"
           :ref="($comment) => setItemRef($comment, item)"
-          :comment="item"
+          :comment="item as GPComment"
           :space="space"
           :highlight="
             highlightedItem?.doctype == item.doctype && highlightedItem?.name == item.name
@@ -121,7 +121,7 @@
           ]"
         >
           <p
-            v-if="slowStatus?.seconds && (!postingWait || slowWait > postingWait)"
+            v-if="slowStatus?.seconds && !closed && (!postingWait || slowWait > postingWait)"
             class="mb-2 text-base text-ink-gray-6"
             data-testid="slow-mode-status"
           >
@@ -143,7 +143,23 @@
           >
             {{ postingMessage }}
           </p>
-          <div v-if="!showCommentBox" class="sm:-mx-3">
+          <div
+            v-if="closed"
+            class="flex items-center gap-2 rounded-6 bg-surface-gray-2 py-1 ps-3 pe-1 text-base text-ink-gray-6 sm:-mx-3"
+            :class="{ 'py-2': !canReopen }"
+          >
+            <span class="lucide-lock size-4 shrink-0 text-ink-gray-5" aria-hidden="true" />
+            <span class="min-w-0 flex-1 truncate">This discussion is closed</span>
+            <Button
+              v-if="canReopen"
+              class="shrink-0"
+              variant="ghost"
+              label="Re-open"
+              :loading="reopening"
+              @click="emit('reopen')"
+            />
+          </div>
+          <div v-else-if="!showCommentBox" class="sm:-mx-3">
             <button
               type="button"
               class="flex w-full items-center rounded-6 bg-surface-elevation-2 px-2 py-2 text-start text-base text-ink-gray-5 shadow-md hover:bg-surface-elevation-3"
@@ -271,7 +287,7 @@ import {
 } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useDebounceFn, useEventListener } from '@vueuse/core'
-import { useList, Button, Tooltip, call, toast, dialog } from 'frappe-ui'
+import { useCall, useList, Button, Tooltip, call, toast, dialog } from 'frappe-ui'
 import { slowModeLabel, useSlowMode } from '@/data/slowMode'
 import { usePostingLimit } from '@/data/postingLimits'
 import CommentEditor from '@/components/editor/CommentEditor.vue'
@@ -280,7 +296,7 @@ import Activity from './Activity.vue'
 import Poll from './Poll.vue'
 import UserAvatar from './UserAvatar.vue'
 import { dayjs, shellScrollContainer } from 'frappe-ui'
-import { subscribeToDoc, useSocket, type NewActivityEvent } from '@/socket'
+import { onDocEvent, subscribeToDoc } from '@/socket'
 import { GPActivity, GPBookmark, GPComment, GPPoll } from '@/types/doctypes'
 import type { Editor } from '@tiptap/vue-3'
 import { tags } from '@/data/tags'
@@ -496,15 +512,14 @@ const activities = useList<GPActivity>({
   },
 })
 
+const reloadActivities = useDebounceFn(() => activities.reload(), 100)
+
 // The timeline normally updates live via the `new_activity` socket event (see
 // onMounted). Independent of that server round trip, the user who just
 // renamed/closed/moved the discussion should see their own action recorded at once.
 // `activityVersion` changes on every such action, so reload the timeline when it
 // changes (skipping the initial undefined -> value transition on first load, when the
 // list has already fetched on mount).
-// This and the `new_activity` socket event can fire for the same action; one debounced
-// reload keeps the second from aborting the first and leaving the cached timeline up.
-const reloadActivities = useDebounceFn(() => activities.reload(), 100)
 watch(
   () => props.activityVersion,
   (next, prev) => {
@@ -593,8 +608,8 @@ const postErrorText = computed(() => {
   if (discardError.value) {
     return errorText(discardError.value, "Couldn't discard your draft. Try again.")
   }
-  // A failed insert rejects, so its error is already in replyError, which Discard clears.
-  const error = replyError.value
+  // Replies go through the approvals endpoint, so a failed post lands in replyError.
+  const error = replyError.value || comments.insert.error
   return error
     ? errorText(error, "Couldn't post your comment. Your text is kept, so try again.")
     : null

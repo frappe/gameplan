@@ -53,6 +53,7 @@ import { ref } from 'vue'
 import { LoadingIndicator, TextInput, useCall } from 'frappe-ui'
 import UserAvatar from '@/components/UserAvatar.vue'
 import { useSessionUser, useUserSearch, type UserInfo } from '@/data/users'
+import { sessionUserFromCookie } from '@/utils/sessionCookie'
 
 defineOptions({ name: 'DevUserList' })
 

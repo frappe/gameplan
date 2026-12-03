@@ -10,7 +10,7 @@ from frappe.tests.utils import FrappeTestCase
 from gameplan.api import search_sqlite
 from gameplan.gameplan.doctype.gp_discussion.gp_discussion import move_discussion
 from gameplan.patches import drop_search_index_for_sort_columns
-from gameplan.search_sqlite import GameplanSearch, GameplanSearchIndexMissingError
+from gameplan.search_sqlite import GameplanSearch, GameplanSearchIndexMissingError, clear_filter_options_cache
 from gameplan.tests.base import GameplanTestCase
 from gameplan.tests.fixtures import (
 	create_comment,
@@ -883,11 +883,10 @@ class TestSearchIndexLifecycle(IsolatedSearchIndex, GameplanTestCase):
 		self.assertGreater(sum(full["doctypes"].values()), 1)
 		self.assertEqual(sum(sampled["doctypes"].values()), 1)
 
-	def test_filter_counts_are_kept_for_a_few_minutes_per_member(self):
+	def test_filter_counts_are_kept_for_a_few_minutes(self):
 		self.create_discussion("Zebrafish counts", "Body", self.space)
 		drain_search_index_queue()
-		key = f"gameplan:search_facets:{self.member}"
-		self.addCleanup(frappe.cache.delete_value, key)
+		self.addCleanup(clear_filter_options_cache)
 		with (
 			self.as_user(self.member),
 			patch.object(GameplanSearch, "_facet_cache_enabled", lambda self: True),

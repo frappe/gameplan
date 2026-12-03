@@ -73,8 +73,6 @@ function setupApp() {
   setConfig('localTimezone', Intl.DateTimeFormat().resolvedOptions().timeZone)
   setConfig('maxFileSize', window.max_file_size ? Number(window.max_file_size) : null)
   loadSiteSettings()
-  socket = initSocket()
-  app.config.globalProperties.$socket = socket
   // A switched user's data goes before the first component can read it. If it could not be
   // cleared, this browser still holds the previous account's content, so nothing is shown.
   clearCachesOnUserSwitch().then((safe) => (safe ? mountApp() : showCleanupFailure()))

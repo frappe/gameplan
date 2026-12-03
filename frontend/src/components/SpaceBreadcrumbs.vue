@@ -5,7 +5,7 @@
     </template>
     <template #suffix="{ item }">
       <CensoredText v-if="item.censored" :text="item.censored" />
-      <span v-if="item.suffix" :class="[item.suffix, 'ml-1.5 size-3.5 text-ink-gray-6']" />
+      <span v-if="item.suffix" :class="[item.suffix, 'ms-1.5 size-3.5 text-ink-gray-6']" />
     </template>
   </Breadcrumbs>
 </template>

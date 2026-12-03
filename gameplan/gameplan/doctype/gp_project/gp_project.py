@@ -152,7 +152,11 @@ class GPProject(HasVisibility, ManageMembersMixin, Archivable, Document):
 		# `force` is deliberately not passed with it: rename_doc reads force only inside
 		# the `if validate:` block it hands to validate_rename, so with validate off the
 		# argument reaches nothing.
-		return self._rename(target, merge=True, validate_rename=False)
+		#
+		# rename_doc is called directly because Document.rename is whitelisted, and frappe
+		# now ignores its validate_rename argument so a client cannot switch the checks off.
+		self.name = rename_doc(doc=self, new=target, merge=True, validate=False)
+		self.reload()
 
 	def require_can_manage_merge(self, target):
 		"""A merge empties this Space into `target`, so it needs manage rights on both.

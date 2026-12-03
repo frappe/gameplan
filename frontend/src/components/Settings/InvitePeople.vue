@@ -147,11 +147,10 @@ const inviteByEmail = useCall<InviteResult, { emails: string; role: Role; projec
     role.value = 'Gameplan Member'
     emails.value = ''
     pendingInvitations.reload()
-    // Someone granted access holds a role now, so they belong in the members list
-    // behind this dialog. Reloading is safe here: the app gates on the `usersReady`
-    // latch, not on `users.isFinished`, which goes false during any refetch.
+    // Someone granted access holds a role now, so the member count behind this dialog
+    // changes. Users load on demand, so refresh the count, not a full list.
     if (data.granted.length) {
-      users.reload()
+      loadMemberCount()
     }
   },
 })
@@ -198,25 +197,7 @@ const resultGroups = computed(() => {
   return groups
 })
 
-const inviteByEmail = useCall<
-  InviteResult,
-  {
-    emails: string
-    role: string
-    projects: string[] | null
-  }
->({
-  url: '/api/v2/method/gameplan.api.invite_by_email',
-  method: 'POST',
-  immediate: false,
-  onSuccess: (data) => {
-    result.value = data
-    role.value = 'Gameplan Member'
-    emails.value = ''
-    pendingInvitations.reload()
-    if (data.granted.length) {
-      loadMemberCount()
-    }
-  },
-})
+function plural(count: number, one: string, many: string) {
+  return `${count} ${count === 1 ? one : many}`
+}
 </script>

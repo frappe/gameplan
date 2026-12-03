@@ -102,7 +102,15 @@
             :editable="showCommentBox && !isDraftLoading"
             placeholder="Add a comment"
           />
-          <ErrorMessage :message="extractServerMessage(discardError || comments.insert.error)" />
+          <ErrorMessage
+            v-if="discardError || comments.insert.error"
+            :message="
+              errorText(
+                discardError || comments.insert.error,
+                'Could not save your reply. Try again.',
+              )
+            "
+          />
         </div>
       </div>
     </div>
@@ -122,7 +130,7 @@ import { GPActivity, GPComment } from '@/types/doctypes'
 import type { Space } from '@/data/spaces'
 import { useDraftSync } from '@/data/useDraftSync'
 import { refuseOffline } from '@/data/offline/requests'
-import { extractServerMessage } from '@/utils'
+import { errorText } from '@/utils'
 
 interface Props {
   doctype: string

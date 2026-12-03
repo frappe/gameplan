@@ -384,6 +384,15 @@ const shortcuts = computed((): CommandPaletteGroup[] => [
         // Matches the Communities settings tab: everyone browses it, to join or leave.
         condition: () => !sessionUser.isGuest,
       },
+      {
+        title: 'General',
+        name: 'settings-general',
+        icon: 'lucide-settings-2',
+        search: 'Settings General tasks pages administration',
+        aliases: ['tasks and pages', 'site settings'],
+        onClick: () => showSettingsDialog('General'),
+        condition: () => isGameplanAdmin(sessionUser),
+      },
     ].filter((item) => (item.condition ? item.condition() : true)),
   },
   {

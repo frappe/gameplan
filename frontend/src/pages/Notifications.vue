@@ -15,22 +15,6 @@
         Mark all as read
       </Button>
     </div>
-  </PageHeader>
-
-  <div class="body-container" :style="{ '--toolbar-height': `${toolbarHeight}px` }">
-    <div
-      ref="toolbarEl"
-      class="sticky top-0 z-30 -mx-3 flex flex-wrap items-center gap-3 bg-surface-base px-7 pb-3 pt-4 sm:-mx-5 sm:flex-nowrap sm:px-8 sm:pt-5"
-    >
-      <TabButtons class="shrink-0" :options="tabOptions" v-model="activeTab" />
-      <div
-        v-if="reserveFilters"
-        :class="!showFilters && 'invisible'"
-        class="-mx-4 w-[calc(100%+2rem)] overflow-x-auto px-4 py-0.5 sm:mx-0 sm:ms-auto sm:w-auto sm:min-w-0 sm:px-0"
-      >
-        <NotificationFilters class="w-max" />
-      </div>
-    </div>
 
     <template v-if="isInitialLoading">
       <ListRowSkeleton
@@ -42,7 +26,7 @@
     </template>
 
     <LoadError
-      v-else-if="activeList.error && !notifications?.length && !loadFailure"
+      v-else-if="activeList.error && !notifications?.length"
       class="mx-4 sm:mx-3"
       :message="errorText(activeList.error, 'Could not load notifications.')"
       @retry="activeList.reload()"
@@ -66,6 +50,14 @@
             size="2xl"
             :user="notification.from_user"
             v-else-if="notification.from_user && showAvatar(notification)"
+          />
+          <BadgeMedallion
+            v-else-if="notification.type === 'Badge' && notification.badge_family"
+            size="md"
+            :tooltip="false"
+            :family="notification.badge_family"
+            :tier="notification.badge_tier || 'Bronze'"
+            :title="notification.badge_title || ''"
           />
           <div
             class="grid size-10 place-items-center rounded-[8px] bg-surface-gray-2 group-hover:bg-surface-base"
@@ -190,8 +182,8 @@ import { List, ListRow, ListCell } from 'frappe-ui/list'
 import EmptyStateBox from '@/components/EmptyStateBox.vue'
 import LoadError from '@/components/LoadError.vue'
 import ListRowSkeleton from '@/components/ListRowSkeleton.vue'
-import LoadError from '@/components/LoadError.vue'
 import OfflineContentFallback from '@/components/OfflineContentFallback.vue'
+import BadgeMedallion from '@/components/Badges/BadgeMedallion.vue'
 import ReactionFaceIcon from '@/components/ReactionFaceIcon.vue'
 import ReactorAvatars from '@/components/ReactorAvatars.vue'
 import UserAvatarWithHover from '@/components/UserAvatarWithHover.vue'
@@ -201,34 +193,24 @@ import { getSpace } from '@/data/spaces'
 import { useLoadFailure } from '@/data/loadFailure'
 import { isOnline } from '@/data/online'
 import { refuseOffline } from '@/data/offline/requests'
-import NotificationFilters from '@/components/NotificationFilters.vue'
-import NotificationListRow from '@/components/NotificationListRow.vue'
-import { dayLabel, errorText } from '@/utils'
-import {
-  hasActiveNotificationFilters,
-  notificationDateBounds,
-  notificationFilters,
-  notificationListFilters,
-} from '@/data/notificationFilters'
-import {
-  type NotificationRow,
-  notificationLocation,
-  onRemoteNotificationChange,
-  rememberNotificationRows,
-  unreadNotifications,
-} from '@/data/notifications'
 import { useSessionUser } from '@/data/users'
+import type { BadgeTier } from '@/data/badges'
 import type { GPNotification } from '@/types/doctypes'
 import { errorText, fullTimestamp, plainInstant, relativeTimestamp } from '@/utils'
 
 type ActiveTab = 'Unread' | 'Read'
 
-type NotificationRow = GPNotification
+// get_notifications adds the badge's family, tier and title to Badge rows.
+type NotificationRow = GPNotification & {
+  badge_family?: string
+  badge_tier?: BadgeTier
+  badge_title?: string
+}
 
 const activeTab = ref<ActiveTab>('Unread')
 const sessionUser = useSessionUser()
 
-const notificationFields = [
+const notificationFields: (keyof NotificationRow)[] = [
   'name',
   'from_user',
   'reacted_by',
@@ -243,35 +225,8 @@ const notificationFields = [
   'task',
   'project',
   'team',
-  // The server adds the badge's family, tier and title to Badge rows.
   'badge',
-] as const
-
-const filtersChangedSinceLoad = ref(false)
-watch(notificationFilters, () => (filtersChangedSinceLoad.value = true), { deep: true })
-
-const FILTERS_FROM = 5
-const readNotificationCount = useCall<number, { doctype: string; filters: string }>({
-  url: '/api/v2/method/frappe.client.get_count',
-  params: {
-    doctype: 'GP Notification',
-    filters: JSON.stringify({ to_user: sessionUser.name, read: 1 }),
-  },
-  cacheKey: ['Read Notification Count', sessionUser.name],
-})
-function hasEnoughForFilters(count: number | null | undefined) {
-  return hasActiveNotificationFilters.value || (count ?? FILTERS_FROM) >= FILTERS_FROM
-}
-const showFilters = computed(() =>
-  hasEnoughForFilters(
-    activeTab.value === 'Unread' ? unreadNotifications.data : readNotificationCount.data,
-  ),
-)
-const reserveFilters = computed(
-  () =>
-    hasEnoughForFilters(unreadNotifications.data) ||
-    hasEnoughForFilters(readNotificationCount.data),
-)
+]
 
 const unreadNotificationList = useNotificationList(0, 'Unread Notifications')
 const readNotificationList = useNotificationList(1, 'Read Notifications')
@@ -369,6 +324,8 @@ function markAsRead(name: string) {
 }
 
 function notificationRoute(notification: NotificationRow): RouteLocationRaw | null {
+  if (notification.type === 'Trust Level') return { name: 'MySubmissions' }
+  if (notification.type === 'Badge') return { name: 'Badges' }
   if (notification.discussion) {
     return {
       name: 'Discussion',
@@ -400,6 +357,9 @@ function notificationRoute(notification: NotificationRow): RouteLocationRaw | nu
 
 function notificationIcon(notification: NotificationRow) {
   if (notification.type === 'Rich Quote') return 'lucide-text-quote'
+  if (notification.type === 'Trust Level') return 'lucide-award'
+  if (notification.type === 'Moderation') return 'lucide-shield'
+  if (notification.type === 'Badge') return 'lucide-medal'
   return 'lucide-at-sign'
 }
 
@@ -480,7 +440,10 @@ function shortTimestamp(timestamp: string) {
 }
 
 function showAvatar(notification: NotificationRow) {
-  return Boolean(notification.from_user && notification.type !== 'Reaction')
+  return Boolean(
+    notification.from_user &&
+    !['Reaction', 'Trust Level', 'Moderation', 'Badge'].includes(notification.type),
+  )
 }
 
 /** The people who reacted, newest first. The list API returns the JSON field as text. */
@@ -510,9 +473,11 @@ function useNotificationList(read: 0 | 1, cacheKey: string) {
   return useList<NotificationRow>({
     doctype: 'GP Notification',
     url: '/api/v2/method/gameplan.api.get_notifications',
-    filters: () => ({ to_user: sessionUser.name, read, ...notificationListFilters() }),
-    fields: [...notificationFields],
-    orderBy: 'last_event_at desc',
+    filters: () => ({ to_user: sessionUser.name, read }),
+    fields: notificationFields,
+    // `modified desc`, not `creation desc`: a reaction notification is a single row that
+    // gets re-lit in place, and `modified` is the time of its newest reaction.
+    orderBy: 'modified desc',
     // The page has no pagination control, so the window has to be wide enough to hold a
     // realistic backlog. `useList.reload()` refetches at the current offset and appends,
     // which makes a "load more" button unsafe on a list that mark-as-read reloads.

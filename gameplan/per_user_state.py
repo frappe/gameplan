@@ -3,12 +3,13 @@
 
 """Row-level access control for the doctypes that hold per-user state.
 
-GP Notification, GP Project Visit, GP Discussion Visit, GP Pinned Project and GP
-Followed Project each store one row per user, and each grants Gameplan Member and
-Gameplan Guest read and write with `if_owner` unset (the last two also grant
-`delete`). Role permissions do not tie a row to its user, so the hooks below limit
-every read, write and delete of a row to the user it belongs to, including through
-the generic `/api/v2/document/<doctype>` API.
+GP Notification, GP Project Visit, GP Discussion Visit, GP Pinned Project, GP Followed
+Project, GP Discussion Subscription, GP Space Subscription and GP Away Period each store
+one row per user, and each grants Gameplan Member and Gameplan Guest read and write with
+`if_owner` unset (pins, follows and the two subscription doctypes also grant `delete`).
+Role permissions do not tie a row to its user, so the hooks below limit every read, write
+and delete of a row to the user it belongs to, including through the generic
+`/api/v2/document/<doctype>` API.
 
 `if_owner` cannot express this rule. For GP Notification the row's `owner` is the
 person who *triggered* it (the mentioner), while the row belongs to `to_user` — so

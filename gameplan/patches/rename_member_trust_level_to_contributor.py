@@ -34,5 +34,3 @@ def execute():
 		frappe.db.set_value(
 			"GP Moderation Log", {field: "Member"}, field, "Contributor", update_modified=False
 		)
-	if frappe.db.get_single_value("GP Settings", "direct_message_role") == "Member trust level and up":
-		frappe.db.set_single_value("GP Settings", "direct_message_role", "Contributor trust level and up")

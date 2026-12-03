@@ -219,6 +219,7 @@ doc_events = {
 		"after_insert": [
 			"gameplan.new_user_limits.record_first_day_post",
 			"gameplan.approval_policy.record_accepted",
+			"gameplan.activity_counts.refresh_owner_counts",
 			"gameplan.trust_levels.check_after_post",
 		],
 		"after_delete": "gameplan.activity_counts.refresh_owner_counts",
@@ -251,7 +252,6 @@ doc_events = {
 			"gameplan.approval_policy.record_accepted",
 			"gameplan.trust_levels.check_after_post",
 		],
-		"on_update": "gameplan.activity_counts.refresh_reply_counts",
 		"after_delete": "gameplan.activity_counts.refresh_owner_counts",
 	},
 	"GP Reaction": {
@@ -281,6 +281,7 @@ doc_events = {
 			"gameplan.restrictions.clear_state",
 			"gameplan.trust_levels.delete_user_rows",
 			"gameplan.badges.on_user_trash",
+			"gameplan.site_settings.drop_memberships",
 		],
 		"on_update": [
 			"gameplan.gameplan.doctype.gp_user_profile.gp_user_profile.on_user_update",
@@ -327,9 +328,6 @@ scheduler_events = {
 		"gameplan.trust_levels.nightly",
 		"gameplan.badges.engine.nightly",
 	],
-	# Every five minutes, not hourly: the mail is still hourly inside a user's active hours,
-	# but the closing mail has to go out as the hours end (notifications/delivery.py).
-	"cron": {"*/5 * * * *": ["gameplan.notifications.delivery.send_batches"]},
 }
 
 # scheduler_events = {

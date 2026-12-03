@@ -60,7 +60,7 @@
                 v-if="(activeFilters[type]?.length ?? 0) < (selectAllValues[type]?.length ?? 0)"
                 variant="ghost"
                 size="sm"
-                class="ml-auto"
+                class="ms-auto"
                 @click="updateFilter(type, selectAllValues[type] ?? [])"
               >
                 Select All
@@ -73,6 +73,7 @@
             <div class="flex w-max gap-2 items-center *:shrink-0">
               <!-- Authors Filter -->
               <MultiSelect
+                v-if="!publicVisitor"
                 :options="authorOptions"
                 v-model:query="filterQueries.owner"
                 :filterable="false"
@@ -178,23 +179,9 @@
                 </template>
               </MultiSelect>
 
-              <!-- Document Type Filter -->
-              <MultiSelect
-                variant="outline"
-                :options="doctypesFilterOptions"
-                :model-value="activeFilters.doctype || []"
-                @update:model-value="(values) => updateFilter('doctype', values)"
-                placeholder="Type"
-              >
-                <template #item-suffix="{ item }">
-                  <span v-if="(item.count ?? 0) > 0" class="text-xs text-ink-gray-5">{{
-                    item.count
-                  }}</span>
-                </template>
-              </MultiSelect>
-
               <!-- Tags Filter -->
               <MultiSelect
+                v-if="!publicVisitor"
                 variant="outline"
                 :options="tagOptions"
                 v-model:query="filterQueries.tags"
@@ -250,10 +237,19 @@
                     {{ visibleSearchResults.length === 1 ? 'match' : 'matches' }} ({{
                       searchResponse.summary.duration
                     }}s)
-                    <span v-if="activeFilterCount">
+                    <template v-if="activeFilterCount">
                       •
                       {{ activeFilterCount === 1 ? '1 filter' : `${activeFilterCount} filters` }}
-                    </span>
+                    </template>
+                    <template v-if="activeFilterCount || sortBy">
+                      <Button
+                        class="ms-1"
+                        variant="ghost"
+                        size="xs"
+                        label="Reset"
+                        @click="clearFilters"
+                      />
+                    </template>
                   </p>
                   <p v-if="searchResponse.summary.corrected_query" class="text-ink-gray-6">
                     <span class="text-ink-gray-5">Searched for:</span>
@@ -354,7 +350,7 @@
                   <div
                     v-if="item.content"
                     v-censor-dust
-                    class="mt-1 text-p-base text-ink-gray-6 line-clamp-2"
+                    class="mt-1.5 line-clamp-3 text-p-base text-ink-gray-6"
                     v-html="censorHtml(trimBeforeMatch(item.content))"
                   ></div>
                 </div>
@@ -395,6 +391,9 @@ import { useNewDoc } from 'frappe-ui'
 import { List, ListCell, ListRow } from 'frappe-ui/list'
 import { GPSearchFeedback } from '@/types/doctypes'
 import { useSessionUser, useUser, useUserSearch } from '@/data/users'
+import EmptyStateBox from '@/components/EmptyStateBox.vue'
+import LoadError from '@/components/LoadError.vue'
+import { errorText, fullTimestamp, relativeTimestamp } from '@/utils'
 import UserAvatarWithHover from '@/components/UserAvatarWithHover.vue'
 import { discussionSortChoices } from '@/data/discussionSort'
 import { useGroupedSpaceOptions } from '@/data/groupedSpaces'

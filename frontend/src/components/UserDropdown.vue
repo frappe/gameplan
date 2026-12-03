@@ -62,24 +62,18 @@ const dropdownItems = computed(() => [
     condition: () => tasksAndPagesEnabled.value,
   },
   {
+    icon: 'lucide-clipboard-check',
+    label: 'My submissions',
+    condition: () => !isAnonymousVisitor(),
+    route: { name: 'MySubmissions' },
+  },
+  {
     icon: 'lucide-sparkles',
     label: "What's new",
     onClick: openChangelog,
     slots: {
       suffix: () => (hasUnseenEntries.value ? h(UnseenDot) : null),
     },
-  },
-  {
-    icon: 'lucide-clipboard-check',
-    label: 'My submissions',
-    condition: () => !isAnonymousVisitor(),
-    route: { name: 'MySubmissions' },
-  },
-  {
-    icon: 'lucide-clipboard-check',
-    label: 'My submissions',
-    condition: () => !isAnonymousVisitor(),
-    route: { name: 'MySubmissions' },
   },
   {
     icon: 'lucide-settings',

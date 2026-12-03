@@ -712,6 +712,7 @@ def member_levels(level: str = "", query: str = "", after: str = ""):
 	require_admin()
 	Profile, User, Level = (frappe.qb.DocType(dt) for dt in ("GP User Profile", "User", "GP Trust Level"))
 	admins = admin_users()
+	full_name = fn.IfNull(User.full_name, "")
 	rows = (
 		frappe.qb.from_(Profile)
 		.join(User)
@@ -770,7 +771,7 @@ def level_condition(user, level):
 
 
 @frappe.whitelist(methods=["POST"])
-def user_levels(users):
+def user_levels(users: list[str] | str):
 	"""Return the stored level of each listed user, up to 100. Global admins only."""
 	from gameplan.api import USER_INFO_BATCH_LIMIT
 

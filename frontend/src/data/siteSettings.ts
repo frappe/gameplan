@@ -7,9 +7,7 @@ export interface SiteSettings {
   default_quick_reactions: string[]
   tags_enabled: boolean
   polls_enabled: boolean
-  direct_messages_enabled: boolean
   search_enabled: boolean
-  can_start_conversations: boolean
   can_invite_people: boolean
   min_title_length: number
   max_title_length: number
@@ -26,9 +24,7 @@ export const siteSettings = reactive<SiteSettings>({
   default_quick_reactions: [],
   tags_enabled: true,
   polls_enabled: true,
-  direct_messages_enabled: true,
   search_enabled: true,
-  can_start_conversations: true,
   can_invite_people: false,
   min_title_length: 0,
   max_title_length: 0,

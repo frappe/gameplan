@@ -7,7 +7,6 @@ from unittest.mock import patch
 
 import frappe
 
-from gameplan import direct_messages as dm
 from gameplan.api import invite_by_email, search_sqlite
 from gameplan.public_access import PUBLIC_ACCESS_CONFIG_KEY
 from gameplan.site_settings import check_email_domain, get_settings, save_setting, save_settings
@@ -182,13 +181,6 @@ class TestFeatureSwitches(SiteSettingsTestCase):
 				frappe.ValidationError, create_discussion, "Member invents", self.space, content=new_tag
 			)
 
-	def test_direct_messages_off(self):
-		for user in (self.member, self.second_member):
-			frappe.db.set_value("GP User Profile", {"user": user.name}, "direct_messages_enabled", 1)
-		self.configure(direct_messages_enabled=0)
-		with self.as_user(self.member):
-			self.assertRaises(frappe.PermissionError, dm.send_message, "Hi", to=self.second_member.name)
-
 	def test_search_off(self):
 		self.configure(search_enabled=0)
 		with self.as_user(self.member):
@@ -229,10 +221,16 @@ class TestSignupAndJoining(SiteSettingsTestCase):
 			frappe.db.exists("GP Member", {"parenttype": "GP Team", "parent": community.name, "user": email})
 		)
 
+	def new_account(self, email, role):
+		user = frappe.get_doc(doctype="User", email=email, first_name="New", send_welcome_email=0)
+		user.insert(ignore_permissions=True)
+		user.add_roles(role)
+		return user
+
 	def test_a_member_made_outside_invitations_still_joins_the_defaults(self):
 		chosen = create_community("Desk Chosen Community")
 		self.configure(default_communities=[chosen.name])
-		create_user("desk-made@example.com", "Desk Made", role="Gameplan Member")
+		self.new_account("desk-made@example.com", "Gameplan Member")
 		self.assertTrue(self.joined(chosen, "desk-made@example.com"))
 
 	def test_joining_happens_once_when_the_role_is_first_given(self):
@@ -249,5 +247,14 @@ class TestSignupAndJoining(SiteSettingsTestCase):
 	def test_guests_do_not_join_the_defaults(self):
 		chosen = create_community("Guest Chosen Community")
 		self.configure(default_communities=[chosen.name])
-		create_user("new-guest@example.com", "New Guest", role="Gameplan Guest")
+		self.new_account("new-guest@example.com", "Gameplan Guest")
 		self.assertFalse(self.joined(chosen, "new-guest@example.com"))
+
+	def test_deleting_an_account_leaves_its_communities(self):
+		chosen = create_community("Leaving Chosen Community")
+		self.configure(default_communities=[chosen.name])
+		user = self.new_account("leaving@example.com", "Gameplan Member")
+		self.assertTrue(self.joined(chosen, user.name))
+		frappe.delete_doc("User", user.name, ignore_permissions=True)
+		self.assertFalse(self.joined(chosen, user.name))
+		chosen.reload().save(ignore_permissions=True)

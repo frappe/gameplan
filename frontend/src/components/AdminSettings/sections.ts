@@ -428,21 +428,6 @@ export const adminSections: AdminSection[] = [
             description: 'Add polls to discussions',
           },
           {
-            key: 'direct_messages_enabled',
-            label: 'Direct messages',
-            type: 'switch',
-            default: true,
-            description: 'Members still choose whether they receive them',
-          },
-          {
-            key: 'direct_message_role',
-            label: 'Who can start a conversation',
-            type: 'select',
-            default: 'All members',
-            options: ['All members', 'Level 1 and up', 'Level 2 and up', 'Community staff and up'],
-            parent: 'direct_messages_enabled',
-          },
-          {
             key: 'everyone_mention_role',
             label: 'Mention everyone',
             type: 'select',

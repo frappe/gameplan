@@ -1,6 +1,7 @@
 import type { Component } from 'vue'
 import type { AnyExtension } from '@tiptap/core'
 import { useFileUpload, type UploadedFile } from 'frappe-ui'
+import { SuggestionExtension } from 'frappe-ui/editor'
 import type { MediaUploadRequestOptions } from 'frappe-ui/editor'
 import RichQuoteNodeExtension from '@/components/RichQuoteExtension/rich-quote-node-extension'
 import QuoteBacklinkDecoration from '@/components/RichQuoteExtension/quote-backlink-decoration'
@@ -10,8 +11,6 @@ import MentionList, { type MentionItem } from '@/components/editor/MentionList.v
 import { searchUsers } from '@/data/users'
 import { tags as tagList } from '@/data/tags'
 import { siteSettings } from '@/data/siteSettings'
-import { loadDiscussionPreview } from '@/data/discussionPreviews'
-import { discussionHref, parseDiscussionUrl } from '@/utils/discussionLinks'
 
 // @-mention items: gameplan users plus an "Everyone" entry. The mention node stores
 // `id`/`label`; the suggestion command maps value→id, so we provide all three.

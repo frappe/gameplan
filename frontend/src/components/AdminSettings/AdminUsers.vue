@@ -152,9 +152,7 @@
     </div>
   </div>
 
-  <Dialog v-model:open="showInviteDialog">
-    <InvitePeople />
-  </Dialog>
+  <InvitePeople v-model:open="showInviteDialog" />
   <TrustLevelDialog
     v-if="target"
     :key="`${target.user}-${mode}`"

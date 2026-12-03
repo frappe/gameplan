@@ -64,7 +64,7 @@ class PublicGameplanSearch(GameplanSearch):
 		if len(query.split()) > MAX_QUERY_WORDS:
 			frappe.throw("Search must contain at most 12 words.")
 		filters = self.validate_filters(filters)
-		if len(query) < 2 or not self.index_exists():
+		if (len(query) < 2 and not (not query and filters)) or not self.index_exists():
 			return self._empty_search_result(title_only, filters)
 
 		effective_filters = {
@@ -159,8 +159,8 @@ class PublicGameplanSearch(GameplanSearch):
 					"name": result["name"],
 					"project": str(row.project),
 					"team": row.team,
-					"title": highlight_text(result.get("title")),
-					"content": highlight_text(result.get("content")),
+					"title": result.get("title") or "",
+					"content": result.get("content") or "",
 					"modified": result["modified"],
 					"author": authors.get(row.owner, ""),
 					"reference_doctype": result.get("reference_doctype"),

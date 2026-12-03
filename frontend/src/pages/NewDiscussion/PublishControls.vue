@@ -68,6 +68,8 @@ const {
   author,
   deleteDraft,
   canPublish,
+  pollReady,
+  uploading,
   postingWait,
   postingMessage,
 } = useNewDiscussionContext()

@@ -12,9 +12,9 @@ import {
 import { session } from './session'
 import { onSocketEvent } from '@/socket'
 import { isAnonymousVisitor } from '@/utils/publicAccess'
-import { getSessionUserFromCookie } from '@/utils/sessionCookie'
+import { sessionUserFromCookie } from '@/utils/sessionCookie'
 
-export type EmailDigestFrequency = 'Off' | 'Weekly' | 'Fortnightly' | 'Monthly'
+export type EmailDigestFrequency = 'Off' | 'Weekly'
 export type EmailDigestDayOfWeek =
   | 'Monday'
   | 'Tuesday'
@@ -95,14 +95,13 @@ function mergeUserInfo(user: UserInfo) {
     setCommunityOrder(user.community_order)
     loadPinnedSpaces(user.pinned_spaces, user.user_profile)
     loadQuickReactionSlots(user.quick_reaction_emojis, user.user_profile)
-    loadNotificationPreferences(user)
     loadSidebarPreferences(user)
   }
 }
 
 export let users = useCall<UserInfo[], { user: string | null }>({
   url: '/api/v2/method/gameplan.api.get_user_info',
-  params: () => ({ user: getSessionUserFromCookie() }),
+  params: () => ({ user: sessionUserFromCookie() }),
   cacheKey: 'SessionUser',
   initialData: [],
   transform(data) {

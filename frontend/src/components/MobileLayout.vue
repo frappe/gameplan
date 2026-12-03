@@ -18,26 +18,6 @@
           :active="activeRoute.name === 'Notifications'"
         />
         <MobileNavItem
-          v-if="messagesEnabled()"
-          label="Messages"
-          :route="{ name: 'Messages' }"
-          :active="route.name === 'Messages'"
-        >
-          <template #default="{ active }">
-            <span class="relative">
-              <span
-                class="lucide-message-circle block size-6"
-                :class="active ? 'text-ink-gray-8' : 'text-ink-gray-5'"
-                aria-hidden="true"
-              />
-              <span
-                v-if="unreadConversations"
-                class="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-surface-gray-7"
-              />
-            </span>
-          </template>
-        </MobileNavItem>
-        <MobileNavItem
           v-if="siteSettings.search_enabled"
           label="Search"
           icon="lucide-search"

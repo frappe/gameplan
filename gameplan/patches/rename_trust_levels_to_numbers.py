@@ -16,10 +16,6 @@ LEVELS = {
 	"Leader": "Level 4",
 }
 ACTIONS = {"Regular Promotion": "Level 3 Promotion", "Regular Demotion": "Level 3 Demotion"}
-DIRECT_MESSAGE_ROLES = {
-	"Basic trust level and up": "Level 1 and up",
-	"Contributor trust level and up": "Level 2 and up",
-}
 
 
 def execute():
@@ -33,9 +29,6 @@ def execute():
 			frappe.db.set_value("GP Moderation Log", {field: old}, field, new, update_modified=False)
 	for old, new in ACTIONS.items():
 		frappe.db.set_value("GP Moderation Log", {"action": old}, "action", new, update_modified=False)
-	role = frappe.db.get_single_value("GP Settings", "direct_message_role")
-	if role in DIRECT_MESSAGE_ROLES:
-		frappe.db.set_single_value("GP Settings", "direct_message_role", DIRECT_MESSAGE_ROLES[role])
 	frappe.clear_cache(doctype="GP Settings")
 
 

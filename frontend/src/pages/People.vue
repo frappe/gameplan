@@ -13,7 +13,7 @@
               size="md"
               icon="lucide-user-plus"
               label="Invite"
-              @click="$router.push({ name: 'AdminSettings', query: { tab: 'users' } })"
+              @click="showInviteDialog = true"
             />
           </template>
         </PageHeaderMobile>
@@ -23,7 +23,13 @@
         </PageHeader>
         <div class="mx-auto w-full body-container pt-6">
           <div class="flex items-center justify-between">
-            <h2 class="text-2xl-semibold text-ink-gray-7">{{ memberCount }} members</h2>
+            <!-- The count waits for the list: "0 members" while loading reads as an empty site. -->
+            <h2 class="text-2xl-semibold text-ink-gray-7">
+              <template v-if="phase !== 'loading' && phase !== 'failed'">
+                {{ memberCount }} {{ memberCount === 1 ? 'member' : 'members' }}
+              </template>
+              <template v-else>Members</template>
+            </h2>
             <div class="flex items-center gap-2">
               <Select
                 class="shrink-0 !w-fit"
@@ -46,11 +52,10 @@
                 v-if="siteSettings.can_invite_people"
                 class="hidden sm:inline-flex"
                 variant="solid"
-                icon-left="lucide-user-plus-2"
-                @click="$router.push({ name: 'AdminSettings', query: { tab: 'users' } })"
-              >
-                Invite
-              </Button>
+                icon-left="lucide-user-plus"
+                label="Invite"
+                @click="showInviteDialog = true"
+              />
             </div>
           </div>
           <div class="sm:hidden mt-4">
@@ -264,13 +269,7 @@
               </ListRow>
             </List>
 
-            <ErrorMessage class="mt-2" :message="extractServerMessage(people.error)" />
-            <EmptyStateBox v-if="isEmpty" class="mt-2">
-              <span class="lucide-users mb-1 size-7 text-ink-gray-4" aria-hidden="true" />
-              {{ search ? 'No members match your search' : 'No members yet' }}
-            </EmptyStateBox>
-
-            <div class="p-3" v-if="people.hasNextPage">
+            <div class="p-3" v-if="phase === 'rows' && people.hasNextPage">
               <Button @click="people.next" :loading="people.loading"> Load more </Button>
             </div>
           </div>
@@ -306,7 +305,6 @@ import {
   type PeopleSortField,
 } from '@/data/people'
 import { revalidateOnReconnect } from '@/data/offline/resources'
-import { extractServerMessage } from '@/utils'
 import OfflineContentFallback from '@/components/OfflineContentFallback.vue'
 import EmptyStateBox from '@/components/EmptyStateBox.vue'
 import ListRowSkeleton from '@/components/ListRowSkeleton.vue'

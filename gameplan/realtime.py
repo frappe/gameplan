@@ -67,21 +67,6 @@ def notify_notification_counts_refresh(users):
 		notify_notification_count_changed(user, force_refresh=True)
 
 
-def notify_notification_changed(user: str, notification=None):
-	"""Tell one user that a notification of theirs was written, merged or read.
-
-	Each user's own count is one query, so thousands of users get one broadcast instead."""
-	users = {user for user in users if user}
-	if len(users) > BROADCAST_ABOVE:
-		message = {"count": None, "force_refresh": True}
-		realtime.publish_realtime(
-			NOTIFICATION_COUNT_CHANGED, message=message, room=realtime.get_website_room(), after_commit=True
-		)
-		return
-	for user in users:
-		notify_notification_count_changed(user, force_refresh=True)
-
-
 def notify_notification_count_changed(user: str, *, force_refresh=False):
 	"""Tell one user that their unread notification count moved, and what it now is.
 
@@ -122,8 +107,8 @@ def unread_notification_count(user: str) -> int:
 	return rows[0][0] if rows else 0
 
 
-def notify_users_changed():
-	"""Tell every open session that the shared user list changed (name, avatar, role).
+def notify_users_changed(profile: str):
+	"""Tell every open session that one person's name, avatar or role changed.
 
 	Broadcast rather than per-user on purpose: a profile edit changes what *other* people
 	render, so telling only the editor — as the old `refetch_resource("Users")` call did,
@@ -133,4 +118,9 @@ def notify_users_changed():
 	and Gameplan members are Website Users, so a plain roomless broadcast would reach
 	nobody here. Every socket joins the website room.
 	"""
-	realtime.publish_realtime(USERS_CHANGED, room=realtime.get_website_room(), after_commit=True)
+	realtime.publish_realtime(
+		USERS_CHANGED,
+		{"profiles": [profile]},
+		room=realtime.get_website_room(),
+		after_commit=True,
+	)

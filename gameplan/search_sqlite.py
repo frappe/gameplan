@@ -41,13 +41,12 @@ SEARCH_FILTER_FIELDS = frozenset({"owner", "project", "team", "doctype", "tags"}
 LONG_FILTER_LIST = 500
 # Filter counts cover the newest rows a member can see, and are kept for a few minutes.
 FACET_SAMPLE_ROWS = 200_000
-FACET_CACHE_SECONDS = 300
 # A filter list longer than this is not usable, and the browser has to download all of it.
 FACET_MAX_OPTIONS = 1000
 MARK_START = "\x02"
 MARK_END = "\x03"
 FILTER_OPTIONS_CACHE_KEY = "gameplan:search_filter_options"
-FILTER_OPTIONS_CACHE_TTL = 600
+FILTER_OPTIONS_CACHE_TTL = 300
 AUTHOR_OPTION_LIMIT = 100
 
 
@@ -420,14 +419,14 @@ class GameplanSearch(SQLiteSearch):
 					filters["tags"] = ["LIKE", tag_filters]
 
 			if query:
-				result = super().search(query, title_only, filters)
+				response = super().search(query, title_only, filters)
 			elif not self._has_filters(filters) and not self._sort[0]:
 				# With no query, a filter or an explicit sort browses; neither returns nothing.
 				return self._empty_search_result(title_only, filters)
 			else:
 				if not self._sort[0]:
 					self._sort = self._parse_sort_by(DEFAULT_SORT_BY)
-				result = self._search_without_query(title_only, filters)
+				response = self._search_without_query(title_only, filters)
 			# The async index may still contain text removed by moderation.
 			if not (gameplan.is_anonymous() or gameplan.is_guest()):
 				from gameplan.moderation import filter_removed_search_results
@@ -442,12 +441,11 @@ class GameplanSearch(SQLiteSearch):
 				from gameplan.watched_word_payload import clean
 
 				response["results"] = clean(response["results"])
-			return response
 		finally:
 			del self._requested_projects
 			del self._sort
-		self._add_reference_titles(result.get("results", []))
-		return result
+		self._add_reference_titles(response.get("results", []))
+		return response
 
 	def _add_reference_titles(self, results):
 		"""Set `reference_title` on comment results: the title of the post the comment is on."""
@@ -645,16 +643,23 @@ class GameplanSearch(SQLiteSearch):
 			return None
 		spaces = hashlib.sha1(",".join(sorted(accessible_projects)).encode()).hexdigest()
 		key = f"{FILTER_OPTIONS_CACHE_KEY}:{self.db_name}:{spaces}"
+		if not self._facet_cache_enabled():
+			return self._count_filter_options(accessible_projects)
 		options = frappe.cache.get_value(key)
 		if options is None:
 			options = self._count_filter_options(accessible_projects)
 			frappe.cache.set_value(key, options, expires_in_sec=FILTER_OPTIONS_CACHE_TTL)
 		return options
 
-		cache_key = f"gameplan:search_facets:{frappe.session.user}"
-		if self._facet_cache_enabled() and (cached := frappe.cache.get_value(cache_key)):
-			return cached
+	def _index_documents(self, documents):
+		super()._index_documents(documents)
+		clear_filter_options_cache()
 
+	def remove_doc(self, doctype, docname):
+		super().remove_doc(doctype, docname)
+		clear_filter_options_cache()
+
+	def _count_filter_options(self, accessible_projects):
 		# Rows of removed discussions and their replies can outlive the removal in the index:
 		# replies stay indexed so a restore can reuse them. Index rows store names as numbers
 		# or text depending on the doctype, so compare them as text. Both lists go in as JSON,
@@ -702,13 +707,15 @@ class GameplanSearch(SQLiteSearch):
 			"doctypes": ranked(doctype_counts),
 			"tags": ranked(tag_counts),
 		}
-		if self._facet_cache_enabled():
-			frappe.cache.set_value(cache_key, options, expires_in_sec=FACET_CACHE_SECONDS)
 		return options
 
 	def _facet_cache_enabled(self):
 		# Tests change the index and read the counts straight away.
 		return not frappe.in_test
+
+
+def clear_filter_options_cache():
+	frappe.cache.delete_keys(FILTER_OPTIONS_CACHE_KEY)
 
 
 def content_fingerprint(title, content):

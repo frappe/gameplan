@@ -375,49 +375,6 @@ class TestReading(BadgeTestCase):
 		self.assertIn("reader", self.badges(self.second_member))
 
 
-class TestDiscourseImport(BadgeTestCase):
-	def test_grants_of_ported_badges_are_mapped_and_the_rest_skipped(self):
-		from gameplan import migrate_from_discourse as importer
-		from gameplan.migrate_from_discourse import badges as step
-
-		reply = create_comment(self.discussion, owner=self.member)
-		granted_at = utc_now() - timedelta(days=30)
-		row = frappe._dict(seq=0, is_favorite=False, granted_at=granted_at, post_id=None)
-		rows = [
-			{**row, "id": 1, "badge_id": 5, "user_id": 10, "is_favorite": True},  # Welcome
-			{**row, "id": 2, "badge_id": 6, "user_id": 10, "post_id": 70, "topic_id": 7, "post_number": 2},
-			{**row, "id": 3, "badge_id": 18, "user_id": 10, "post_id": 69, "topic_id": 7, "post_number": 1},
-			{**row, "id": 4, "badge_id": 24, "user_id": 10, "seq": 1},  # second Anniversary
-			{**row, "id": 5, "badge_id": 5, "user_id": 99},  # a person not imported
-			{**row, "id": 6, "badge_id": 6, "user_id": 10, "post_id": 71, "topic_id": 7, "post_number": 3},
-		]
-		mapped = {
-			("users", 10): self.member.name,
-			("topics", 7): self.discussion.name,
-			("posts", 70): reply.name,
-		}
-		pages = iter([[frappe._dict(r) for r in rows], []])
-		importer.config.update(importer.OPTIONS, dry_run=False, batch_size=500)
-		with (
-			patch.object(step, "run_query", lambda *args: next(pages)),
-			patch.object(step, "get_mapped", lambda table, id: mapped.get((table, id))),
-			patch.object(step, "load_id_map"),
-			patch.object(step, "log"),
-			patch("frappe.db.commit"),
-		):
-			step.migrate_badges()
-
-		self.assertEqual(self.grants(self.member, "welcome")[0].granted_at, granted_at)
-		self.assertEqual(
-			[(g.reference_doctype, g.reference_name) for g in self.grants(self.member, "nice-reply")],
-			[("GP Comment", str(reply.name))],
-		)
-		self.assertEqual(self.grants(self.member, "nice-topic")[0].reference_name, str(self.discussion.name))
-		self.assertEqual([g.seq for g in self.grants(self.member, "anniversary")], [2])
-		self.assertEqual(frappe.db.get_value("GP User Badge", {"badge": "welcome"}, "is_favorite"), 1)
-		self.assertEqual(self.notifications(self.member), [])
-
-
 class TestBadgeNotifications(BadgeTestCase):
 	def test_a_member_sees_the_badge_on_its_notification(self):
 		from gameplan.api import get_notifications

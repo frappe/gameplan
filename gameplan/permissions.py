@@ -838,7 +838,10 @@ def comment_query_conditions(user=None, **kwargs):
 
 
 def activity_query_conditions(user=None, **kwargs):
-	return referenced_content_query_conditions("GP Activity", user)
+	Activity = frappe.qb.DocType("GP Activity")
+	hide_references = criterion_sql(Activity.action != "Discussion Referenced")
+	conditions = referenced_content_query_conditions("GP Activity", user)
+	return f"({conditions}) and {hide_references}" if conditions else hide_references
 
 
 def referenced_content_query_conditions(doctype, user=None):
@@ -925,7 +928,60 @@ def bookmark_has_permission(doc, ptype="read", user=None, **kwargs):
 
 
 def activity_has_permission(doc, ptype="read", user=None, **kwargs):
-	return get_doc_value(doc, "action") != "Discussion Referenced"
+	"""An activity row is part of a discussion's or task's timeline: whoever can see that
+	discussion or task can see it. Rows are written by the server (HasActivity.log_activity)
+	and removed with their discussion or task, never edited by hand.
+	"""
+	user = user or frappe.session.user
+	if not hasattr(doc, "doctype"):
+		return True
+	if ptype in READ_PERMISSIONS:
+		return get_doc_value(doc, "action") != "Discussion Referenced" and can_view_content(user, doc)
+	if ptype == "delete":
+		return is_delete_cascade(doc) or is_global_admin(user)
+	if ptype in {"create", "write"}:
+		return is_global_admin(user)
+	return True
+
+
+def guest_access_query_conditions(user=None, **kwargs):
+	user = user or frappe.session.user
+	if is_global_admin(user):
+		return None
+	GuestAccess = frappe.qb.DocType("GP Guest Access")
+	criterion = GuestAccess.user == user
+	if not gameplan.is_guest(user):
+		criterion = (
+			criterion
+			| GuestAccess.project.isin(managed_project_query(user))
+			| GuestAccess.team.isin(community_admin_team_query(user))
+		)
+	return criterion_sql(criterion)
+
+
+def guest_access_has_permission(doc, ptype="read", user=None, **kwargs):
+	"""A guest's access to a space is visible to the guest and to the people who manage
+	that space or its community. Rows are added by accepting an invitation and removed
+	through GPProject.remove_guest / GPTeam.remove_guest_access.
+	"""
+	user = user or frappe.session.user
+	if not hasattr(doc, "doctype"):
+		return True
+	if ptype in READ_PERMISSIONS:
+		return get_doc_value(doc, "user") == user or can_manage_guest_access(user, doc)
+	if ptype == "delete":
+		return is_delete_cascade(doc) or can_manage_guest_access(user, doc)
+	if ptype in {"create", "write"}:
+		return is_global_admin(user)
+	return True
+
+
+def can_manage_guest_access(user, doc):
+	project = get_project_info(get_doc_value(doc, "project"))
+	if project:
+		return can_manage_space(user, project) or can_manage_community(user, project.team)
+	team = get_doc_value(doc, "team")
+	return bool(team) and can_manage_community(user, team)
 
 
 def content_project_query_conditions(doctype, user=None):

@@ -86,6 +86,7 @@ import UnseenDot from '@/components/Changelog/UnseenDot.vue'
 import { session } from '@/data/session'
 import { communities } from '@/data/communities'
 import { canModerateCommunity, isGlobalAdmin } from '@/utils/permissions'
+import { tasksAndPagesEnabled } from '@/data/tasksAndPages'
 import { useIsMobile } from '@/utils/useIsMobile'
 import { useTheme, type Theme } from '@/utils/useTheme'
 import { WINDOW_OPTIONS, offlineWindow } from '@/data/offlineDownloads'
@@ -156,8 +157,12 @@ const itemGroups = computed<MoreItemGroup[]>(() => {
     ...(badgesEnabled()
       ? [{ label: 'Badges', icon: 'lucide-medal', route: { name: 'Badges' } }]
       : []),
-    { label: 'Pages', icon: 'lucide-files', route: { name: 'MyPages' } },
-    { label: 'Tasks', icon: 'lucide-list-todo', route: { name: 'MyTasks' } },
+    ...(tasksAndPagesEnabled.value
+      ? [
+          { label: 'Pages', icon: 'lucide-files', route: { name: 'MyPages' } },
+          { label: 'Tasks', icon: 'lucide-list-todo', route: { name: 'MyTasks' } },
+        ]
+      : []),
     { label: 'People', icon: 'lucide-users-2', route: { name: 'People' } },
     {
       label: "What's new",
@@ -209,6 +214,11 @@ const itemGroups = computed<MoreItemGroup[]>(() => {
                 label: 'Emojis',
                 icon: 'lucide-smile-plus',
                 route: { name: 'SettingsTab', params: { tab: 'emojis' } },
+              },
+              {
+                label: 'General',
+                icon: 'lucide-settings-2',
+                route: { name: 'SettingsTab', params: { tab: 'general' } },
               },
               {
                 label: 'Manage users',

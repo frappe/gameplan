@@ -114,6 +114,7 @@ def _reset(scenario):
 
 def _delete_gameplan_data():
 	for doctype in frappe.get_all("DocType", filters={"module": "Gameplan"}, fields=["name", "issingle"]):
+		# A single doctype has no table of its own; its values live in Singles.
 		if doctype.issingle:
 			frappe.db.delete("Singles", {"doctype": doctype.name})
 			frappe.clear_cache(doctype=doctype.name)

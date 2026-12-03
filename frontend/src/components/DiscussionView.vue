@@ -204,41 +204,10 @@
               @change="onPostEditorChange"
             />
             <ErrorMessage
-              v-if="editingPost"
+              v-if="editingPost && postDiscardError"
               class="mt-2"
-              :message="extractServerMessage(postDiscardError)"
+              :message="errorText(postDiscardError, 'Could not discard your draft. Try again.')"
             />
-          </div>
-          <div v-if="highlightedReply && !editingPost" class="mt-6">
-            <div
-              ref="highlightCard"
-              class="cursor-pointer rounded-6 border border-outline-gray-2 bg-surface-gray-2/40 px-4 py-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-outline-gray-3 sm:px-5 sm:py-5"
-              role="button"
-              tabindex="0"
-              @click="commentsArea?.scrollToCommentById(highlightedReply.name)"
-              @keydown.enter.prevent="commentsArea?.scrollToCommentById(highlightedReply.name)"
-              @keydown.space.prevent="commentsArea?.scrollToCommentById(highlightedReply.name)"
-            >
-              <div class="flex items-center gap-3">
-                <span class="flex items-center gap-1.5 text-base-semibold text-ink-gray-9">
-                  <span class="lucide-badge-check h-4 w-4" />
-                  Accepted answer
-                </span>
-                <span class="ml-auto truncate text-sm text-ink-gray-5">
-                  by {{ $user(highlightedReply.highlighted_by).full_name }} &middot;
-                  {{ dayjsLocal(highlightedReply.highlighted_at).fromNow() }}
-                </span>
-              </div>
-              <div class="mt-4 flex items-center gap-2">
-                <UserAvatarWithHover size="sm" :user="highlightedReply.owner" />
-                <span class="text-sm-medium text-ink-gray-7">
-                  {{ $user(highlightedReply.owner).full_name }}
-                </span>
-              </div>
-              <div class="prose-v3 mt-3 max-w-none text-ink-gray-7">
-                <p class="!my-0 line-clamp-3">{{ highlightedReply.content }}</p>
-              </div>
-            </div>
           </div>
           <div class="mt-3" v-show="!editingPost">
             <Reactions
@@ -459,7 +428,6 @@ import {
 } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import {
-  dayjsLocal,
   PageHeaderMobile,
   PageHeader,
   Combobox,
@@ -1076,130 +1044,47 @@ const activityVersion = computed(
   () => `${discussion.doc?.modified}|${highlightedReply.value?.highlighted_at ?? ''}`,
 )
 
-// The page header takes over the bell and the menu once the post's own action row has
-// scrolled out of view (its sticky hold lasts only as long as the post). Editing the post
-// is done from the post, so the header menu drops Edit and Revisions.
-const postActionsRow = useTemplateRef<HTMLElement>('postActionsRow')
-const postActionsVisible = ref(true)
-useIntersectionObserver(postActionsRow, ([entry]) => {
-  postActionsVisible.value = entry?.isIntersecting ?? true
-})
-const showHeaderActions = computed(
-  () =>
-    !postActionsVisible.value && !props.readOnlyMode && Boolean(discussion.doc?.notification_state),
-)
-const HEADER_MENU_EXCLUDES = new Set(['Edit', 'Revisions'])
-const headerActions = computed(() =>
-  actions.value.filter((action) => !HEADER_MENU_EXCLUDES.has(action.label)),
-)
-
-const actions = computed(() => [
-  {
-    label: 'Report',
-    icon: 'lucide-flag',
-    onClick: () => {
-      showReport.value = true
-    },
-    condition: () => canReport(discussion.doc, space.value),
-  },
-  {
-    label: 'Slow mode',
-    icon: 'lucide-timer',
-    onClick: () => (showSlowMode.value = true),
-    condition: () => canModerateSpace(space.value, useSessionUser()),
-  },
-  {
-    label: 'Moderation history',
-    icon: 'lucide-history',
-    onClick: () =>
-      router.push({
+function moderateDiscussion(spam = false) {
+  const restore = !spam && Boolean(discussion.doc?.hidden_at || discussion.doc?.spam_removed_at)
+  const label = restore ? 'Restore discussion' : spam ? 'Delete spam' : 'Hide discussion'
+  const automatic = restore && Boolean(discussion.doc?.auto_hidden)
+  dialog.prompt({
+    title: label,
+    message: restore
+      ? automatic
+        ? 'Member reports hid this discussion automatically. Restoring it dismisses those reports, and it will not hide automatically again.'
+        : 'Make this discussion visible again?'
+      : 'This discussion and its replies will be unavailable to ordinary readers. You can restore it from Removed content.',
+    fields: restore
+      ? automatic
+        ? [{ name: 'reason', label: 'Note for the review', type: 'textarea' }]
+        : []
+      : [{ name: 'reason', label: 'Reason', type: 'textarea', required: true }],
+    confirmLabel: label,
+    onConfirm: async ({ values, close }) => {
+      await moderationCall(
+        `/api/v2/document/GP Discussion/${props.postId}/method/${
+          restore ? 'restore' : spam ? 'delete_spam' : 'hide'
+        }`,
+        restore ? { reason: values.reason || '' } : { reason: values.reason },
+      )
+      reloadDiscussionLists()
+      await discussion.reload()
+      close()
+      await router.push({
         name: 'CommunityModeration',
         params: { communityId: space.value?.team },
-        query: { tab: 'history', kind: 'discussion', target: String(discussion.doc?.name) },
-      }),
-    condition: () => canModerateSpace(space.value, useSessionUser()),
-  },
-  {
-    label:
-      discussion.doc?.hidden_at || discussion.doc?.spam_removed_at
-        ? 'Restore discussion'
-        : 'Hide discussion',
-    icon: 'lucide-eye-off',
-    onClick: () => moderateDiscussion(),
-    condition: () => canModerateSpace(space.value, useSessionUser()),
-  },
-  {
-    label: 'Delete spam',
-    icon: 'lucide-trash',
-    onClick: () => moderateDiscussion(true),
-    condition: () =>
-      canModerateSpace(space.value, useSessionUser()) && !discussion.doc?.spam_removed_at,
-  },
-  {
-    label: 'Edit',
-    icon: 'lucide-edit',
-    onClick: startEditingPost,
-    condition: () => canEditDiscussion.value,
-    hideInHeader: true,
-  },
-  {
-    label: 'Revisions',
-    icon: 'lucide-rotate-ccw',
-    onClick: () => (showRevisionsDialog.value = true),
-    hideInHeader: true,
-  },
-  {
-    label: 'References',
-    icon: 'lucide-corner-down-right',
-    onClick: () => (showBacklinksDialog.value = true),
-  },
-  {
-    label: 'Copy link',
-    icon: 'lucide-link',
-    onClick: copyLink,
-  },
-  {
-    label: 'Mark as unread',
-    icon: 'lucide-mail',
-    onClick: () => {
-      discussion.markAsUnread
-        .submit()
-        .then(() => {
-          if (discussion.doc?.project) {
-            refreshUnreadCountForProjects([discussion.doc.project])
-          }
-        })
-        .catch(() => {})
+        query: { tab: 'removed' },
+      })
     },
-  },
-  {
-    label: 'Bookmark',
-    icon: 'lucide-bookmark',
-    onClick: () => {
-      discussion.addBookmark
-        .submit()
-        .catch((error) => captureError(error, { action: 'add-bookmark', discussion: props.postId }))
-    },
-    condition: () => !discussion.doc?.is_bookmarked,
-  },
-  {
-    label: 'Pin discussion...',
-    icon: 'lucide-arrow-up-left',
-    condition: () => canMoveOrPinDiscussion.value && !discussion.doc?.pinned_at,
-    onClick: () => {
-      pinDialog.show = true
-    },
-  },
-  {
-    label: 'Unpin discussion...',
-    icon: 'lucide-arrow-down-left',
-    condition: () => canMoveOrPinDiscussion.value && !!discussion.doc?.pinned_at,
-    onClick: () => {
-      const pinScope = discussion.doc?.pin_scope
-      const scopeText =
-        pinScope === 'Category'
-          ? `This discussion is pinned across the ${communityTitle.value} community.`
-          : `This discussion is pinned in ${space.value?.title} only.`
+  })
+}
+
+const showReport = ref(false)
+
+function highlightComment(comment: string) {
+  discussion.highlightComment.submit({ comment })
+}
 
 function unhighlightComment(comment: string) {
   discussion.unhighlightComment.submit({ comment })
@@ -1284,6 +1169,8 @@ interface DiscussionAction {
   onClick: () => void
   condition?: () => boolean
   theme?: 'red'
+  /** Left out of the compact header bar, which has its own way in. */
+  hideInHeader?: boolean
 }
 
 // Grouped as everyday, management, then destructive. Items that open a dialog end in "…".
@@ -1334,11 +1221,6 @@ const actionGroups = computed<DiscussionAction[][]>(() => [
       hideInHeader: true,
     },
     {
-      label: 'References',
-      icon: 'lucide-corner-down-right',
-      onClick: () => (showBacklinksDialog.value = true),
-    },
-    {
       label: 'Move to',
       icon: 'lucide-folder-input',
       onClick: () => (discussionMoveDialog.show = true),
@@ -1367,14 +1249,14 @@ const actionGroups = computed<DiscussionAction[][]>(() => [
     {
       label:
         discussion.doc?.hidden_at || discussion.doc?.spam_removed_at
-          ? 'Restore discussion…'
-          : 'Hide discussion…',
+          ? 'Restore discussion'
+          : 'Hide discussion',
       icon: 'lucide-eye-off',
       onClick: () => moderateDiscussion(),
       condition: () => canModerateSpace(space.value, useSessionUser()),
     },
     {
-      label: 'Delete spam…',
+      label: 'Delete spam',
       icon: 'lucide-trash',
       theme: 'red',
       onClick: () => moderateDiscussion(true),

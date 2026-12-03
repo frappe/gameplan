@@ -42,71 +42,64 @@
           </TabList>
         </Tabs>
         <div :class="{ 'flex items-center gap-4 pb-3': asPage }">
-        <div v-if="!asPage" class="flex shrink-0 items-center gap-2 max-sm:hidden">
-          <Button
-            variant="subtle"
-            size="xs"
-            icon="lucide-chevron-left"
-            label="Back to communities"
-            @click="showCommunities"
-          />
-          <h2 class="min-w-0 truncate text-md-semibold text-ink-gray-8">
-            {{ selectedCommunity?.title || 'Community' }}
-          </h2>
-          <Select variant="ghost" v-if="selectedCommunity" :options="viewButtons" v-model="view" />
-        </div>
+          <div v-if="!asPage" class="flex shrink-0 items-center gap-2 max-sm:hidden">
+            <Button
+              variant="subtle"
+              size="xs"
+              icon="lucide-chevron-left"
+              label="Back to communities"
+              @click="showCommunities"
+            />
+            <h2 class="min-w-0 truncate text-md-semibold text-ink-gray-8">
+              {{ selectedCommunity?.title || 'Community' }}
+            </h2>
+            <Select
+              variant="ghost"
+              v-if="selectedCommunity"
+              :options="viewButtons"
+              v-model="view"
+            />
+          </div>
 
-        <!-- pb-3 on both controls keeps the gap to their sticky ListHeader,
+          <!-- pb-3 on both controls keeps the gap to their sticky ListHeader,
              which lives at the top of the scroll viewport in each list. -->
-        <CommunitySpacesListControls
-          v-if="selectedCommunity && view === 'spaces'"
-          :class="asPage ? 'min-w-0 flex-1' : 'mt-4 pb-3'"
-          :community-id="selectedCommunityId"
-          v-model:search="spaceSearch"
-          v-model:visibility-filter="spaceFilter"
-        >
-          <template #action>
-            <!-- Icon alone on phones, where the search needs the width. -->
-            <div class="flex shrink-0 items-center gap-2">
+          <CommunitySpacesListControls
+            v-if="selectedCommunity && view === 'spaces'"
+            :class="asPage ? 'min-w-0 flex-1' : 'mt-4 pb-3'"
+            :community-id="selectedCommunityId"
+            v-model:search="spaceSearch"
+            v-model:visibility-filter="spaceFilter"
+          >
+            <template #action>
+              <!-- Icon alone on phones, where the search needs the width. -->
+              <div class="flex shrink-0 items-center gap-2">
+                <Button
+                  v-if="canCreateSpace"
+                  :icon="isPhone ? 'lucide-plus' : undefined"
+                  :icon-left="isPhone ? undefined : 'lucide-plus'"
+                  label="New space"
+                  @click="openNewSpaceDialog"
+                />
+              </div>
+            </template>
+          </CommunitySpacesListControls>
+
+          <CommunityMembersListControls
+            v-if="selectedCommunity && view === 'members'"
+            :class="asPage ? 'min-w-0 flex-1' : 'mt-4 pb-3'"
+            v-model:search="memberSearch"
+          >
+            <template #action>
               <Button
-                v-if="liveSpaces.length && !asPage"
-                :icon="isPhone ? notifyAllIcon : undefined"
-                :icon-left="isPhone ? undefined : notifyAllIcon"
-                :label="allSpacesNotifying ? 'Disable all' : 'Notify all'"
-                @click="
-                  setSpaceNotifications(
-                    liveSpaces.map((space) => space.name),
-                    !allSpacesNotifying,
-                  )
-                "
-              />
-              <Button
-                v-if="canCreateSpace"
+                v-if="canManageSelectedCommunity"
                 :icon="isPhone ? 'lucide-plus' : undefined"
                 :icon-left="isPhone ? undefined : 'lucide-plus'"
-                label="New space"
-                @click="openNewSpaceDialog"
+                label="Add members"
+                :disabled="Boolean(selectedCommunity.archived_at)"
+                @click="showAddMembers = true"
               />
-            </div>
-          </template>
-        </CommunitySpacesListControls>
-
-        <CommunityMembersListControls
-          v-if="selectedCommunity && view === 'members'"
-          :class="asPage ? 'min-w-0 flex-1' : 'mt-4 pb-3'"
-          v-model:search="memberSearch"
-        >
-          <template #action>
-            <Button
-              v-if="canManageSelectedCommunity"
-              :icon="isPhone ? 'lucide-plus' : undefined"
-              :icon-left="isPhone ? undefined : 'lucide-plus'"
-              label="Add members"
-              :disabled="Boolean(selectedCommunity.archived_at)"
-              @click="showAddMembers = true"
-            />
-          </template>
-        </CommunityMembersListControls>
+            </template>
+          </CommunityMembersListControls>
         </div>
       </template>
 
@@ -228,6 +221,7 @@ import {
   openCustomizeSidebarDialog,
   showCustomizeSidebarDialog,
 } from '@/components/AppRail/customizeSidebar'
+import { returnToSettingsEntry } from './overlayHistory'
 import { panelAsPage, panelOwnsPageHeader } from './index'
 import PanelHeader from './PanelHeader.vue'
 import PanelBody from './PanelBody.vue'
@@ -328,13 +322,6 @@ const canCreateSpace = computed(() =>
     !selectedCommunity.value.archived_at,
   ),
 )
-// No Community selected matches no Spaces.
-const { communitySpaces } = useCommunitySpaceData(() => selectedCommunityId.value ?? '')
-const liveSpaces = computed(() => communitySpaces.value.filter((space) => !space.archived_at))
-const allSpacesNotifying = computed(() =>
-  liveSpaces.value.every((space) => isSpaceNotifying(space.name)),
-)
-const notifyAllIcon = computed(() => (allSpacesNotifying.value ? 'lucide-bell-off' : 'lucide-bell'))
 
 function openCommunitySpaces(communityId: string) {
   router.push(communityRoute(communityId, 'spaces'))
@@ -345,7 +332,8 @@ function openCommunityMembers(communityId: string) {
 }
 
 function showCommunities() {
-  router.push(listRoute)
+  if (asPage) router.push(listRoute)
+  else returnToSettingsEntry({ name: 'SettingsTab', params: { tab: 'communities' } })
 }
 
 // Clear a community's search/filter state when entering, leaving, or switching

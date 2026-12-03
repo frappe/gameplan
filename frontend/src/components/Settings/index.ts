@@ -1,4 +1,5 @@
 import { ref, type Component, type InjectionKey } from 'vue'
+import type { RouteLocationRaw } from 'vue-router'
 import router from '@/router'
 import { isSettingsRoute } from './overlayHistory'
 

@@ -60,7 +60,12 @@ def get_boot():
 			# show; the server enforces each on its own.
 			"public_access_enabled": public_access_enabled(),
 			"signup_enabled": not cint(frappe.get_website_settings("disable_signup")),
+			# Shows the Badges pages and profile tab. Turning badges on or off takes a reload.
+			"badges_enabled": badges_enabled(),
 			"site_settings": boot_settings(),
+			"enable_tasks_and_pages": bool(
+				frappe.db.get_single_value("GP Settings", "enable_tasks_and_pages")
+			),
 		}
 	)
 

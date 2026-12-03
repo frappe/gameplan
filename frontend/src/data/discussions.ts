@@ -1,11 +1,11 @@
 import { type MaybeRefOrGetter, ref, watch } from 'vue'
 import { revalidateOnReconnect } from '@/data/offline/resources'
-import { type CacheKey, UseListOptions, useCall, useDoc, useList } from 'frappe-ui'
+import { type CacheKey, type UseListOptions, useCall, useDoc, useList } from 'frappe-ui'
 import { useDocumentVisibility } from '@vueuse/core'
 import { isAnonymousVisitor } from '@/utils/publicAccess'
 import { GPDiscussion } from '@/types/doctypes'
-import type { DiscussionNotificationState } from '@/data/notificationPreferences'
 import type { FeedType } from './discussionFeeds'
+import { createSharedDoc } from './sharedDoc'
 
 // Reload the feed when the tab is re-activated after sitting in the background
 // for at least this long, so new posts show up without a manual refresh.

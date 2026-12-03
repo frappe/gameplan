@@ -5,9 +5,7 @@
 import frappe
 from frappe.utils import get_fullname
 
-from gameplan.notifications import records
-from gameplan.notifications.resolver import bulk_discussion_states, discussion_of, is_muted
-from gameplan.permissions import _guest_users, _member_users, get_content_project, users_who_can_view_space
+from gameplan.permissions import _guest_users, _member_users, get_content_project, users_who_can_view_content
 from gameplan.utils import extract_mentions, extract_rich_quote_authors
 
 
@@ -50,10 +48,6 @@ class HasMentions:
 		request that created the discussion.
 		"""
 		audience = self._everyone_audience()
-		discussion = discussion_of(self)
-		if discussion:
-			states = bulk_discussion_states(audience, discussion)
-			audience = [user for user in audience if states.get(user) != "Mute"]
 		if audience:
 			frappe.enqueue(
 				"gameplan.mixins.mentions.write_everyone_notifications",
@@ -63,14 +57,13 @@ class HasMentions:
 				enqueue_after_commit=True,
 				now=frappe.in_test,
 			)
-		return set(audience)
 
 	def _everyone_audience(self):
 		"""The enabled users who joined this post's space, plus its guests, who can view it.
 
 		Same rule as _can_notify (author excluded, no one who cannot view the content),
 		resolved in bulk. The author is filtered out here, before the permission call:
-		users_who_can_view_space answers only "who can see it", and the author
+		users_who_can_view_content answers only "who can see it", and the author
 		trivially can.
 		"""
 		project = get_content_project(self)
@@ -81,7 +74,7 @@ class HasMentions:
 		if not joined:
 			return []
 		users = frappe.get_all("User", filters={"name": ["in", list(joined)], "enabled": 1}, pluck="name")
-		return users_who_can_view_space(sorted(users), project)
+		return users_who_can_view_content(sorted(users), self)
 
 	def _can_notify(self, user_email):
 		"""Nobody gets notified about their own post, or about content they cannot open.
@@ -105,9 +98,8 @@ class HasMentions:
 		return can_view_content(user_email, self)
 
 	def _notify_user(self, user_email, is_everyone=False, notification_type="Mention"):
-		"""Create a notification for a specific user, if they may be notified at all."""
 		if not self._can_notify(user_email):
-			return
+			return False
 		self._create_notification(user_email, is_everyone, notification_type)
 
 	def _create_notification(self, user_email, is_everyone=False, notification_type="Mention"):
@@ -118,20 +110,6 @@ class HasMentions:
 			type=notification_type,
 		)
 
-		if self.doctype == "GP Discussion":
-			values.discussion = self.name
-		elif self.doctype == "GP Task":
-			values.task = self.name
-			values.project = self.project
-		elif self.doctype == "GP Comment":
-			values.comment = self.name
-			if self.reference_doctype == "GP Discussion":
-				values.discussion = self.reference_name
-			elif self.reference_doctype == "GP Task":
-				values.task = self.reference_name
-				values.project = frappe.db.get_value("GP Task", self.reference_name, "project")
-
-		# Skip if notification already exists
 		if frappe.db.exists("GP Notification", values):
 			return
 

@@ -118,13 +118,6 @@ provide(
   profileUserKey,
   computed(() => profile.value?.user || ''),
 )
-const canBlock = computed(() => Boolean(profile.value) && !isOwnProfile.value && messagesEnabled())
-const canMessage = computed(
-  () =>
-    !isOwnProfile.value &&
-    messagesEnabled() &&
-    Boolean(profile.value && useUser(profile.value.user).direct_messages_enabled),
-)
 
 // A 404 or permission error is profileNotFound's; this is only for being offline.
 const profileLoadFailure = computed(() =>

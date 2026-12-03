@@ -14,8 +14,8 @@ from gameplan.mixins.mentions import HasMentions
 from gameplan.mixins.moderation import Moderatable
 from gameplan.mixins.reactions import HasReactions
 from gameplan.mixins.tags import HasTags
-from gameplan.notifications.resolver import notify_comment, subscribe_on_participation
 from gameplan.permissions import can_reply_when_closed, comment_query_conditions, content_has_permission
+from gameplan.poll_blocks import has_a_poll_that_stays, insert_poll, sync_poll_block
 from gameplan.public_payload import for_viewer
 from gameplan.utils import get_document_revisions, remove_empty_trailing_paragraphs
 from gameplan.utils.document import with_stored_document

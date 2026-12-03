@@ -77,6 +77,14 @@ class TestPublicSEO(GameplanTestCase):
 			with self.assertRaises(frappe.DoesNotExistError):
 				share_image(str(self.post.name))
 
+	def test_share_image_cannot_be_read_after_space_becomes_private(self):
+		with public_access(), self.as_request("/api/method/gameplan.share_cards.image", user="Guest"):
+			share_image(str(self.post.name))
+		self.space.set_visibility(VISIBILITY_MEMBER_ACCESS)
+		with public_access(), self.as_request("/api/method/gameplan.share_cards.image", user="Guest"):
+			with self.assertRaises(frappe.DoesNotExistError):
+				share_image(str(self.post.name))
+
 	def test_share_image_changes_when_public_content_changes(self):
 		before = self.page(discussion_path(self.post)).image_url
 		with public_access(), self.as_request("/api/method/gameplan.share_cards.image", user="Guest"):
@@ -130,38 +138,6 @@ class TestPublicSEO(GameplanTestCase):
 			self.assertEqual(Image.open(BytesIO(response.data)).size, (1200, 630))
 			with self.assertRaises(frappe.DoesNotExistError):
 				share_image(str(self.hidden.name))
-
-	def test_share_image_is_disabled_with_public_access(self):
-		with public_access(False), self.as_request("/api/method/gameplan.share_cards.image", user="Guest"):
-			with self.assertRaises(frappe.DoesNotExistError):
-				share_image(str(self.post.name))
-
-	def test_share_image_cannot_be_read_after_space_becomes_private(self):
-		with public_access(), self.as_request("/api/method/gameplan.share_cards.image", user="Guest"):
-			share_image(str(self.post.name))
-		self.space.set_visibility(VISIBILITY_MEMBER_ACCESS)
-		with public_access(), self.as_request("/api/method/gameplan.share_cards.image", user="Guest"):
-			with self.assertRaises(frappe.DoesNotExistError):
-				share_image(str(self.post.name))
-
-	def test_share_image_changes_when_public_content_changes(self):
-		before = self.page(discussion_path(self.post)).image_url
-		with public_access(), self.as_request("/api/method/gameplan.share_cards.image", user="Guest"):
-			first = share_image(str(self.post.name)).data
-		frappe.db.set_value("GP Discussion", self.post.name, "content", "<p>New public content</p>")
-		after = self.page(discussion_path(self.post)).image_url
-		with public_access(), self.as_request("/api/method/gameplan.share_cards.image", user="Guest"):
-			second = share_image(str(self.post.name)).data
-		self.assertNotEqual(before, after)
-		self.assertNotEqual(first, second)
-
-	def test_share_card_font_fallback_never_draws_missing_glyph_boxes(self):
-		for text in ("हिन्दी में चर्चा", "中文讨论", "مرحبا", "Hello 😊"):
-			rendered, face = text_font(text, "Regular", 36)
-			self.assertTrue(all(supports(face, char) for char in rendered))
-		with patch("gameplan.share_cards.fallback_font", return_value=None):
-			rendered, face = text_font("中文", "Regular", 36)
-			self.assertTrue(all(supports(face, char) for char in rendered))
 
 	def test_signed_in_private_pages_have_no_public_payload(self):
 		self.assertIsNone(self.page(discussion_path(self.hidden), user=self.admin.name))

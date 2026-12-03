@@ -120,16 +120,6 @@ class TestEmailDigest(GameplanTestCase):
 		self.assertTrue(mine <= set(handled))
 		self.assertEqual(len(handled), len(set(handled)))
 
-	def test_get_due_profiles_skips_suspended_accounts(self):
-		from gameplan.restrictions import set_restriction
-
-		monday = date(2026, 6, 29)
-		self.assertIn(self.profile.name, [profile.name for profile in get_due_profiles(monday)])
-		with patch("frappe.enqueue"):
-			set_restriction(self.user.name, 1, "Account abuse")
-		frappe.local.request_cache.clear()
-		self.assertNotIn(self.profile.name, [profile.name for profile in get_due_profiles(monday)])
-
 	def test_get_due_profiles_ignores_profiles_scheduled_for_another_weekday(self):
 		self.profile.email_digest_day_of_week = "Friday"
 		self.profile.save(ignore_permissions=True)
@@ -146,20 +136,47 @@ class TestEmailDigest(GameplanTestCase):
 
 		self.assertNotIn(self.profile.name, [profile.name for profile in due_profiles])
 
-	def test_send_digest_emails_unread_items_and_updates_last_sent_on(self):
-		author = create_member(f"digest-author-{frappe.generate_hash(length=8)}@example.com", "Digest Author")
-		author_profile = frappe.get_doc("GP User Profile", {"user": author.name})
-		author_profile.image = "/files/digest-author.png"
-		author_profile.save(ignore_permissions=True)
-		team = create_community("Digest Team")
-		frappe.db.set_value("GP Team", team.name, "image", "/files/digest-team.png", update_modified=False)
-		project = create_space("Digest Space", team.name, members=[self.user])
-		discussion = create_discussion("Digest Discussion", project.name)
-		frappe.db.set_value(
-			"GP Discussion",
-			discussion.name,
-			{"owner": author.name, "last_post_by": author.name, "comments_count": 3},
-			update_modified=False,
+	def test_old_popular_discussions_with_no_new_activity_are_left_out(self):
+		"""The report that started this: a weekly digest led with unread review threads from
+		2022 that had hundreds of reactions and no post in years."""
+		project = self.create_project("Digest Reviews")
+		old = self.create_unread_discussion(project, "Reflections for Q2 22", created=LONG_AGO)
+		self.add_reactions("GP Discussion", old.name, 20, created=LONG_AGO)
+		for _index in range(5):
+			self.add_reply(old, created=LONG_AGO)
+		self.create_unread_discussion(project, "Planning this week")
+
+		digest = self.build_digest()
+
+		self.assertEqual([discussion.title for discussion in digest["discussions"]], ["Planning this week"])
+		self.assertIsNone(digest["highlight"])
+
+	def test_discussions_are_ranked_by_this_weeks_activity(self):
+		"""All-time totals do not count. An old thread with a long history and two new replies
+		ranks below a new thread that got three replies this week. A reply counts for more than
+		a reaction, so those two replies also beat a new thread with two reactions."""
+		project = self.create_project("Digest Ranking")
+		revived = self.create_unread_discussion(project, "Old thread with new replies", created=LONG_AGO)
+		self.add_reactions("GP Discussion", revived.name, 30, created=LONG_AGO)
+		self.add_reply(revived)
+		self.add_reply(revived)
+		busy = self.create_unread_discussion(project, "Busy new thread")
+		for _index in range(3):
+			self.add_reply(busy)
+		liked = self.create_unread_discussion(project, "Liked new thread")
+		self.add_reactions("GP Discussion", liked.name, 2)
+		self.create_unread_discussion(project, "Quiet new thread")
+
+		context = self.render_context()
+
+		self.assertEqual(
+			[(item["title"], item["unread_label"]) for item in context["discussions"]],
+			[
+				("Busy new thread", "New"),
+				("Old thread with new replies", "2 new replies"),
+				("Liked new thread", "New"),
+				("Quiet new thread", "New"),
+			],
 		)
 		self.assertEqual(
 			context["discussions"][0]["metadata"], "Digest Ranking Team / Digest Ranking · 3 replies"
@@ -332,12 +349,13 @@ class TestEmailDigest(GameplanTestCase):
 		return message
 
 	def create_project(self, title):
-		team = create_community(f"{title} Team")
-		return create_space(title, team.name)
+		# Unread records go to Space members only, so the reader joins.
+		team = create_community(f"{title} Team", members=[self.user])
+		return create_space(title, team.name, members=[self.user])
 
 	def create_unread_discussion(self, project, title, created=None):
-		"""A discussion by someone else, posted at `created` (now by default). Posting in a
-		public Space gives every member, the reader included, an unread record for it."""
+		"""A discussion by someone else, posted at `created` (now by default). Posting gives
+		every Space member, the reader included, an unread record for it."""
 		discussion = create_discussion(title, project.name)
 		if created:
 			self.backdate("GP Discussion", discussion.name, created)

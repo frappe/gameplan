@@ -30,6 +30,7 @@ import {
 import { shellScrollContainer } from 'frappe-ui'
 import { isNetworkError } from './data/offline/requests'
 import { isOnline } from './data/online'
+import { navigationTarget } from './utils/navigationTarget'
 import { siteSettings } from './data/siteSettings'
 
 declare const __FRONTEND_ROUTE__: string
@@ -328,7 +329,7 @@ const routes: RouteRecordRaw[] = [
     path: '/search',
     name: 'Search',
     component: () => import('@/pages/Search.vue'),
-    meta: { public: true },
+    meta: { public: true, prefetch: true },
     beforeEnter: () => siteSettings.search_enabled || { name: 'NotFound' },
   },
   {
@@ -1138,11 +1139,10 @@ async function ensureCommunityDataLoaded() {
   await Promise.all([waitForResource(communities), waitForResource(spaces)])
   // The first user request can settle before its rows reach the user store. Until they do,
   // the signed-in user is a placeholder with no role, so a guest would look like a member
-  // who joined nothing and be sent to NoCommunities.
+  // who joined nothing and be sent to NoCommunities. Stop at the reply, not the record:
+  // someone without a Gameplan role, like Administrator, is never in it.
   if (session.isLoggedIn) {
-    await until(() => !useSessionUser().isPlaceholder || Boolean(users.error)).toBe(true, {
-      timeout: 5000,
-    })
+    await until(isSessionUserSettled).toBe(true, { timeout: 5000 })
   }
   if (isAnonymousVisitor()) {
     await until(() => !communities.hasNextPage || Boolean(communities.error)).toBe(true)

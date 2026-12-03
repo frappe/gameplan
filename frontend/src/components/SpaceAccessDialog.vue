@@ -145,13 +145,14 @@
 </template>
 <script setup lang="ts">
 import { ref, computed, reactive, watch } from 'vue'
-import { Combobox, toast, Tooltip, TextInput, useDoctype, useList, ScrollArea } from 'frappe-ui'
+import { toast, Tooltip, TextInput, useDoctype, useList, ScrollArea } from 'frappe-ui'
 import EmptyStateBox from '@/components/EmptyStateBox.vue'
 import VisibilityDialog from '@/components/VisibilityDialog.vue'
 import UserAvatar from '@/components/UserAvatar.vue'
 import UserCombobox from '@/components/UserCombobox.vue'
 import { spaces as spaceList, useSpace } from '@/data/spaces'
-import { isGameplanAdmin, useSessionUser, useUser } from '@/data/users'
+import { isGameplanAdmin, useSessionUser, useUser, users } from '@/data/users'
+import { errorText } from '@/utils'
 import { canInviteGuests, canManageSpace } from '@/utils/permissions'
 import { GPGuestAccess, GPInvitation, GPProject } from '@/types/doctypes'
 import { isMemberAccess, VISIBILITY_ANONYMOUS, visibilityTier } from '@/utils/visibility'

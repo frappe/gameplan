@@ -492,7 +492,7 @@ class TestUnreadRecordLifecycle(GameplanTestCase):
 		self.assertEqual(len(self.records_for(self.second_member, discussion)), 1)
 		self.assertEqual(len(self.records_for(self.reader, discussion)), 1)
 
-	def test_an_open_space_only_marks_people_who_joined_it_unread(self):
+	def test_an_open_space_marks_only_its_members_and_guests_unread(self):
 		self.space.visibility = VISIBILITY_GENERAL
 		self.space.save(ignore_permissions=True)
 		passerby = create_member("unread_passerby@example.com", "Unread Passerby")
