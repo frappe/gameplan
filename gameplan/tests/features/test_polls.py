@@ -388,6 +388,55 @@ class TestStoppingAPoll(PollTestCase):
 		self.assertEqual(poll.total_votes, 1)
 
 
+class TestSchedulingTheEnd(PollTestCase):
+	"""The author can give an open poll an end time, move it, or take it away."""
+
+	def test_the_owner_sets_moves_and_removes_the_end_time(self):
+		poll = self.poll()
+		with self.as_user(self.member):
+			poll.schedule_end("2099-01-01 09:00:00")
+			poll.schedule_end("2099-01-02 09:00:00")
+		poll.reload()
+		self.assertEqual(get_datetime(poll.stopped_at), get_datetime("2099-01-02 09:00:00"))
+		self.vote(poll, self.second_member, "Yes")
+
+		with frozen_clock(get_datetime("2099-01-02 09:00:00")), self.as_user(self.second_member):
+			with self.assertRaises(frappe.ValidationError):
+				poll.submit_vote("No")
+
+		with self.as_user(self.member):
+			poll.unschedule_end()
+		poll.reload()
+		self.assertIsNone(poll.stopped_at)
+		self.assertEqual(poll.total_votes, 1)
+
+	def test_a_past_end_time_is_refused(self):
+		poll = self.poll()
+		with self.as_user(self.member), self.assertRaises(frappe.ValidationError):
+			poll.schedule_end(add_days(now_datetime(), -1))
+		poll.reload()
+		self.assertIsNone(poll.stopped_at)
+
+	def test_an_ended_poll_cannot_be_reopened(self):
+		poll = self.poll()
+		with self.as_user(self.member):
+			poll.stop_poll()
+			with self.assertRaises(frappe.ValidationError):
+				poll.schedule_end("2099-01-01 09:00:00")
+			with self.assertRaises(frappe.ValidationError):
+				poll.unschedule_end()
+		poll.reload()
+		self.assertIsNotNone(poll.stopped_at)
+
+	def test_another_member_cannot_change_the_end_time(self):
+		poll = self.poll()
+		with self.as_user(self.second_member):
+			with self.assertRaises(frappe.PermissionError):
+				poll.schedule_end("2099-01-01 09:00:00")
+			with self.assertRaises(frappe.PermissionError):
+				poll.unschedule_end()
+
+
 class TestTheStopInstant(PollTestCase):
 	"""`stopped_at` names the moment the poll stops, not the last moment it runs.
 
@@ -798,7 +847,13 @@ class TestDeletingAPoll(PollTestCase):
 
 class TestPollMutationHTTPMethods(GameplanTestCase):
 	def test_poll_mutations_are_post_only(self):
-		for method in (GPPoll.submit_vote, GPPoll.retract_vote, GPPoll.stop_poll):
+		for method in (
+			GPPoll.submit_vote,
+			GPPoll.retract_vote,
+			GPPoll.stop_poll,
+			GPPoll.schedule_end,
+			GPPoll.unschedule_end,
+		):
 			self.assertEqual(declared_http_methods(method), {"POST"})
 
 
@@ -1318,6 +1373,29 @@ class TestPollInOpeningPost(PollTestCase):
 			publish_due_drafts()
 		poll = frappe.get_doc("GP Poll", {"opening_post": 1, "title": "Lunch?"})
 		self.assertEqual(poll.owner, self.member.name)
+
+	def test_the_block_sets_the_end_time(self):
+		discussion = self.post(poll_block(stopped_at="2099-01-01 09:00:00"))
+		ends_at = frappe.db.get_value("GP Poll", self.poll_of(discussion), "stopped_at")
+		self.assertEqual(get_datetime(ends_at), get_datetime("2099-01-01 09:00:00"))
+
+		for value in ("2020-01-01 09:00:00", "2099-01-01T09:00:00+05:30", "tomorrow", 5):
+			with self.subTest(value=value), self.assertRaises(frappe.ValidationError):
+				self.post(poll_block(stopped_at=value))
+
+	def test_a_post_cannot_be_scheduled_after_its_poll_ends(self):
+		with self.as_user(self.member):
+			draft = frappe.get_doc(
+				doctype="GP Draft",
+				type="Discussion",
+				title="Lunch plans",
+				project=self.space.name,
+				content=poll_block(stopped_at="2099-01-01 09:00:00"),
+			).insert()
+			with self.assertRaises(frappe.ValidationError):
+				draft.schedule("2099-01-01 09:00:00")
+			draft.schedule("2099-01-01 08:00:00")
+		self.assertTrue(draft.scheduled_at)
 
 	def test_deleting_the_discussion_deletes_its_poll(self):
 		discussion = self.post(poll_block())

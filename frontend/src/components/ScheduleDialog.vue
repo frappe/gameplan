@@ -1,9 +1,8 @@
 <template>
-  <Dialog v-model:open="open" title="Schedule for later">
+  <Dialog v-model:open="open" :title="title">
     <div class="space-y-3">
       <p class="text-p-base text-ink-gray-7">
-        The post goes out at this time, in your timezone ({{ timezone }}). Until then it stays in
-        Drafts and you can keep editing it.
+        <slot :timezone="timezone" />
       </p>
       <div class="grid grid-cols-[1fr_auto] gap-2">
         <DatePicker
@@ -21,12 +20,21 @@
           format="h:mm A"
         />
       </div>
-      <ErrorMessage :message="error" />
+      <ErrorMessage :message="error || submitError" />
     </div>
     <template #actions>
       <div class="flex justify-end gap-2">
-        <Button variant="outline" :disabled="scheduling" @click="open = false">Cancel</Button>
-        <Button variant="solid" :loading="scheduling" @click="confirm">Schedule</Button>
+        <Button
+          v-if="clearLabel && initial"
+          class="me-auto"
+          variant="ghost"
+          :disabled="loading"
+          @click="emit('clear')"
+        >
+          {{ clearLabel }}
+        </Button>
+        <Button variant="outline" :disabled="loading" @click="open = false">Cancel</Button>
+        <Button variant="solid" :loading="loading" @click="confirm">{{ confirmLabel }}</Button>
       </div>
     </template>
   </Dialog>
@@ -35,13 +43,27 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { Button, DatePicker, Dialog, ErrorMessage, TimePicker, dayjsLocal } from 'frappe-ui'
-import { useNewDiscussionContext } from './useNewDiscussion'
 
-const props = defineProps<{ initial?: string | null }>()
+interface Props {
+  title: string
+  confirmLabel: string
+  /** The time already set, in site time. */
+  initial?: string | null
+  /** How far ahead the picker starts when no time is set. */
+  defaultHoursAhead?: number
+  /** Shows a button that removes the time already set. */
+  clearLabel?: string
+  loading?: boolean
+  /** Why the last attempt to save the time failed. */
+  submitError?: string
+}
+
+const props = withDefaults(defineProps<Props>(), { defaultHoursAhead: 1 })
 const open = defineModel<boolean>({ default: false })
-const emit = defineEmits<{ (e: 'schedule', localDateTime: string): void }>()
-
-const { scheduling, submitError } = useNewDiscussionContext()
+const emit = defineEmits<{
+  (e: 'schedule', localDateTime: string): void
+  (e: 'clear'): void
+}>()
 
 const LOCAL = 'YYYY-MM-DD HH:mm:ss'
 const date = ref('')
@@ -56,7 +78,7 @@ watch(open, (isOpen) => {
   error.value = ''
   const start = props.initial
     ? dayjsLocal(props.initial)
-    : dayjsLocal().add(1, 'hour').startOf('hour')
+    : dayjsLocal().add(props.defaultHoursAhead, 'hour').startOf('hour')
   date.value = start.format('YYYY-MM-DD')
   time.value = start.format('HH:mm:ss')
 })
@@ -73,8 +95,4 @@ function confirm() {
   error.value = ''
   emit('schedule', value.value)
 }
-
-watch(submitError, (failure) => {
-  if (open.value && failure) error.value = failure.message
-})
 </script>

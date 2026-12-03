@@ -73,7 +73,12 @@
       <span v-if="_poll.multiple_answers"> Multiple answers &middot; </span>
       <span v-if="_poll.anonymous"> Anonymous &middot; </span>
       <span>{{ totalLabel }}</span>
-      <span v-if="_poll.stopped_at"> &middot; {{ stopTime }} </span>
+      <span v-if="_poll.stopped_at">
+        &middot;
+        <Tooltip :text="fullTimestamp(_poll.stopped_at)"
+          ><span>{{ stopTime }}</span></Tooltip
+        >
+      </span>
     </div>
     <!-- Twitter-style: once results are visible the row itself becomes the bar, with the
          share filled in behind the label. Capped to a readable measure — a bar spanning
@@ -168,6 +173,14 @@
     <div v-if="!embedded" class="mt-3">
       <Reactions doctype="GP Poll" :name="poll.name" :read-only-mode="readOnlyMode" />
     </div>
+    <PollEndDialog
+      v-model="showEndTime"
+      :initial="_poll.stopped_at"
+      :loading="pollResource.scheduleEnd.loading || pollResource.unscheduleEnd.loading"
+      :submit-error="endTimeError"
+      @schedule="setEndTime"
+      @clear="setEndTime(null)"
+    />
     <!-- A long voter list needs its own scroll area on a phone, which the bottom sheet has. -->
     <component :is="isMobile ? BottomSheet : Dialog" title="Poll results" v-model:open="showDialog">
       <div :class="{ 'px-4 pb-6': isMobile }">
@@ -201,7 +214,7 @@
 </template>
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
-import { createReusableTemplate } from '@vueuse/core'
+import { createReusableTemplate, useTimestamp } from '@vueuse/core'
 import {
   BottomSheet,
   Checkbox,
@@ -219,8 +232,16 @@ import type { RadioValue } from 'frappe-ui'
 import UserAvatar from './UserAvatar.vue'
 import UserAvatarWithHover from './UserAvatarWithHover.vue'
 import UserProfileLink from './UserProfileLink.vue'
-import { copyToClipboard, errorText, fullTimestamp, relativeTimestamp } from '@/utils'
+import {
+  copyToClipboard,
+  endTimeLabel,
+  errorText,
+  fullTimestamp,
+  relativeTimestamp,
+  timeAgo,
+} from '@/utils'
 import { confirmDelete } from '@/utils/confirmDelete'
+import PollEndDialog from './PollEndDialog.vue'
 import Reactions from './Reactions.vue'
 import { useIsMobile } from '@/utils/useIsMobile'
 import StickyRowFade from './StickyRowFade.vue'
@@ -244,6 +265,8 @@ interface PollMethods {
   submitVote(params: { option: string }): void
   retractVote(params: { option?: string }): void
   stopPoll(): void
+  scheduleEnd(params: { ends_at: string }): void
+  unscheduleEnd(): void
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -255,6 +278,10 @@ const props = withDefaults(defineProps<Props>(), {
 
 const [DefinePollActions, ReusePollActions] = createReusableTemplate()
 const showDialog = ref(false)
+const showEndTime = ref(false)
+const endTimeError = ref('')
+// Closes the card when its end time passes while it is on screen.
+const clock = useTimestamp({ interval: 1000 })
 const isMobile = useIsMobile()
 const sessionUser = useSessionUser()
 const selectedAnswers = reactive<Record<string, boolean>>({})
@@ -271,6 +298,8 @@ const pollResource = useDoc<GPPoll, PollMethods>({
   methods: {
     submitVote: 'submit_vote',
     stopPoll: 'stop_poll',
+    scheduleEnd: 'schedule_end',
+    unscheduleEnd: 'unschedule_end',
     retractVote: 'retract_vote',
   },
 })
@@ -313,9 +342,13 @@ const optionGroupProps = computed(() =>
     : {},
 )
 const canDeletePoll = computed(() => canDeleteContent(_poll.value, props.space, sessionUser))
-const isStopped = computed(
-  () => Boolean(_poll.value.stopped_at) && dayjsLocal().isAfter(_poll.value.stopped_at),
-)
+const isStopped = computed(() => {
+  const { stopped_at } = _poll.value
+  if (!stopped_at) return false
+  // The clock ticks once a second, so a poll stopped just now would read as open until
+  // the next tick. Date.now() covers that gap.
+  return dayjsLocal(stopped_at).valueOf() <= Math.max(clock.value, Date.now())
+})
 const canStopPoll = computed(() => !isStopped.value && !props.readOnlyMode && canDeletePoll.value)
 const totalLabel = computed(() => {
   const total = _poll.value.total_votes || 0
@@ -330,10 +363,12 @@ const totalLabel = computed(() => {
 })
 const stopTime = computed(() => {
   const timestamp = _poll.value.stopped_at
-  if (dayjsLocal().diff(timestamp, 'day') < 7) {
-    return `Ended ${dayjsLocal(timestamp).fromNow()}`
+  if (!timestamp) return ''
+  if (!isStopped.value) return `Ends ${endTimeLabel(timestamp)}`
+  if (dayjsLocal().diff(dayjsLocal(timestamp), 'day') < 7) {
+    return `Ended ${timeAgo(timestamp)}`
   }
-  if (dayjsLocal().diff(timestamp, 'year') < 1) {
+  if (dayjsLocal().diff(dayjsLocal(timestamp), 'year') < 1) {
     return `Ended at ${dayjsLocal(timestamp).format('D MMM, h:mm A')}`
   }
   return `Ended at ${dayjsLocal(timestamp).format('D MMM YYYY, h:mm A')}`
@@ -351,6 +386,15 @@ const pollResults = computed(() => {
 })
 const dropdownOptions = computed(() => [
   {
+    label: _poll.value.stopped_at ? 'Change end time…' : 'Set end time…',
+    icon: 'lucide-clock',
+    condition: () => canStopPoll.value,
+    onClick: () => {
+      endTimeError.value = ''
+      showEndTime.value = true
+    },
+  },
+  {
     label: 'End poll…',
     icon: 'lucide-minus-circle',
     condition: () => props.embedded && canStopPoll.value,
@@ -364,7 +408,7 @@ const dropdownOptions = computed(() => [
       !_poll.value.anonymous &&
       !_poll.value.multiple_answers &&
       participated.value &&
-      (!_poll.value.stopped_at || dayjsLocal().isBefore(_poll.value.stopped_at)),
+      !isStopped.value,
     onClick: () => {
       dialog.confirm({
         title: 'Retract your vote?',
@@ -513,6 +557,19 @@ function stopPoll() {
       await reloadPoll()
     },
   })
+}
+
+async function setEndTime(siteTime: string | null) {
+  endTimeError.value = ''
+  try {
+    if (siteTime) await pollResource.scheduleEnd.submit({ ends_at: siteTime })
+    else await pollResource.unscheduleEnd.submit()
+  } catch (error) {
+    endTimeError.value = errorText(error, 'Could not save the end time.')
+    return
+  }
+  showEndTime.value = false
+  await reloadPoll()
 }
 
 async function reloadPoll() {

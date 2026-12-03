@@ -9,6 +9,8 @@ export interface PollDraft {
   options: Array<{ title: string }>
   anonymous: boolean
   multiple_answers: boolean
+  /** When voting ends, in site time. Drafts saved before end times existed lack it. */
+  stopped_at?: string | null
 }
 
 export interface ThreadPolls {
@@ -42,6 +44,7 @@ export function emptyPollDraft(): PollDraft {
     options: [{ title: '' }, { title: '' }],
     anonymous: false,
     multiple_answers: false,
+    stopped_at: null,
   }
 }
 
