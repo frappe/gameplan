@@ -280,8 +280,13 @@ const [DefinePollActions, ReusePollActions] = createReusableTemplate()
 const showDialog = ref(false)
 const showEndTime = ref(false)
 const endTimeError = ref('')
-// Closes the card when its end time passes while it is on screen.
-const clock = useTimestamp({ interval: 1000 })
+// Closes the card when its end time passes while it is on screen. It ticks only while
+// the poll has an end time still to come (see the watch below isStopped).
+const {
+  timestamp: clock,
+  pause: pauseClock,
+  resume: resumeClock,
+} = useTimestamp({ interval: 1000, controls: true, immediate: false })
 const isMobile = useIsMobile()
 const sessionUser = useSessionUser()
 const selectedAnswers = reactive<Record<string, boolean>>({})
@@ -345,10 +350,15 @@ const canDeletePoll = computed(() => canDeleteContent(_poll.value, props.space, 
 const isStopped = computed(() => {
   const { stopped_at } = _poll.value
   if (!stopped_at) return false
-  // The clock ticks once a second, so a poll stopped just now would read as open until
-  // the next tick. Date.now() covers that gap.
+  // The clock ticks once a second and is paused when no end time is pending, so a poll
+  // stopped just now would read as open until the next tick. Date.now() covers that gap.
   return dayjsLocal(stopped_at).valueOf() <= Math.max(clock.value, Date.now())
 })
+watch(
+  () => Boolean(_poll.value.stopped_at) && !isStopped.value,
+  (endsLater) => (endsLater ? resumeClock() : pauseClock()),
+  { immediate: true },
+)
 const canStopPoll = computed(() => !isStopped.value && !props.readOnlyMode && canDeletePoll.value)
 const totalLabel = computed(() => {
   const total = _poll.value.total_votes || 0
