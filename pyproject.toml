@@ -33,7 +33,7 @@ indent-style = "tab"
 docstring-code-format = true
 
 [tool.bench.frappe-dependencies]
-frappe = ">=16.0.0-dev"
+frappe = ">=16.62.0"
 
 [tool.bench.assets]
 build_dir = "./frontend"
