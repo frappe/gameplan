@@ -34,7 +34,7 @@ def execute():
 
 def rename_settings():
 	# The settings are a Single, so each value is a row in tabSingles keyed by field name.
-	stored = frappe.get_all("Singles", filters={"doctype": SETTINGS}, pluck="field")
+	stored = frappe.get_all("Singles", filters={"doctype": SETTINGS}, pluck="field", order_by="field")
 	for old in stored:
 		new = new_field(old)
 		if not new:
