@@ -8,7 +8,7 @@
     :max-height="maxHeight"
     :bubble-menu="gameplanToolbar"
     :floating-menu="gameplanFloatingToolbar"
-    autofocus
+    :autofocus="autofocus"
     @change="(value) => (modelValue = value)"
   />
 </template>
@@ -29,8 +29,9 @@ withDefaults(
     placeholder?: string
     minHeight?: string
     maxHeight?: string
+    autofocus?: boolean
   }>(),
-  { minHeight: '16rem' },
+  { minHeight: '16rem', autofocus: true },
 )
 
 const modelValue = defineModel<string>({ required: true })

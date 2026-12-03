@@ -71,9 +71,12 @@ describe('Timed moderation restrictions', () => {
         is_moderator: 1,
       })
       cy.switchUser('secondMember')
-      cy.visit(`/g/moderation?community=${community}&scope=site`)
+      cy.visit(`/g/moderation?community=${community}`)
       cy.contains('Community bans').should('be.visible')
       cy.contains('button', 'Account suspensions').should('not.exist')
+      cy.contains('button', 'Suspend account').should('not.exist')
+      // Whole-site suspensions live in Admin settings, which only global admins can open.
+      cy.visit('/g/admin-settings?tab=account-restrictions')
       cy.contains('button', 'Suspend account').should('not.exist')
     })
   })

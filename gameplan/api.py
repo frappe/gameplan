@@ -129,6 +129,9 @@ def user_info_rows(names):
 		filters={"user": ["in", [u.name for u in users]]},
 	)
 	user_profile_map = {u.user: u for u in user_profiles}
+	from gameplan.badges.api import favorites as favorite_badges
+
+	favorites = favorite_badges([u.name for u in users])
 	for user in users:
 		if frappe.session.user == user.name:
 			user.session_user = True
@@ -166,6 +169,7 @@ def user_info_rows(names):
 		# Add discussion and comment counts
 		user.discussions_count_3m = discussion_count_map.get(user.name, 0)
 		user.comments_count_3m = comment_count_map.get(user.name, 0)
+		user.favorite_badges = favorites.get(user.name, [])
 
 	position = {name: index for index, name in enumerate(names)}
 	users.sort(key=lambda user: position.get(user.name, len(position)))
@@ -237,7 +241,7 @@ def public_file(fid: str | None = None):
 	return response
 
 
-USER_SEARCH_ORDER = ("relevance", "full_name", "creation", "role")
+USER_SEARCH_ORDER = ("relevance", "full_name", "creation", "role", "trust_level")
 
 
 @frappe.whitelist()
@@ -253,6 +257,7 @@ def search_users(
 	community: str | None = None,
 	exclude_community: str | None = None,
 	exclude_space: str | int | None = None,
+	trust_level: str = "",
 ):
 	"""Page through Gameplan users whose name or email matches `query`, in get_user_info's shape."""
 	if not has_app_access():
@@ -272,8 +277,23 @@ def search_users(
 	q = user_search_query(
 		query, include_guests, include_disabled, community, exclude_community, exclude_space
 	)
+	if trust_level:
+		from gameplan.trust_levels import level_condition
+
+		require_admin()
+		q = q.where(level_condition(User.name, trust_level))
 	if order_by == "role":
 		q = order_by_role(q, order).orderby(User.full_name)
+	elif order_by == "trust_level":
+		require_admin()
+		Level = frappe.qb.DocType("GP Trust Level")
+		q = (
+			q.left_join(Level)
+			.on(Level.name == User.name)
+			.orderby(Case().when(Level.level.isnull(), 1).else_(0))
+			.orderby(Level.level, order=order)
+			.orderby(User.full_name)
+		)
 	elif order_by == "relevance":
 		if query.strip():
 			q = q.orderby(match_rank(User.full_name, query.strip()))
@@ -418,10 +438,15 @@ def order_by_role(q, order):
 @frappe.whitelist(methods=["POST"])
 @validate_type
 def invite_by_email(emails: str, role: str, projects: list = None):
-	"""Invite comma-separated `emails` with a Gameplan `role`, optionally to `projects`. Admin only."""
-	require_admin()
+	"""Invite comma-separated `emails` with a Gameplan `role`. Non-admins invite members only."""
+	from gameplan.site_settings import can_invite_people
+
+	if not can_invite_people():
+		frappe.throw(_("You can't invite people to this site"), frappe.PermissionError)
 	if role not in GAMEPLAN_ROLES:
 		frappe.throw(_("Invalid role: {0}").format(role), frappe.ValidationError)
+	if role != "Gameplan Member" and not gameplan.is_admin():
+		frappe.throw(_("Only admins can invite with this role"), frappe.PermissionError)
 	return _invite_by_email(emails, role, projects)
 
 
@@ -463,7 +488,7 @@ def disable_user(user: str):
 def _invite_by_email(emails: str, role: str, projects: list = None) -> dict:
 	"""Core invite logic, callable from trusted server code (e.g. onboarding).
 
-	The public invite_by_email wrapper adds the admin gate + role allowlist; this
+	The public invite_by_email wrapper adds the permission gate + role allowlist; this
 	helper assumes the caller has already authorized the invite and validated role.
 
 	Two outcomes, split on whether the person already has an account here:
@@ -684,7 +709,9 @@ def search_sqlite(query: str | None = None, filters: dict | str | None = None, s
 	"""Search and sort content within the current viewer's access. `sort_by` is a discussion
 	sort such as `last_post_at desc`; leave it empty for relevance."""
 	from gameplan.public_search import search_for_viewer, validate_search_filters
+	from gameplan.site_settings import require_search_enabled
 
+	require_search_enabled()
 	search = search_for_viewer()
 	if not (gameplan.is_anonymous() or gameplan.is_guest()):
 		filters = validate_search_filters(filters)

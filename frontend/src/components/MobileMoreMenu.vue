@@ -80,11 +80,12 @@ import { computed, defineAsyncComponent, ref } from 'vue'
 import { useRouter, type RouteLocationRaw } from 'vue-router'
 import { BottomSheet } from 'frappe-ui'
 import { isGameplanAdmin, useSessionUser } from '@/data/users'
+import { badgesEnabled } from '@/data/badges'
 import { hasUnseenEntries, openChangelog } from '@/data/changelog'
 import UnseenDot from '@/components/Changelog/UnseenDot.vue'
 import { session } from '@/data/session'
 import { communities } from '@/data/communities'
-import { canModerateCommunity } from '@/utils/permissions'
+import { canModerateCommunity, isGlobalAdmin } from '@/utils/permissions'
 import { tasksAndPagesEnabled } from '@/data/tasksAndPages'
 import { useIsMobile } from '@/utils/useIsMobile'
 import { useTheme, type Theme } from '@/utils/useTheme'
@@ -147,9 +148,15 @@ const itemGroups = computed<MoreItemGroup[]>(() => {
     ...(communities.data?.some((community) => canModerateCommunity(community, sessionUser))
       ? [{ label: 'Moderation', icon: 'lucide-shield-check', route: { name: 'Moderation' } }]
       : []),
+    ...(isGlobalAdmin(sessionUser)
+      ? [{ label: 'Admin settings', icon: 'lucide-monitor-cog', route: { name: 'AdminSettings' } }]
+      : []),
     { label: 'Drafts', icon: 'lucide-pencil-line', route: { name: 'Drafts' } },
     { label: 'My submissions', icon: 'lucide-clipboard-check', route: { name: 'MySubmissions' } },
     { label: 'Bookmarks', icon: 'lucide-bookmark', route: { name: 'Bookmarks' } },
+    ...(badgesEnabled()
+      ? [{ label: 'Badges', icon: 'lucide-medal', route: { name: 'Badges' } }]
+      : []),
     ...(tasksAndPagesEnabled.value
       ? [
           { label: 'Pages', icon: 'lucide-files', route: { name: 'MyPages' } },
@@ -163,6 +170,7 @@ const itemGroups = computed<MoreItemGroup[]>(() => {
       onClick: openChangelog,
       unseen: hasUnseenEntries.value,
     },
+    { label: 'Community guidelines', icon: 'lucide-book-open', route: { name: 'Guidelines' } },
   ]
 
   return [
@@ -214,9 +222,9 @@ const itemGroups = computed<MoreItemGroup[]>(() => {
                 route: { name: 'SettingsTab', params: { tab: 'general' } },
               },
               {
-                label: 'Users',
+                label: 'Manage users',
                 icon: 'lucide-users',
-                route: { name: 'SettingsTab', params: { tab: 'users' } },
+                route: { name: 'AdminSettings', query: { tab: 'users' } },
               },
             ]
           : []),

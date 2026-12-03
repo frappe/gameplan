@@ -1,43 +1,188 @@
 {
  "actions": [],
- "creation": "2026-11-18 00:00:00.000000",
+ "allow_bulk_edit": 0,
+ "allow_rename": 0,
+ "creation": "2026-11-18 10:00:00.000000",
  "doctype": "DocType",
+ "editable_grid": 1,
  "engine": "InnoDB",
  "field_order": [
-  "enable_tasks_and_pages"
+  "logo_dark",
+  "blocked_email_domains",
+  "members_section",
+  "default_communities",
+  "default_quick_reactions",
+  "invite_role",
+  "posting_section",
+  "min_title_length",
+  "max_title_length",
+  "min_post_length",
+  "restrict_content_management",
+  "features_section",
+  "tags_enabled",
+  "tag_create_role",
+  "polls_enabled",
+  "everyone_mention_role",
+  "search_enabled",
+  "enable_tasks_and_pages",
+  "unsplash_access_key",
+  "guidelines_section",
+  "community_guidelines",
+  "guidelines_updated_at"
  ],
  "fields": [
+  {
+   "fieldname": "logo_dark",
+   "fieldtype": "Attach Image",
+   "label": "Logo for dark mode"
+  },
+  {
+   "description": "One domain per line",
+   "fieldname": "blocked_email_domains",
+   "fieldtype": "Small Text",
+   "label": "Blocked email domains"
+  },
+  {
+   "fieldname": "members_section",
+   "fieldtype": "Section Break",
+   "label": "New members"
+  },
+  {
+   "fieldname": "default_communities",
+   "fieldtype": "JSON",
+   "label": "Default communities"
+  },
+  {
+   "fieldname": "default_quick_reactions",
+   "fieldtype": "JSON",
+   "label": "Default quick reactions"
+  },
+  {
+   "default": "Site admins only",
+   "fieldname": "invite_role",
+   "fieldtype": "Select",
+   "label": "Who can invite people",
+   "options": "Site admins only\nCommunity and site admins\nAll members"
+  },
+  {
+   "fieldname": "posting_section",
+   "fieldtype": "Section Break",
+   "label": "Posting rules"
+  },
+  {
+   "default": "0",
+   "fieldname": "min_title_length",
+   "fieldtype": "Int",
+   "label": "Shortest title"
+  },
+  {
+   "default": "0",
+   "fieldname": "max_title_length",
+   "fieldtype": "Int",
+   "label": "Longest title"
+  },
+  {
+   "default": "0",
+   "fieldname": "min_post_length",
+   "fieldtype": "Int",
+   "label": "Shortest post"
+  },
+  {
+   "fieldname": "features_section",
+   "fieldtype": "Section Break",
+   "label": "Features"
+  },
+  {
+   "default": "1",
+   "fieldname": "tags_enabled",
+   "fieldtype": "Check",
+   "label": "Tags"
+  },
+  {
+   "default": "All members",
+   "fieldname": "tag_create_role",
+   "fieldtype": "Select",
+   "label": "Who can create new tags",
+   "options": "Admins only\nCommunity admins and up\nCommunity staff and up\nAll members"
+  },
+  {
+   "default": "1",
+   "fieldname": "polls_enabled",
+   "fieldtype": "Check",
+   "label": "Polls"
+  },
+  {
+   "default": "All members",
+   "fieldname": "everyone_mention_role",
+   "fieldtype": "Select",
+   "label": "Mention everyone",
+   "options": "Admins only\nCommunity admins and up\nCommunity staff and up\nAll members"
+  },
+  {
+   "default": "1",
+   "fieldname": "search_enabled",
+   "fieldtype": "Check",
+   "label": "Search"
+  },
   {
    "default": "0",
    "description": "Show Tasks and Pages in every space and in the menus. Tasks and Pages are deprecated and will be removed soon.",
    "fieldname": "enable_tasks_and_pages",
    "fieldtype": "Check",
    "label": "Enable Tasks and Pages"
+  },
+  {
+   "fieldname": "unsplash_access_key",
+   "fieldtype": "Password",
+   "label": "Unsplash access key"
+  },
+  {
+   "default": "0",
+   "description": "Others can still reply and react. Authors edit and close their own posts, Level 3 members retitle and move, and Level 4 members and Community staff edit, close and pin any post.",
+   "fieldname": "restrict_content_management",
+   "fieldtype": "Check",
+   "label": "Only trusted members manage other people's posts"
+  },
+  {
+   "fieldname": "guidelines_section",
+   "fieldtype": "Section Break",
+   "label": "Guidelines"
+  },
+  {
+   "fieldname": "community_guidelines",
+   "fieldtype": "Text Editor",
+   "label": "Community guidelines"
+  },
+  {
+   "fieldname": "guidelines_updated_at",
+   "fieldtype": "Datetime",
+   "label": "Guidelines last edited",
+   "read_only": 1
   }
  ],
- "index_web_pages_for_search": 1,
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 0,
  "issingle": 1,
  "links": [],
- "modified": "2026-11-18 00:00:00.000000",
+ "modified": "2026-12-03 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "Gameplan",
  "name": "GP Settings",
  "owner": "Administrator",
  "permissions": [
   {
-   "create": 1,
    "read": 1,
    "role": "System Manager",
    "write": 1
   },
   {
-   "create": 1,
    "read": 1,
    "role": "Gameplan Admin",
    "write": 1
   }
  ],
  "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
  "sort_field": "creation",
  "sort_order": "DESC",
  "states": []

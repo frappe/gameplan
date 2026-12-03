@@ -65,6 +65,8 @@ email_css = ["/assets/gameplan/css/email_digest.css"]
 # "Role": "home_page"
 # }
 
+signup_form_template = "gameplan/templates/signup.html"
+
 website_route_rules = [
 	{"from_route": "/g/<path:app_path>", "to_route": "g"},
 ]
@@ -102,7 +104,11 @@ after_install = "gameplan.install.after_install"
 # Creates any Gameplan role that went missing. A no-op on a healthy site — it never writes
 # to a Role that already exists, so migrate cannot trip Role.on_update. See gameplan/roles.py.
 # sync_agent_instructions keeps the MCP agent guide current. See gameplan/mcp.py.
-after_migrate = ["gameplan.roles.sync_roles", "gameplan.mcp.sync_agent_instructions"]
+after_migrate = [
+	"gameplan.roles.sync_roles",
+	"gameplan.mcp.sync_agent_instructions",
+	"gameplan.badges.catalog.sync",
+]
 
 # Uninstallation
 # ------------
@@ -178,6 +184,9 @@ override_doctype_class = {"File": "gameplan.moderated_file.ModeratedFile"}
 # Hook on document methods and events
 
 doc_events = {
+	"Personal Data Deletion Request": {
+		"on_update": "gameplan.account_deletion.anonymise_on_confirmation",
+	},
 	"GP Team": {
 		"on_trash": [
 			"gameplan.approval_policy.delete_counters",
@@ -191,18 +200,28 @@ doc_events = {
 	},
 	# Discourse-style limits on Gameplan Guests posting in a space only because it is public.
 	"GP Discussion": {
-		"on_update": "gameplan.watched_word_actions.flag",
-		"on_trash": ["gameplan.reporting.protect_pending_reviews", "gameplan.slow_mode.clear_state"],
-		"before_insert": "gameplan.approval_policy.guard_publication",
+		"on_update": [
+			"gameplan.watched_word_actions.flag",
+			"gameplan.badges.on_post_change",
+		],
+		"on_trash": [
+			"gameplan.reporting.protect_pending_reviews",
+			"gameplan.slow_mode.clear_state",
+			"gameplan.badges.on_post_trash",
+		],
+		"before_insert": ["gameplan.approval_policy.guard_publication", "gameplan.posting_limits.record"],
 		"validate": [
 			"gameplan.new_user_limits.check_new_user_limits",
+			"gameplan.action_limits.check_edit",
 			"gameplan.slow_mode.protect_settings",
 			"gameplan.watched_word_actions.validate",
+			"gameplan.site_settings.check_post",
 		],
 		"after_insert": [
 			"gameplan.new_user_limits.record_first_day_post",
 			"gameplan.approval_policy.record_accepted",
 			"gameplan.activity_counts.count_new_discussion",
+			"gameplan.trust_levels.check_after_post",
 		],
 		"after_delete": "gameplan.activity_counts.refresh_owner_counts",
 	},
@@ -210,37 +229,65 @@ doc_events = {
 		"on_update": [
 			"gameplan.watched_word_actions.flag",
 			"gameplan.activity_counts.count_reply",
+			"gameplan.badges.on_post_change",
 		],
 		"on_trash": [
 			"gameplan.reporting.protect_pending_reviews",
 			"gameplan.slow_mode.preserve_deleted_reply",
+			"gameplan.badges.on_post_trash",
 		],
-		"before_insert": ["gameplan.approval_policy.guard_publication", "gameplan.slow_mode.record_reply"],
+		"before_insert": [
+			"gameplan.approval_policy.guard_publication",
+			"gameplan.posting_limits.record",
+			"gameplan.slow_mode.record_reply",
+		],
 		"validate": [
 			"gameplan.new_user_limits.check_new_user_limits",
+			"gameplan.action_limits.check_edit",
 			"gameplan.reporting.protect_pending_reviews",
 			"gameplan.watched_word_actions.validate",
+			"gameplan.site_settings.check_post",
 		],
 		"after_insert": [
 			"gameplan.new_user_limits.record_first_day_post",
 			"gameplan.approval_policy.record_accepted",
+			"gameplan.trust_levels.check_after_post",
 		],
 		"after_delete": "gameplan.activity_counts.refresh_owner_counts",
 	},
+	"GP Reaction": {
+		"before_insert": "gameplan.action_limits.check_reaction",
+		"after_insert": "gameplan.badges.on_reaction_change",
+		"on_trash": "gameplan.badges.on_reaction_change",
+	},
+	"GP User Profile": {"on_update": "gameplan.badges.on_profile_change"},
+	"GP Discussion Visit": {"on_update": "gameplan.badges.on_discussion_visit"},
 	"GP Poll": {
-		"validate": "gameplan.new_user_limits.check_new_user_limits",
+		"validate": [
+			"gameplan.new_user_limits.check_new_user_limits",
+			"gameplan.action_limits.check_edit",
+			"gameplan.site_settings.check_poll",
+		],
 		"after_insert": "gameplan.new_user_limits.record_first_day_post",
 	},
 	"User": {
+		"before_insert": "gameplan.site_settings.check_email_domain",
 		"after_insert": "gameplan.gameplan.doctype.gp_user_profile.gp_user_profile.create_user_profile",
 		"on_trash": [
 			"gameplan.gameplan.doctype.gp_user_profile.gp_user_profile.delete_user_profile",
 			"gameplan.gameplan.doctype.gp_guest_access.gp_guest_access.on_user_delete",
 			"gameplan.approval_policy.delete_counters",
 			"gameplan.slow_mode.clear_state",
+			"gameplan.posting_limits.clear_user",
 			"gameplan.restrictions.clear_state",
+			"gameplan.trust_levels.delete_user_rows",
+			"gameplan.badges.on_user_trash",
+			"gameplan.site_settings.drop_memberships",
 		],
-		"on_update": "gameplan.gameplan.doctype.gp_user_profile.gp_user_profile.on_user_update",
+		"on_update": [
+			"gameplan.gameplan.doctype.gp_user_profile.gp_user_profile.on_user_update",
+			"gameplan.site_settings.join_default_communities",
+		],
 	},
 }
 
@@ -254,6 +301,7 @@ before_request = [
 	"gameplan.public_access.refuse_generic_routes_for_anonymous",
 	"gameplan.public_access.limit_anonymous_request_rate",
 	"gameplan.watched_word_payload.guard_source_routes",
+	"gameplan.trust_levels.record_visit",
 ]
 after_request = [
 	"gameplan.watched_word_payload.after_request",
@@ -270,9 +318,16 @@ scheduler_events = {
 	"all": [
 		"gameplan.gameplan.doctype.gp_draft.gp_draft.publish_due_drafts",
 		"gameplan.restrictions.expire_due",
+		"gameplan.posting_limits.prune",
+		"gameplan.badges.engine.process_queue",
 	],
 	"hourly": ["gameplan.gameplan.doctype.gp_invitation.gp_invitation.expire_invitations"],
-	"daily": ["gameplan.demo.demo.generate_data_daily", "gameplan.email_digest.send_due_email_digests"],
+	"daily": [
+		"gameplan.demo.demo.generate_data_daily",
+		"gameplan.email_digest.send_due_email_digests",
+		"gameplan.trust_levels.nightly",
+		"gameplan.badges.engine.nightly",
+	],
 	"daily_long": ["gameplan.activity_counts.recount_activity_counts"],
 }
 

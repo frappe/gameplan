@@ -22,14 +22,7 @@
 
     <div class="mx-auto w-full max-w-[860px] px-3 py-4 sm:px-5 sm:py-6">
       <div class="mb-4 flex items-center justify-between gap-3">
-        <TabButtons
-          :options="[
-            { value: 'Profile', label: 'Profile' },
-            { value: 'Posts', label: 'Posts' },
-            { value: 'Replies', label: 'Replies' },
-          ]"
-          v-model="activeTab"
-        />
+        <TabButtons :options="tabOptions" v-model="activeTab" />
         <!-- Hidden below `md`, where the customize page refuses to open anyway. -->
         <Button
           v-if="isOwnProfile && activeTab === 'Profile'"
@@ -67,7 +60,8 @@
   </NotFound>
 </template>
 <script setup lang="ts">
-import { computed, inject } from 'vue'
+import { computed, inject, provide } from 'vue'
+import { badgesEnabled, profileUserKey } from '@/data/badges'
 import { routerViewLocationKey, useRoute, useRouter } from 'vue-router'
 import { PageHeader, Breadcrumbs, Button, TabButtons, useDoc, usePageMeta } from 'frappe-ui'
 import NotFound from '@/pages/NotFound.vue'
@@ -119,6 +113,11 @@ const profileChildResource = computed(() => ({
   doc: profile.value,
 }))
 const isOwnProfile = computed(() => profile.value?.user === sessionUser.name)
+// The name card hangs this person's favourite badges from its top edge.
+provide(
+  profileUserKey,
+  computed(() => profile.value?.user || ''),
+)
 
 // A 404 or permission error is profileNotFound's; this is only for being offline.
 const profileLoadFailure = computed(() =>
@@ -211,6 +210,13 @@ const routeProps = computed(() => {
   }
 })
 
+const tabOptions = [
+  { value: 'Profile', label: 'Profile' },
+  { value: 'Posts', label: 'Posts' },
+  { value: 'Replies', label: 'Replies' },
+  ...(badgesEnabled() ? [{ value: 'Badges', label: 'Badges' }] : []),
+]
+
 const activeTab = computed({
   get() {
     return (
@@ -218,6 +224,7 @@ const activeTab = computed({
         PersonProfileProfile: 'Profile',
         PersonProfilePosts: 'Posts',
         PersonProfileReplies: 'Replies',
+        PersonProfileBadges: 'Badges',
       }[displayedRouteName.value as string] || 'Profile'
     )
   },
@@ -226,6 +233,7 @@ const activeTab = computed({
       Profile: { name: 'PersonProfileProfile' },
       Posts: { name: 'PersonProfilePosts' },
       Replies: { name: 'PersonProfileReplies' },
+      Badges: { name: 'PersonProfileBadges' },
     }[value]
     if (profileRoute) {
       router.push(profileRoute)

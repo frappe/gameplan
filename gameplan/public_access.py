@@ -56,6 +56,7 @@ ANONYMOUS_RATE_LIMITS = {
 	"gameplan.api.get_public_user_info": 60,
 	"gameplan.api.public_file": 600,
 	"gameplan.share_cards.image": 120,
+	"gameplan.site_settings.get_guidelines": 60,
 	"document": 120,
 }
 RATE_LIMIT_WINDOW_SECONDS = 60
