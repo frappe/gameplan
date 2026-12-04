@@ -20,6 +20,7 @@ from gameplan.tests.fixtures import (
 	create_comment,
 	create_community,
 	create_discussion,
+	create_member,
 	create_poll,
 	create_space,
 	declared_http_methods,
@@ -28,7 +29,13 @@ from gameplan.tests.fixtures import (
 FIELDS = {
 	"comments": ["name", "content", "owner", "creation"],
 	"activities": ["name", "user", "action", "data", "creation"],
-	"polls": ["name", "title", "creation", {"options": ["name", "title", "idx"]}],
+	"polls": [
+		"name",
+		"title",
+		"creation",
+		{"options": ["name", "title", "idx"]},
+		{"votes": ["user", "option"]},
+	],
 }
 
 
@@ -302,6 +309,34 @@ class TestOfflineBundle(OfflineDownloadsTestCase):
 		users = {row["name"]: row for row in bundle["users"]}
 		self.assertEqual(users[self.second_member.name]["full_name"], self.second_member.full_name)
 		self.assertNotIn(self.member.name, users)
+
+	def test_carries_voters_and_the_people_its_content_names(self):
+		voter = create_member("voter@example.com", "Voter")
+		quoted = create_member("quoted@example.com", "Quoted")
+		mentioned = create_member("mentioned@example.com", "Mentioned")
+		poll = create_poll("Lunch?", self.recent)
+		frappe.get_doc(
+			doctype="GP Poll Vote",
+			parent=poll.name,
+			parenttype="GP Poll",
+			parentfield="votes",
+			user=voter.name,
+			option="Yes",
+		).db_insert()
+		create_comment(
+			self.recent,
+			content=(
+				f'<blockquote data-rich-quote-id="1" data-author="{quoted.name}"><p>quoted</p></blockquote>'
+				f'<p><span data-type="mention" data-id="{mentioned.name}" data-label="Mentioned">'
+				"@Mentioned</span></p>"
+			),
+			owner=self.member,
+		)
+
+		bundle = self.bundle(30, [str(self.recent.name)])
+
+		users = {row["name"] for row in bundle["users"]}
+		self.assertLessEqual({voter.name, quoted.name, mentioned.name}, users)
 
 	def test_names_the_user_it_answered_for(self):
 		"""A device checks this before filing an answer, whatever its cookie says by then."""

@@ -20,6 +20,7 @@ from gameplan.api import user_info_rows
 from gameplan.gameplan.doctype.gp_discussion.api import get_discussions
 from gameplan.mixins.reactions import get_reactions_on
 from gameplan.permissions import is_member_parent
+from gameplan.utils import extract_mentions, extract_rich_quote_authors
 
 PAGE_SIZE = 20
 # Visited discussions checked for lost access per request.
@@ -92,13 +93,27 @@ def get_offline_bundle(window_days: Window, fields: dict[str, FieldList], names:
 
 
 def _people(bundle: dict) -> set[str]:
-	"""Everyone a bundle's discussions, feed rows, timelines and reactions name. The device
-	already has the signed-in user."""
+	"""Everyone a bundle's discussions, feed rows, timelines and reactions name, in their
+	fields, child tables such as poll votes, and the mentions and quotes in their content.
+	The device already has the signed-in user."""
 	rows = [*bundle["discussions"], *bundle["rows"]]
 	for key in ("reactions", *CHILD_LISTS):
 		for grouped in bundle[key].values():
 			rows.extend(grouped)
-	return {row.get(field) for row in rows for field in PERSON_FIELDS if row.get(field)}
+	rows.extend(
+		child
+		for row in list(rows)
+		for value in row.values()
+		if isinstance(value, list)
+		for child in value
+		if isinstance(child, dict)
+	)
+	people = {row.get(field) for row in rows for field in PERSON_FIELDS if row.get(field)}
+	for row in rows:
+		content = row.get("content")
+		people.update(mention.email for mention in extract_mentions(content) if mention.email)
+		people.update(extract_rich_quote_authors(content))
+	return people
 
 
 def _read_discussion(name: str) -> dict:
