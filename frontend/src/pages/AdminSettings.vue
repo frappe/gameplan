@@ -78,40 +78,7 @@
             <h2 v-if="group.title" class="text-md-semibold text-ink-gray-8">
               {{ group.title }}
             </h2>
-            <div v-if="group.layout === 'identity'" class="grid gap-6">
-              <AdminSettingField
-                v-for="setting in group.settings.filter((s) => s.type !== 'image')"
-                :id="`admin-setting-${setting.key}`"
-                :key="setting.key"
-                v-model="values[setting.key]"
-                :setting="setting"
-                :unsaved="pageChanges.includes(setting.key)"
-                field
-              />
-              <div class="divide-y divide-outline-gray-1">
-                <AdminSettingField
-                  v-for="setting in group.settings.filter((s) => s.type === 'image')"
-                  :id="`admin-setting-${setting.key}`"
-                  :key="setting.key"
-                  v-model="values[setting.key]"
-                  :setting="setting"
-                  @save="saveImage(setting)"
-                />
-              </div>
-            </div>
-            <div v-else-if="group.layout === 'fields'" class="grid gap-6 pt-2 sm:grid-cols-2">
-              <AdminSettingField
-                v-for="setting in group.settings"
-                :id="`admin-setting-${setting.key}`"
-                :key="setting.key"
-                v-model="values[setting.key]"
-                :setting="setting"
-                :unsaved="pageChanges.includes(setting.key)"
-                field
-                @save="saveImage(setting)"
-              />
-            </div>
-            <div v-else class="divide-y divide-outline-gray-1" :class="{ 'mt-2': group.title }">
+            <div class="divide-y divide-outline-gray-1" :class="{ 'mt-2': group.title }">
               <AdminSettingField
                 v-for="setting in group.settings.filter((s) => !s.inline)"
                 :id="`admin-setting-${setting.key}`"
@@ -315,10 +282,6 @@ async function saveChanges() {
   const posting = changed.filter((key) => key.startsWith(postingLimitPrefix))
   const badges = changed.filter((key) => key === 'badges')
   const trust = changed.filter((key) => key.startsWith(trustPrefix))
-  const other = changed.filter(
-    (key) =>
-      !site.includes(key) && !posting.includes(key) && key !== 'badges' && !trust.includes(key),
-  )
   saving.value = true
   try {
     if (site.length) {
@@ -356,7 +319,6 @@ async function saveChanges() {
       )
       markSaved(trust)
     }
-    markSaved(other)
     toast.success('Changes saved')
   } catch (error) {
     toast.error(extractServerMessage(error) || 'Could not save changes')

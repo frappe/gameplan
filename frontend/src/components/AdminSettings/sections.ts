@@ -3,7 +3,6 @@ import { LEVEL_NAMES, SETTING_GROUPS } from '@/data/trustLevels'
 export type AdminSettingType =
   | 'switch'
   | 'number'
-  | 'text'
   | 'textarea'
   | 'list'
   | 'select'
@@ -23,7 +22,6 @@ export interface AdminSetting {
   options?: string[]
   placeholder?: string
   parent?: string
-  wide?: boolean
   max?: string
   inline?: boolean
 }
@@ -31,7 +29,6 @@ export interface AdminSetting {
 export interface AdminSettingGroup {
   heading?: string
   title?: string
-  layout?: 'fields' | 'identity'
   settings: AdminSetting[]
 }
 
@@ -44,7 +41,6 @@ export interface AdminSection {
 }
 
 const roles = ['Admins only', 'Community admins and up', 'Community staff and up', 'All members']
-const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 const fileTypes = [
   'jpg',
   'jpeg',
@@ -62,7 +58,6 @@ const fileTypes = [
   'txt',
   'json',
 ]
-const pages = ['None', 'Community guidelines', 'Terms of service', 'Privacy policy']
 
 export const postingLimitPrefix = 'posting_limits_'
 export const trustPrefix = 'trust_'
@@ -86,17 +81,7 @@ export const adminSections: AdminSection[] = [
     groups: [
       {
         heading: 'General',
-        layout: 'identity',
         settings: [
-          { key: 'site_name', label: 'Site name', type: 'text', default: 'Frappe Forum' },
-          {
-            key: 'site_description',
-            label: 'Short description',
-            type: 'text',
-            default: 'Forum for Frappe and ERPNext community',
-            description:
-              'Shown on the sign-in page and in link previews when someone shares the site.',
-          },
           {
             key: 'logo',
             label: 'Logo',
@@ -122,21 +107,6 @@ export const adminSections: AdminSection[] = [
         ],
       },
       {
-        title: 'Contact',
-        layout: 'fields',
-        settings: [
-          {
-            key: 'contact_email',
-            label: 'Contact email',
-            type: 'text',
-            default: '',
-            placeholder: 'team@example.com',
-            description: 'Where people reach you for sign-in help or ban appeals',
-            wide: true,
-          },
-        ],
-      },
-      {
         heading: 'Access & signup',
         settings: [
           {
@@ -145,14 +115,6 @@ export const adminSections: AdminSection[] = [
             type: 'switch',
             default: false,
             description: 'Anyone can read public discussions without signing in',
-          },
-          {
-            key: 'signup',
-            label: 'Who can join',
-            type: 'select',
-            default: 'Anyone can sign up',
-            options: ['Anyone can sign up', 'Invite only'],
-            description: 'Invite only hides the sign-up form',
           },
           {
             key: 'blocked_email_domains',
@@ -173,22 +135,6 @@ export const adminSections: AdminSection[] = [
             type: 'guidelines',
             default: '',
             description: 'Linked from the sign-up form',
-          },
-          {
-            key: 'terms_page',
-            label: 'Terms of service',
-            type: 'select',
-            default: 'None',
-            options: pages,
-            description: 'People agree to it when they sign up',
-          },
-          {
-            key: 'privacy_page',
-            label: 'Privacy policy',
-            type: 'select',
-            default: 'None',
-            options: pages,
-            description: 'Linked from the footer and the sign-up form',
           },
         ],
       },
@@ -237,61 +183,6 @@ export const adminSections: AdminSection[] = [
             type: 'select',
             default: 'Site admins only',
             options: ['Site admins only', 'Community and site admins', 'All members'],
-          },
-          {
-            key: 'allow_email_change',
-            label: 'Change their email',
-            type: 'switch',
-            default: false,
-            description: 'Members can switch the email they sign in with',
-          },
-          {
-            key: 'public_profiles',
-            label: 'Public profiles',
-            type: 'switch',
-            default: false,
-            description: 'Signed-out visitors can see member profiles while public access is on',
-          },
-        ],
-      },
-      {
-        heading: 'Emails & notifications',
-        settings: [
-          {
-            key: 'digests_enabled',
-            label: 'Email digests',
-            type: 'switch',
-            default: true,
-            description: 'A summary of unread discussions and popular posts',
-          },
-          {
-            key: 'default_digest_day',
-            label: 'Default day',
-            type: 'select',
-            default: 'Monday',
-            options: days,
-            parent: 'digests_enabled',
-          },
-        ],
-      },
-      {
-        title: 'Notification defaults',
-        settings: [
-          {
-            key: 'default_notification_channel',
-            label: 'Where notifications go',
-            type: 'select',
-            default: 'In-app',
-            options: ['In-app', 'Email'],
-            description: 'Email sends one batch an hour',
-          },
-          {
-            key: 'default_participation_level',
-            label: 'Discussions they take part in',
-            type: 'select',
-            default: 'Watch',
-            options: ['Watch', 'Mentions only'],
-            description: 'The bell set when a member starts or replies to a discussion',
           },
         ],
       },
