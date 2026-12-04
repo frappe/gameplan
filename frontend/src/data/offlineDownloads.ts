@@ -7,6 +7,7 @@ import { isNetworkError, refuseOffline } from './offline/requests'
 import { DOWNLOADS_LOCK, getWorkerCacheGeneration, onBeforeClear } from '@/offline'
 import { isOnline, onReconnect, saveData } from './online'
 import { session } from './session'
+import { rememberUsers, type UserInfo } from './users'
 import { withLock } from '@/utils/locks'
 import { customEmojis } from './customEmojis'
 import * as discussionFeeds from './discussions'
@@ -91,6 +92,7 @@ interface Bundle {
   activities: Record<string, Row[]>
   polls: Record<string, Row[]>
   reactions: Record<string, Row[]>
+  users?: UserInfo[]
 }
 
 type Row = Record<string, unknown> & { name: string | number }
@@ -239,6 +241,7 @@ async function download(days: OfflineWindow, previous: Meta | null, signal: Abor
       if (!bundle) return false
       // Recorded before checking for a cancel, so a removal waiting on this run finds it.
       await storeBundle(cache, bundle)
+      await rememberUsers(owner, bundle.users ?? [])
       await storeFeeds(
         cache,
         new Map((bundle.rows ?? []).map((row) => [String(row.name), row])),

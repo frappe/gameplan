@@ -46,6 +46,8 @@ READ_ONLY_ENDPOINTS = frozenset(
 	{
 		# Directory and notification reads.
 		"gameplan.api.get_user_info",
+		"gameplan.api.search_users",
+		"gameplan.api.get_member_count",
 		"gameplan.api.unread_notifications",
 		# Unsplash proxy. Talks to a third party with our key and writes nothing of ours.
 		"gameplan.unsplash.search_photos",
@@ -58,7 +60,6 @@ READ_ONLY_ENDPOINTS = frozenset(
 		"gameplan.extends.client.get_list",
 		"gameplan.gameplan.doctype.gp_discussion.api.get_discussions",
 		"gameplan.gameplan.doctype.gp_task.gp_task.get_list",
-		"gameplan.gameplan.doctype.gp_user_profile.gp_user_profile.get_list",
 		# Scoped moderation reads.
 		"gameplan.moderation.community_bans",
 		"gameplan.moderation.ban_candidates",
@@ -78,6 +79,7 @@ READ_ONLY_ENDPOINTS = frozenset(
 		"gameplan.watched_words.rules",
 		"gameplan.watched_words.download",
 		"gameplan.watched_word_edits.original",
+		"gameplan.api.get_people",
 		# Revision history.
 		"gameplan.gameplan.doctype.gp_comment.gp_comment.GPComment.get_revisions",
 		"gameplan.gameplan.doctype.gp_discussion.gp_discussion.GPDiscussion.get_revisions",

@@ -56,7 +56,12 @@
       </div>
 
       <ScrollArea class="min-h-0 flex-1" viewport-class="px-2 py-2">
-        <div v-if="!usersReady" class="space-y-1" role="status" aria-label="Loading people">
+        <div
+          v-if="loading && !matches.length"
+          class="space-y-1"
+          role="status"
+          aria-label="Loading people"
+        >
           <div v-for="n in 8" :key="n" class="flex h-13 items-center gap-3 px-3">
             <Skeleton class="size-7 shrink-0 rounded-full" />
             <div class="min-w-0 flex-1 space-y-2">
@@ -66,8 +71,15 @@
           </div>
         </div>
 
+        <LoadError
+          v-else-if="error && !matches.length"
+          class="mt-6"
+          :message="errorText(error, 'Could not load people.')"
+          @retry="reload()"
+        />
+
         <EmptyStateBox
-          v-else-if="!addableUsers.length"
+          v-else-if="!matches.length && !searchTerm"
           class="mt-6"
           icon="lucide-users"
           title="Everyone already belongs to this community"
@@ -113,6 +125,9 @@
             </ListRow>
           </ListRows>
         </List>
+        <div v-if="matches.length && hasNextPage" class="flex items-center justify-center p-3">
+          <Button label="Load more" :loading="loading" @click="loadMore" />
+        </div>
       </ScrollArea>
 
       <!-- Stacked below sm: a right-aligned button leaves a dead strip beside it
@@ -158,8 +173,10 @@ import {
 import { List, ListCell, ListRow, ListRows } from 'frappe-ui/list'
 import UserAvatar from '@/components/UserAvatar.vue'
 import EmptyStateBox from '@/components/EmptyStateBox.vue'
+import LoadError from '@/components/LoadError.vue'
+import { errorText } from '@/utils'
 import { communities, type Community } from '@/data/communities'
-import { activeUsers, usersReady, useUser } from '@/data/users'
+import { useUser, useUserSearch } from '@/data/users'
 import type { GPTeam } from '@/types/doctypes'
 
 const props = defineProps<{
@@ -175,22 +192,23 @@ const submitError = ref<Error | string>()
 
 const searchTerm = computed(() => search.value.trim().toLowerCase())
 
-const addableUsers = computed(() => {
-  const existingMembers = new Set(props.community.members.map((member) => member.user))
-  return activeUsers.value
-    .filter((user) => user.isNotGuest && !existingMembers.has(user.name))
-    .sort((a, b) => a.full_name.localeCompare(b.full_name))
-})
-
-const matches = computed(() => {
-  const term = searchTerm.value
-  if (!term) return addableUsers.value
-  return addableUsers.value.filter(
-    (user) =>
-      user.full_name.toLowerCase().includes(term) ||
-      (user.email || '').toLowerCase().includes(term),
-  )
-})
+const {
+  results: matches,
+  loading,
+  error,
+  hasNextPage,
+  reload,
+  next: loadMore,
+} = useUserSearch(() =>
+  show.value
+    ? {
+        query: searchTerm.value,
+        include_guests: false,
+        exclude_community: props.community.name,
+        limit: 100,
+      }
+    : null,
+)
 
 const matchNames = computed(() => new Set(matches.value.map((user) => user.name)))
 const selectedSet = computed(() => new Set(selected.value))
@@ -205,6 +223,7 @@ const someMatchesSelected = computed(
 
 const selectAllLabel = computed(() => {
   if (!matches.value.length) return 'Select all'
+  if (hasNextPage.value) return `Select the first ${matches.value.length}`
   if (!searchTerm.value) return `Select all ${matches.value.length} people`
   return `Select ${matches.value.length} matching`
 })
@@ -218,7 +237,7 @@ const submitLabel = computed(() => {
 const isAdding = computed(() => teams.runDocMethod.isLoading(props.community.name, 'add_members'))
 
 /**
- * Add or remove exactly the users the current search matches, leaving every other
+ * Add or remove exactly the users the current search has loaded, leaving every other
  * pick alone — the same rule as frappe-ui's own `List.toggleSelectAll`.
  *
  * Driven by the checkbox's own value rather than by toggling the current state, so

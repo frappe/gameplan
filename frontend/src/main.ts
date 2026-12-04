@@ -13,7 +13,7 @@ import router, { prefetchPages } from './router'
 import App from './App.vue'
 import './index.css'
 import { getPlatform } from './utils'
-import { useUser, users } from './data/users'
+import { sessionUserInfo, useUser } from './data/users'
 import { isSessionUser, session } from './data/session'
 import { initSocket } from './socket'
 import { installErrorReporting } from './utils/errorReporting'
@@ -41,7 +41,7 @@ for (let [key, component] of Object.entries(globalComponents)) {
 
 app.config.globalProperties.$log = console.log.bind(console)
 app.config.globalProperties.$user = useUser
-app.config.globalProperties.$users = users
+app.config.globalProperties.$sessionUserInfo = sessionUserInfo
 app.config.globalProperties.$session = session
 app.config.globalProperties.$readOnlyMode = window.read_only_mode
 app.config.globalProperties.$platform = getPlatform()
@@ -111,7 +111,7 @@ function connectSocket() {
 if (import.meta.env.DEV) {
   Object.assign(window, {
     $user: useUser,
-    $users: users,
+    $sessionUserInfo: sessionUserInfo,
     $session: session,
     $frappeRequest: frappeRequest,
     $router: router,

@@ -1,6 +1,6 @@
 import { computed, MaybeRef, reactive, ref } from 'vue'
 import { useCall } from 'frappe-ui'
-import { users } from './users'
+import { sessionUserInfo } from './users'
 import router from '@/router'
 import { clearOfflineCaches, guardAgainstUserSwitch } from '@/offline'
 import { sessionUserFromCookie } from '@/utils/sessionCookie'
@@ -24,7 +24,7 @@ export let session = reactive({
     url: '/api/v2/method/login',
     immediate: false,
     async onSuccess(data) {
-      users.reload()
+      sessionUserInfo.reload()
       sessionUser.value = sessionUserFromCookie()
       session.login.reset()
       // User-scoped cache keys are fixed when the modules load, so a different user needs a

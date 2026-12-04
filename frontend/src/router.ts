@@ -9,7 +9,7 @@ import {
 import { until } from '@vueuse/core'
 import { call } from 'frappe-ui'
 import { session } from './data/session'
-import { users, usersReady } from './data/users'
+import { isSessionUserSettled, sessionUserInfo, usersReady } from './data/users'
 import { communities, getCommunity } from './data/communities'
 import { spaces, getSpace, fetchSpace } from './data/spaces'
 import type { Space } from './data/spaces'
@@ -942,11 +942,11 @@ async function resolveRoute(
   to: RouteLocationNormalized,
   from: RouteLocationNormalized,
 ): Promise<RouteLocationRaw | false | undefined> {
-  // Wait only for the first load. Gating on `users.isFinished` would also block every
-  // navigation behind a background reload of the user list (see `usersReady`).
+  // Wait only for the first load. Gating on `sessionUserInfo.isFinished` would also block every
+  // navigation behind a background reload of the session user (see `usersReady`).
   if (!usersReady.value) {
     try {
-      await users.promise
+      await sessionUserInfo.promise
     } catch (error) {
       console.error('Error loading users', error)
     }
@@ -1098,6 +1098,13 @@ export function prefetchPages() {
 
 async function ensureCommunityDataLoaded() {
   await Promise.all([waitForResource(communities), waitForResource(spaces)])
+  // The first user request can settle before its rows reach the user store. Until they do,
+  // the signed-in user is a placeholder with no role, so a guest would look like a member
+  // who joined nothing and be sent to NoCommunities. Stop at the reply, not the record:
+  // someone without a Gameplan role, like Administrator, is never in it.
+  if (session.isLoggedIn) {
+    await until(isSessionUserSettled).toBe(true, { timeout: 5000 })
+  }
   if (isAnonymousVisitor()) {
     await until(() => !communities.hasNextPage || Boolean(communities.error)).toBe(true)
   }

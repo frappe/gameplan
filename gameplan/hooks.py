@@ -202,10 +202,15 @@ doc_events = {
 		"after_insert": [
 			"gameplan.new_user_limits.record_first_day_post",
 			"gameplan.approval_policy.record_accepted",
+			"gameplan.activity_counts.count_new_discussion",
 		],
+		"after_delete": "gameplan.activity_counts.refresh_owner_counts",
 	},
 	"GP Comment": {
-		"on_update": "gameplan.watched_word_actions.flag",
+		"on_update": [
+			"gameplan.watched_word_actions.flag",
+			"gameplan.activity_counts.count_reply",
+		],
 		"on_trash": [
 			"gameplan.reporting.protect_pending_reviews",
 			"gameplan.slow_mode.preserve_deleted_reply",
@@ -220,6 +225,7 @@ doc_events = {
 			"gameplan.new_user_limits.record_first_day_post",
 			"gameplan.approval_policy.record_accepted",
 		],
+		"after_delete": "gameplan.activity_counts.refresh_owner_counts",
 	},
 	"GP Poll": {
 		"validate": "gameplan.new_user_limits.check_new_user_limits",
@@ -267,6 +273,7 @@ scheduler_events = {
 	],
 	"hourly": ["gameplan.gameplan.doctype.gp_invitation.gp_invitation.expire_invitations"],
 	"daily": ["gameplan.demo.demo.generate_data_daily", "gameplan.email_digest.send_due_email_digests"],
+	"daily_long": ["gameplan.activity_counts.recount_activity_counts"],
 }
 
 # scheduler_events = {

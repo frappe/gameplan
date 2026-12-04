@@ -1,5 +1,8 @@
 import { computed, reactive, readonly, ref, watch } from 'vue'
 import { call, useCall } from 'frappe-ui'
+import { del, get, update } from 'idb-keyval'
+import { cacheFor } from './offline/cache'
+import { isNetworkError, onReconnect } from './online'
 import router from '@/router'
 import { setCommunityOrder } from './communityOrder'
 import { loadPinnedSpaces } from './pinnedSpaces'
@@ -12,6 +15,8 @@ import {
 import { session } from './session'
 import { onSocketEvent } from '@/socket'
 import { isAnonymousVisitor } from '@/utils/publicAccess'
+import { sessionUserFromCookie } from '@/utils/sessionCookie'
+import { usePager } from './usePager'
 
 export type EmailDigestFrequency = 'Off' | 'Weekly'
 export type EmailDigestDayOfWeek =
@@ -59,7 +64,7 @@ export interface UserInfo {
   isDisabled?: boolean
   /**
    * True for a record `useUser` invented because the id is not in the store — either the
-   * user list has not loaded yet, or the user is not in it at all (`get_user_info` only
+   * user has not been fetched yet, or is not a Gameplan user at all (`get_user_info` only
    * returns users holding a Gameplan role). Its `full_name` is a guess (the local part of
    * the email), so callers with a better name of their own should prefer theirs.
    */
@@ -96,14 +101,16 @@ function mergeUserInfo(user: UserInfo) {
   }
 }
 
-export let users = useCall<UserInfo[]>({
+export let sessionUserInfo = useCall<UserInfo[], { user: string | null }>({
   url: '/api/v2/method/gameplan.api.get_user_info',
-  cacheKey: 'Users',
+  params: () => ({ user: sessionUserFromCookie() }),
+  cacheKey: 'SessionUser',
   initialData: [],
   transform(data) {
     for (let user of data) {
       mergeUserInfo(user)
     }
+    sessionUserReplied.value = true
     return data
   },
   onError(error) {
@@ -116,15 +123,28 @@ export let users = useCall<UserInfo[]>({
 })
 
 const firstFetchSettled = ref(false)
+// Set when a reply lands, after its rows are merged. `sessionUserInfo.isFinished` can turn true first.
+const sessionUserReplied = ref(false)
+
+/**
+ * True once the signed-in user's record is in the store, or will not come: the request
+ * failed, or its reply did not include them. Administrator has no Gameplan role, so
+ * `get_user_info` never returns them and they stay a placeholder.
+ */
+export function isSessionUserSettled() {
+  return (
+    !useSessionUser().isPlaceholder || Boolean(sessionUserInfo.error) || sessionUserReplied.value
+  )
+}
 
 /**
  * True once the first `get_user_info` request has SETTLED — succeeded or failed — and
- * never false again. It is `users.isFinished`, latched.
+ * never false again. It is `sessionUserInfo.isFinished`, latched.
  *
- * Anything that renders the app shell must gate on this and NOT on `users.isFinished`
+ * Anything that renders the app shell must gate on this and NOT on `sessionUserInfo.isFinished`
  * directly. `isFinished` only means "no request in flight", so it flips back to false on
- * every reload, and a profile edit anywhere broadcasts `gameplan:users_changed`, which
- * reloads this list mid-session. Gating on it unmounts the whole layout and any open
+ * every reload, and a `gameplan:users_changed` broadcast with no profile reloads the
+ * session user mid-session. Gating on it unmounts the whole layout and any open
  * dialog for the length of that refetch: the app visibly blanks out. A refetch must never
  * unmount anything.
  *
@@ -149,7 +169,7 @@ export function settleUsersWithoutFetching() {
 // with no body, which would strand the flag at false. Never stopped, by design — this
 // module lives as long as the app.
 watch(
-  () => users.isFinished,
+  () => sessionUserInfo.isFinished,
   (isFinished) => {
     if (isFinished) firstFetchSettled.value = true
   },
@@ -157,18 +177,160 @@ watch(
 )
 
 // A profile edit changes what everyone else renders (avatar, name, role), so the backend
-// broadcasts this to every session. Skipped until the first fetch has settled: `users` is
+// broadcasts the changed profile to every session, and only users loaded here are refetched.
+// A broadcast with no profile reloads the session user. Skipped until the first fetch has settled: `sessionUserInfo` is
 // `immediate: false` and App.vue fetches it once the session is known, and reloading before
 // that would race that first fetch on the same instance. After a failed first fetch this
-// does allow a reload, which is wanted — it is the one path that can recover the list.
-onSocketEvent('gameplan:users_changed', () => {
-  if (usersReady.value && !isAnonymousVisitor()) users.reload()
+// does allow a reload, which is wanted — it is the one path that can recover the session user.
+onSocketEvent('gameplan:users_changed', (payload) => {
+  if (!usersReady.value || isAnonymousVisitor()) return
+  if (!payload?.profiles) {
+    sessionUserInfo.reload()
+    return
+  }
+  const profiles = new Set(payload.profiles)
+  for (const user of Object.values(usersByName)) {
+    if (!user.isPlaceholder && profiles.has(user.user_profile)) refetchUser(user.name)
+  }
 })
 
 export function updateUserInfo(user: UserInfo) {
   mergeUserInfo(user)
-  const listedUser = users.data?.find((item) => item.name === user.name)
-  if (listedUser) Object.assign(listedUser, user)
+}
+
+const requestedUsers = new Set<string>()
+const pendingUsers = new Set<string>()
+let userBatchTimer: number | null = null
+
+function requestUser(name: string) {
+  if (requestedUsers.has(name)) return
+  requestedUsers.add(name)
+  pendingUsers.add(name)
+  userBatchTimer ??= window.setTimeout(fetchPendingUsers, 0)
+}
+
+export function refetchUser(name: string) {
+  requestedUsers.delete(name)
+  requestUser(name)
+}
+
+async function fetchPendingUsers() {
+  userBatchTimer = null
+  const names = [...pendingUsers].slice(0, 100)
+  names.forEach((name) => pendingUsers.delete(name))
+  if (pendingUsers.size) userBatchTimer = window.setTimeout(fetchPendingUsers, 0)
+  const owner = sessionUserFromCookie()
+  try {
+    const rows = await call<UserInfo[]>('gameplan.api.get_user_info', { users: names })
+    rows.forEach(mergeUserInfo)
+    if (owner && sessionUserFromCookie() === owner) rememberUsers(owner, rows)
+  } catch (error) {
+    names.forEach((name) => requestedUsers.delete(name))
+    if (owner && isNetworkError(error)) recallUsers(owner, names)
+    else console.error('Could not load users', error)
+  }
+}
+
+const REMEMBERED_USERS = ['Remembered users']
+const REMEMBER_AT_MOST = 5000
+const recalledUsers = new Set<string>()
+
+export async function rememberUsers(owner: string, rows: UserInfo[]) {
+  if (!rows.length) return
+  await update<string>(cacheFor(owner).callKey(REMEMBERED_USERS), (stored) => {
+    const users: Record<string, UserInfo> = stored ? JSON.parse(stored) : {}
+    for (const row of rows) {
+      delete users[row.name]
+      users[row.name] = row
+    }
+    const names = Object.keys(users)
+    names.slice(0, names.length - REMEMBER_AT_MOST).forEach((name) => delete users[name])
+    return JSON.stringify(users)
+  }).catch(() => {})
+}
+
+async function recallUsers(owner: string, names: string[]) {
+  const stored = await get<string>(cacheFor(owner).callKey(REMEMBERED_USERS)).catch(() => null)
+  if (!stored || sessionUserFromCookie() !== owner) return
+  const users: Record<string, UserInfo> = JSON.parse(stored)
+  for (const name of names) {
+    if (name === session.user || !users[name] || !usersByName[name]?.isPlaceholder) continue
+    mergeUserInfo({ ...users[name] })
+    recalledUsers.add(name)
+  }
+}
+
+onReconnect(() => {
+  recalledUsers.forEach(refetchUser)
+  recalledUsers.clear()
+})
+
+del(cacheFor().callKey(['Users'])).catch(() => {})
+
+export interface UserSearchParams {
+  query?: string
+  start?: number
+  limit?: number
+  order_by?: 'relevance' | 'full_name' | 'creation' | 'role'
+  descending?: boolean
+  include_guests?: boolean
+  include_disabled?: boolean
+  community?: string
+  exclude_community?: string
+  exclude_space?: string | number
+}
+
+export async function searchUsers(params: UserSearchParams = {}): Promise<UserInfo[]> {
+  const rows = await call<UserInfo[]>('gameplan.api.search_users', params)
+  rows.forEach(mergeUserInfo)
+  return rows.map((row) => usersByName[row.name])
+}
+
+export function useUserSearch(params: () => UserSearchParams | null, wait = 250) {
+  const pager = usePager<UserInfo>(
+    (start) => {
+      const value = params()
+      if (!value) return Promise.resolve([])
+      return searchUsers({ ...value, start }).catch((error) => {
+        console.error('Could not search users', error)
+        throw error
+      })
+    },
+    () => params()?.limit ?? 20,
+    wait,
+  )
+
+  function reload() {
+    if (params()) pager.reload()
+    else pager.cancel()
+  }
+
+  function next() {
+    if (params()) pager.next()
+  }
+
+  watch(params, reload, { immediate: true, deep: true })
+  return {
+    results: pager.rows,
+    loading: pager.loading,
+    error: pager.error,
+    hasNextPage: pager.hasNextPage,
+    reload,
+    next,
+  }
+}
+
+const memberCountCall = useCall<number>({
+  url: '/api/v2/method/gameplan.api.get_member_count',
+  cacheKey: 'MemberCount',
+  immediate: false,
+})
+
+/** How many people the People page lists: enabled accounts, guests excluded. */
+export const memberCount = computed(() => memberCountCall.data ?? 0)
+
+export function loadMemberCount() {
+  memberCountCall.reload()
 }
 
 // Shared so `useUser('')` is referentially stable across renders, and never lands in
@@ -197,7 +359,10 @@ export function useUser(...args: [] | [email: string | null | undefined]): UserI
   if (!usersByName[email]) {
     usersByName[email] = getPlaceholderUser(email, email.split('@')[0])
   }
-  if (usersByName[email].isPlaceholder && isAnonymousVisitor()) requestPublicProfile(email)
+  if (usersByName[email].isPlaceholder) {
+    if (isAnonymousVisitor()) requestPublicProfile(email)
+    else if (session.isLoggedIn) requestUser(email)
+  }
   return usersByName[email]
 }
 
@@ -274,24 +439,6 @@ function getPlaceholderUser(email: string, full_name: string) {
     user_type: 'Website User',
   } as UserInfo
 }
-
-export let activeUsers = computed(() => {
-  // Read through the store, which is reactive: `users.data` is a shallow ref, so a role
-  // change merged into a row would not show.
-  return (users.data || [])
-    .map((user) => usersByName[user.name] ?? user)
-    .filter((user) => user.enabled)
-})
-
-/**
- * How many people the People page lists: enabled accounts, guests excluded.
- *
- * Derived from the already-loaded user list rather than a count query, so the rail can
- * show it without a request of its own.
- */
-export const memberCount = computed(() => {
-  return activeUsers.value.filter((user) => user.isNotGuest).length
-})
 
 export function useSessionUser() {
   return useUser('sessionUser')

@@ -16,6 +16,7 @@ from frappe.api.v2 import read_doc
 from frappe.rate_limiter import rate_limit
 from frappe.utils import add_days, add_to_date, get_datetime, now_datetime
 
+from gameplan.api import user_info_rows
 from gameplan.gameplan.doctype.gp_discussion.api import get_discussions
 from gameplan.mixins.reactions import get_reactions_on
 from gameplan.permissions import is_member_parent
@@ -33,6 +34,8 @@ REQUESTS_PER_HOUR = 1000
 CHILD_LISTS = {"comments": "GP Comment", "activities": "GP Activity", "polls": "GP Poll"}
 # The field that points each child row at its discussion.
 PARENT_FIELD = {"GP Comment": "reference_name", "GP Activity": "reference_name", "GP Poll": "discussion"}
+# The fields of a bundle's rows that name a person.
+PERSON_FIELDS = ("owner", "user", "last_post_by")
 
 Window = Literal[7, 30, 90]
 # A child list's fields as the app's timeline lists ask for them: names, or a child table's.
@@ -70,8 +73,8 @@ def get_offline_index(
 @rate_limit(limit=lambda: REQUESTS_PER_HOUR, seconds=60 * 60)
 def get_offline_bundle(window_days: Window, fields: dict[str, FieldList], names: list[str | int]) -> dict:
 	"""A page of discussions with their comments, activity and polls, plus the rows the feeds
-	render. `names` outside the window or the user's reach are skipped. `user` is as for the
-	index.
+	render and the people in them. `names` outside the window or the user's reach are skipped.
+	`user` is as for the index.
 	"""
 	wanted = [str(name) for name in names[:PAGE_SIZE]]
 	names = [row.name for row in _discussions_in_window(window_days, names=wanted)]
@@ -84,7 +87,18 @@ def get_offline_bundle(window_days: Window, fields: dict[str, FieldList], names:
 	}
 	for key, doctype in CHILD_LISTS.items():
 		bundle[key] = _rows_by_discussion(doctype, fields.get(key), names)
+	bundle["users"] = user_info_rows(sorted(_people(bundle) - {frappe.session.user}))
 	return bundle
+
+
+def _people(bundle: dict) -> set[str]:
+	"""Everyone a bundle's discussions, feed rows, timelines and reactions name. The device
+	already has the signed-in user."""
+	rows = [*bundle["discussions"], *bundle["rows"]]
+	for key in ("reactions", *CHILD_LISTS):
+		for grouped in bundle[key].values():
+			rows.extend(grouped)
+	return {row.get(field) for row in rows for field in PERSON_FIELDS if row.get(field)}
 
 
 def _read_discussion(name: str) -> dict:
