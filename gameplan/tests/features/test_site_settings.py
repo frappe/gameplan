@@ -45,6 +45,13 @@ class TestSavingSettings(SiteSettingsTestCase):
 			self.assertRaises(frappe.PermissionError, get_settings)
 			self.assertRaises(frappe.PermissionError, save_setting, "polls_enabled", 0)
 
+	def test_site_wide_settings_need_a_system_manager(self):
+		before = frappe.db.get_single_value("System Settings", "allowed_file_extensions")
+		with self.as_user(self.admin):
+			self.assertRaises(frappe.PermissionError, save_settings, {"allowed_file_types": ["pdf"]})
+			save_settings({"polls_enabled": 0})
+		self.assertEqual(frappe.db.get_single_value("System Settings", "allowed_file_extensions"), before)
+
 	def test_saved_values_come_back_typed(self):
 		self.configure(min_title_length="12", polls_enabled=0, default_quick_reactions='["👍", "🎉"]')
 		with self.as_user(self.admin):
@@ -81,6 +88,7 @@ class TestSavingSettings(SiteSettingsTestCase):
 class TestPublicAccess(SiteSettingsTestCase):
 	def setUp(self):
 		super().setUp()
+		self.admin = create_user("settings-system-manager@example.com", "System Manager", "System Manager")
 		self.write = self.enterContext(patch("frappe.installer.update_site_config"))
 		self.audit = self.enterContext(patch("gameplan.public_access_audit.public_access_audit"))
 		self.audit.return_value = frappe._dict(problems=[])

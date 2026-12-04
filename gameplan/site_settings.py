@@ -28,6 +28,7 @@ GP_FIELDS = (
 	"community_guidelines",
 )
 WEBSITE_FIELDS = {"logo": "app_logo", "favicon": "favicon"}
+SYSTEM_MANAGER_KEYS = {*WEBSITE_FIELDS, "allowed_file_types", "max_upload_mb", "public_access"}
 CHECKS = {
 	"restrict_content_management",
 	"tags_enabled",
@@ -150,6 +151,9 @@ def save_setting(key: str, value: str | int | float | bool | list | dict | None 
 def save_settings(values: dict):
 	"""Save several Admin settings values together, all or nothing. Global admins only."""
 	require_admin()
+	values = frappe.parse_json(values) or {}
+	if SYSTEM_MANAGER_KEYS & set(values):
+		frappe.only_for("System Manager")
 	docs = {}
 	public_access = None
 
@@ -158,7 +162,7 @@ def save_settings(values: dict):
 			docs[doctype] = frappe.get_single(doctype)
 		return docs[doctype]
 
-	for key, value in (frappe.parse_json(values) or {}).items():
+	for key, value in values.items():
 		if key in LISTS and isinstance(value, str):
 			value = frappe.parse_json(value)
 		if key in WEBSITE_FIELDS:
