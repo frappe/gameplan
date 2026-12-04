@@ -120,7 +120,7 @@ def notify_users_changed(profile: str):
 	"""
 	realtime.publish_realtime(
 		USERS_CHANGED,
-		{"profiles": [profile]},
+		{"profile": profile},
 		room=realtime.get_website_room(),
 		after_commit=True,
 	)

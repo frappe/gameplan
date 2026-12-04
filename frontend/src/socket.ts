@@ -35,7 +35,7 @@ export type GameplanSocketEvents = {
   'gameplan:unread_counts_stale': void
   /** `count` is the recipient's unread notification count after the change; null in a broadcast. */
   'gameplan:notification_count_changed': { count: number | null; force_refresh?: boolean }
-  'gameplan:users_changed': { profiles?: string[] } | undefined
+  'gameplan:users_changed': { profile: string }
   'gameplan:restrictions_changed': void
 }
 
