@@ -50,7 +50,9 @@ describe('Mobile More-menu pages', () => {
     cy.iconButton('Add task').should('be.visible')
 
     openMore()
-    cy.button('People').click()
+    cy.contains('button', /^People$/)
+      .scrollIntoView()
+      .click()
     cy.iconButton('Invite').should('be.visible')
 
     cy.visit('/g/pages')
@@ -63,7 +65,9 @@ describe('Mobile More-menu pages', () => {
     // Community settings is desktop-only; the mobile More menu must not expose a
     // "Manage" entry.
     openMore()
-    cy.button('People').should('be.visible')
+    cy.contains('button', /^People$/)
+      .scrollIntoView()
+      .should('be.visible')
     cy.contains('button', 'Manage').should('not.exist')
   })
 

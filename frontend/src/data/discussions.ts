@@ -1,7 +1,8 @@
 import { ref, watch } from 'vue'
-import { useDoc, useList } from 'frappe-ui'
+import { useCall, useDoc, useList } from 'frappe-ui'
 import { UseListOptions } from 'frappe-ui'
 import { useDocumentVisibility } from '@vueuse/core'
+import { isAnonymousVisitor } from '@/utils/publicAccess'
 import { GPDiscussion } from '@/types/doctypes'
 import { createSharedDoc } from './sharedDoc'
 
@@ -38,7 +39,7 @@ export interface Discussion extends GPDiscussion {
 
 export type UseDiscussionOptions = Pick<
   UseListOptions<Discussion>,
-  'cacheKey' | 'filters' | 'limit' | 'orderBy' | 'immediate'
+  'cacheKey' | 'filters' | 'limit' | 'start' | 'orderBy' | 'immediate'
 >
 
 export function useDiscussions(options: UseDiscussionOptions) {
@@ -48,9 +49,11 @@ export function useDiscussions(options: UseDiscussionOptions) {
   const discussions = useList<Discussion>({
     url: '/api/v2/method/gameplan.gameplan.doctype.gp_discussion.api.get_discussions',
     doctype: 'GP Discussion',
-    cacheKey: options.cacheKey ? ['Discussions', options.cacheKey] : undefined,
+    cacheKey:
+      !isAnonymousVisitor() && options.cacheKey ? ['Discussions', options.cacheKey] : undefined,
     filters: options.filters,
     limit: options.limit || 50,
+    start: options.start,
     orderBy: options.orderBy,
     immediate: options.immediate ?? true,
     onSuccess() {
@@ -91,8 +94,6 @@ interface DiscussionDoc extends GPDiscussion {
 }
 
 interface DiscussionMethods {
-  trackVisit: () => void
-  markAsUnread: () => void
   closeDiscussion: () => void
   reopenDiscussion: () => void
   pinDiscussion: (data: { pin_scope: 'Category' | 'Space' }) => void
@@ -105,13 +106,11 @@ interface DiscussionMethods {
 }
 
 /** The discussion behind `discussionId`, followed as that id changes. */
-export const useDiscussion = createSharedDoc((name: string) =>
-  useDoc<DiscussionDoc, DiscussionMethods>({
+export const useDiscussion = createSharedDoc((name: string) => {
+  const discussion = useDoc<DiscussionDoc, DiscussionMethods>({
     doctype: 'GP Discussion',
     name,
     methods: {
-      trackVisit: 'track_visit',
-      markAsUnread: 'mark_as_unread',
       closeDiscussion: 'close_discussion',
       reopenDiscussion: 'reopen_discussion',
       pinDiscussion: 'pin_discussion',
@@ -122,5 +121,21 @@ export const useDiscussion = createSharedDoc((name: string) =>
       highlightComment: 'highlight_comment',
       unhighlightComment: 'unhighlight_comment',
     },
-  }),
-)
+  })
+  // Read markers belong to the reader, so they skip the write check: a banned member can
+  // still mark a discussion read.
+  return Object.assign(discussion, {
+    trackVisit: useCall({
+      url: '/api/method/gameplan.api.set_discussion_read_state',
+      method: 'POST',
+      immediate: false,
+      params: () => ({ discussion: name }),
+    }),
+    markAsUnread: useCall({
+      url: '/api/method/gameplan.api.set_discussion_read_state',
+      method: 'POST',
+      immediate: false,
+      params: () => ({ discussion: name, unread: true }),
+    }),
+  })
+})
