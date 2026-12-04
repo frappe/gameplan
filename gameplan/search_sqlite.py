@@ -40,11 +40,13 @@ CONTENT_PREVIEW_LENGTH = 300
 SEARCH_FILTER_FIELDS = frozenset({"owner", "project", "team", "doctype", "tags"})
 # Filter counts cover the newest rows a member can see, and are kept for a few minutes.
 FACET_SAMPLE_ROWS = 200_000
-FACET_CACHE_SECONDS = 300
 # A filter list longer than this is not usable, and the browser has to download all of it.
 FACET_MAX_OPTIONS = 1000
 MARK_START = "\x02"
 MARK_END = "\x03"
+FILTER_OPTIONS_CACHE_KEY = "gameplan:search_filter_options"
+FILTER_OPTIONS_CACHE_TTL = 300
+AUTHOR_OPTION_LIMIT = 100
 
 
 class GameplanSearch(SQLiteSearch):
@@ -611,25 +613,39 @@ class GameplanSearch(SQLiteSearch):
 
 		Returns:
 			dict: Available filter options with counts
-				- authors: dict mapping user names to counts
+				- authors: dict mapping the AUTHOR_OPTION_LIMIT most active user names to counts
 				- projects: dict mapping project names to counts
 				- teams: dict mapping team names to counts
 				- doctypes: dict mapping doctype names to counts
 				- tags: dict mapping tag names to counts
 		"""
+		options = self._cached_filter_options()
+		if options is None:
+			return {"authors": {}, "projects": {}, "teams": {}, "doctypes": {}, "tags": {}}
+		top_authors = sorted(options["authors"].items(), key=lambda author: author[1], reverse=True)
+		return {**options, "authors": dict(top_authors[:AUTHOR_OPTION_LIMIT])}
+
+	def get_author_counts(self, authors):
+		counts = (self._cached_filter_options() or {}).get("authors", {})
+		return {author: counts[author] for author in authors if author in counts}
+
+	def _cached_filter_options(self):
 		if not self.is_search_enabled() or not self.index_exists():
-			return {"authors": {}, "projects": {}, "teams": {}, "doctypes": {}, "tags": {}}
-
+			return None
 		accessible_projects = self._get_accessible_projects()
-
-		# If no accessible projects, return empty results
 		if not accessible_projects:
-			return {"authors": {}, "projects": {}, "teams": {}, "doctypes": {}, "tags": {}}
+			return None
+		spaces = hashlib.sha1(",".join(sorted(accessible_projects)).encode()).hexdigest()
+		key = f"{FILTER_OPTIONS_CACHE_KEY}:{self.db_name}:{spaces}"
+		if not self._facet_cache_enabled():
+			return self._count_filter_options(accessible_projects)
+		options = frappe.cache.get_value(key)
+		if options is None:
+			options = self._count_filter_options(accessible_projects)
+			frappe.cache.set_value(key, options, expires_in_sec=FILTER_OPTIONS_CACHE_TTL)
+		return options
 
-		cache_key = f"gameplan:search_facets:{frappe.session.user}"
-		if self._facet_cache_enabled() and (cached := frappe.cache.get_value(cache_key)):
-			return cached
-
+	def _count_filter_options(self, accessible_projects):
 		# Rows of removed discussions and their replies can outlive the removal in the index:
 		# replies stay indexed so a restore can reuse them. Index rows store names as numbers
 		# or text depending on the doctype, so compare them as text. Both lists go in as JSON,
@@ -677,8 +693,6 @@ class GameplanSearch(SQLiteSearch):
 			"doctypes": ranked(doctype_counts),
 			"tags": ranked(tag_counts),
 		}
-		if self._facet_cache_enabled():
-			frappe.cache.set_value(cache_key, options, expires_in_sec=FACET_CACHE_SECONDS)
 		return options
 
 	def _facet_cache_enabled(self):

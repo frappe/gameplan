@@ -26,6 +26,9 @@ def require_admin():
 		frappe.throw(_("Only admins can perform this action"), frappe.PermissionError)
 
 
+USER_INFO_BATCH_LIMIT = 100
+
+
 @frappe.whitelist(allow_guest=True)
 def get_user_info(user: str | None = None):
 	"""Return Gameplan users with role, profile and recent activity counts. Pass `user` for one."""
@@ -491,6 +494,17 @@ def get_search_filter_options():
 	from gameplan.public_search import search_for_viewer
 
 	return search_for_viewer().get_filter_options()
+
+
+@frappe.whitelist(methods=["GET", "POST"])
+def get_search_author_counts(authors: list[str] | str | None = None):
+	"""Count indexed posts by each of up to 100 authors, within the current viewer's access."""
+	from gameplan.public_search import search_for_viewer
+
+	names = frappe.parse_json(authors) if authors else []
+	if not isinstance(names, list) or len(names) > USER_INFO_BATCH_LIMIT:
+		frappe.throw(_("authors must be a list of at most {0}").format(USER_INFO_BATCH_LIMIT))
+	return search_for_viewer().get_author_counts([str(name) for name in names])
 
 
 def can_access_gameplan():
