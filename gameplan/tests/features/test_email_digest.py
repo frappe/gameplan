@@ -349,12 +349,13 @@ class TestEmailDigest(GameplanTestCase):
 		return message
 
 	def create_project(self, title):
-		team = create_community(f"{title} Team")
-		return create_space(title, team.name)
+		# Unread records go to Space members only, so the reader joins.
+		team = create_community(f"{title} Team", members=[self.user])
+		return create_space(title, team.name, members=[self.user])
 
 	def create_unread_discussion(self, project, title, created=None):
-		"""A discussion by someone else, posted at `created` (now by default). Posting in a
-		public Space gives every member, the reader included, an unread record for it."""
+		"""A discussion by someone else, posted at `created` (now by default). Posting gives
+		every Space member, the reader included, an unread record for it."""
 		discussion = create_discussion(title, project.name)
 		if created:
 			self.backdate("GP Discussion", discussion.name, created)

@@ -5,6 +5,7 @@ from datetime import timedelta
 
 import frappe
 from frappe.model.document import Document, bulk_insert
+from frappe.query_builder.functions import Cast
 
 from gameplan.permissions import get_audience_roles, users_who_can_view_space
 from gameplan.realtime import notify_unread_counts_changed
@@ -25,9 +26,14 @@ def next_ids(doctype, count):
 
 def create_unread_records(discussion, project, author, comment=None):
 	"""Create the unread records of a new discussion or reply, and tell the users they have news."""
-	if not frappe.db.exists("GP Discussion", discussion):
+	discussion_doc = frappe.db.get_value("GP Discussion", discussion, ["name", "owner"], as_dict=True)
+	if not discussion_doc:
 		return
-	users = [user for user in GPUnreadRecord._get_project_members(project) if user != author]
+	users = [
+		user
+		for user in GPUnreadRecord._get_project_members(project, discussion_doc if comment else None)
+		if user != author
+	]
 	GPUnreadRecord._insert_unread_records(users, discussion, project, comment)
 	notify_unread_counts_changed(users)
 
@@ -72,11 +78,8 @@ class GPUnreadRecord(Document):
 
 	@staticmethod
 	def _audience_size(project):
-		"""A cheap upper bound of how many users get a record, without resolving who they are."""
-		visibility = frappe.db.get_value("GP Project", project, "visibility")
-		if is_member_access(visibility):
-			return frappe.db.count("GP Member", {"parent": project, "parenttype": "GP Project"})
-		return frappe.db.count("GP User Profile", {"enabled": 1})
+		"""Roughly how many users get a record: the Space members, without resolving who can view it."""
+		return frappe.db.count("GP Member", {"parent": project, "parenttype": "GP Project"})
 
 	@staticmethod
 	def _insert_unread_records(users, discussion, project, comment=None):
@@ -257,7 +260,7 @@ class GPUnreadRecord(Document):
 			# index range scan instead of full-scanning every discussion across all communities.
 			discussions_within_cutoff = (
 				frappe.qb.from_(Discussion)
-				.select(Discussion.name)
+				.select(Cast(Discussion.name, "char"))
 				.where(Discussion.project.isin(projects) & (Discussion.last_post_at < cutoff))
 			)
 			condition &= UnreadRecord.discussion.isin(discussions_within_cutoff)
@@ -451,27 +454,21 @@ class GPUnreadRecord(Document):
 		return cint(query.run()[0][0])
 
 	@staticmethod
-	def _get_project_members(project_name):
-		"""Get all users who have access to the project"""
+	def _get_project_members(project_name, discussion_doc=None):
+		"""Get the space's members and guests, plus a discussion's participants and bookmarkers
+		in an open space, who can still view it"""
 		project = frappe.db.get_value("GP Project", project_name, ["name", "visibility"], as_dict=True)
 
-		all_users = set()
-
-		if is_member_access(project.visibility):
-			members = frappe.qb.get_query(
+		all_users = set(
+			frappe.qb.get_query(
 				"GP Member",
 				fields=["user"],
 				filters={"parent": project.name, "parenttype": "GP Project"},
 			).run(pluck=True)
-			all_users.update(members)
-		else:
-			enabled_users = frappe.qb.get_query(
-				"GP User Profile", filters={"enabled": 1}, fields=["user"]
-			).run(pluck=True)
+		)
+		if discussion_doc and not is_member_access(project.visibility):
+			all_users.update(GPUnreadRecord._get_discussion_participants(discussion_doc))
 
-			all_users.update(enabled_users)
-
-		# Include guest users with explicit project access
 		guest_users = frappe.qb.get_query(
 			"GP Guest Access",
 			fields=["user"],
@@ -482,6 +479,23 @@ class GPUnreadRecord(Document):
 		if not is_member_access(project.visibility):
 			all_users.difference_update(role_sets[1] - set(guest_users))
 		return users_who_can_view_space(all_users, project_name, role_sets=role_sets)
+
+	@staticmethod
+	def _get_discussion_participants(discussion_doc):
+		"""Get the discussion's author, everyone who replied to it and everyone who bookmarked it"""
+		repliers = frappe.qb.get_query(
+			"GP Comment",
+			fields=["owner"],
+			filters={"reference_doctype": "GP Discussion", "reference_name": str(discussion_doc.name)},
+			distinct=True,
+		).run(pluck=True)
+		bookmarkers = frappe.qb.get_query(
+			"GP Bookmark",
+			fields=["user"],
+			filters={"discussion": str(discussion_doc.name)},
+			distinct=True,
+		).run(pluck=True)
+		return {discussion_doc.owner, *repliers, *bookmarkers}
 
 	@staticmethod
 	def _notify_unread_counts_changed(users):
