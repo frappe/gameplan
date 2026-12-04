@@ -873,8 +873,7 @@ class TestSearchIndexLifecycle(IsolatedSearchIndex, GameplanTestCase):
 	def test_filter_counts_are_kept_for_a_few_minutes_per_member(self):
 		self.create_discussion("Zebrafish counts", "Body", self.space)
 		drain_search_index_queue()
-		key = f"gameplan:search_facets:{self.member}"
-		self.addCleanup(frappe.cache.delete_value, key)
+		self.addCleanup(frappe.cache.delete_keys, "gameplan:search_filter_options")
 		with (
 			self.as_user(self.member),
 			patch.object(GameplanSearch, "_facet_cache_enabled", lambda self: True),
