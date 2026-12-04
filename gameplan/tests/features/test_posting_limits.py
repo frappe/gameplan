@@ -289,10 +289,10 @@ class TestPostingLimits(GameplanTestCase):
 		self.assertFalse(frappe.db.exists("GP Submission", {"owner": self.member.name}))
 
 	def test_existing_settings_receive_the_suggested_caps(self):
-		from gameplan.gameplan.doctype.gp_posting_settings.patches import set_content_cap_defaults
+		from gameplan.patches import store_single_defaults
 
 		frappe.db.delete("Singles", {"doctype": "GP Posting Settings", "field": ["like", "max_%"]})
-		set_content_cap_defaults.execute()
+		store_single_defaults.execute()
 		frappe.clear_cache(doctype="GP Posting Settings")
 		self.assertEqual(
 			{key: policy()[key] for key in ("max_links", "max_images", "max_attachments", "max_mentions")},

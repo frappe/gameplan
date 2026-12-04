@@ -60,12 +60,4 @@ gameplan.patches.drop_search_index_for_sort_columns
 execute:frappe.db.add_index("Deleted Document", ["deleted_doctype", "deleted_name"])
 gameplan.patches.backfill_activity_counts
 gameplan.gameplan.doctype.gp_bookmark.patches.add_discussion_index
-gameplan.gameplan.doctype.gp_posting_settings.patches.set_content_cap_defaults
-gameplan.patches.add_scale_indexes #2026-11-12 reaction index for trust levels
-gameplan.patches.rename_member_trust_level_to_contributor #2026-11-20 also the direct message role
-gameplan.gameplan.doctype.gp_trust_settings.patches.set_new_user_limit_defaults
-gameplan.gameplan.doctype.gp_settings.patches.set_feature_defaults
-gameplan.gameplan.doctype.gp_posting_settings.patches.set_daily_limit_defaults
 gameplan.patches.store_single_defaults
-gameplan.patches.rename_trust_levels_to_numbers
-gameplan.gameplan.doctype.gp_notification.patches.set_badge_on_badge_notifications

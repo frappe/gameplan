@@ -260,7 +260,7 @@ class TestRepliesInARow(NewUserLimitsTestCase):
 
 class TestSettings(NewUserLimitsTestCase):
 	def test_the_patch_stores_defaults_without_overwriting_saved_values(self):
-		from gameplan.gameplan.doctype.gp_trust_settings.patches.set_new_user_limit_defaults import execute
+		from gameplan.patches.store_single_defaults import execute
 
 		frappe.db.delete("Singles", {"doctype": "GP Trust Settings", "field": ["in", list(LIMITS)]})
 		frappe.db.set_single_value("GP Trust Settings", "level0_max_links", 7)
