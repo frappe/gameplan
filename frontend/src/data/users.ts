@@ -281,8 +281,10 @@ export interface UserSearchParams {
 }
 
 export async function searchUsers(params: UserSearchParams = {}): Promise<UserInfo[]> {
+  const owner = sessionUserFromCookie()
   const rows = await call<UserInfo[]>('gameplan.api.search_users', params)
   rows.forEach(mergeUserInfo)
+  if (owner && sessionUserFromCookie() === owner) rememberUsers(owner, rows)
   return rows.map((row) => usersByName[row.name])
 }
 
