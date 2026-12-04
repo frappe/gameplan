@@ -57,7 +57,9 @@ def check_new_user_limits(doc, method=None):
 	tier = limited_as(user, doc)
 	if not tier:
 		return
-	limits = settings()
+	from gameplan.trust_levels import config
+
+	limits = config()
 	if doc.is_new():
 		check_first_day(posted, doc, tier, limits)
 	if tier != TIER_0:
@@ -74,36 +76,24 @@ def check_new_user_limits(doc, method=None):
 		check_post(doc.get("content") if doc.meta.has_field("content") else None, limits)
 
 
-def settings():
-	from gameplan.trust_levels import config
-
-	return config()
-
-
-def level(user):
-	from gameplan.trust_levels import level_of
-
-	return level_of(user)
-
-
 def is_counted(user) -> bool:
 	"""Whose first-day posts are counted: the counter carries over from Level 0 to Level 1."""
-	from gameplan.trust_levels import LEVEL_1
+	from gameplan.trust_levels import LEVEL_1, level_of
 
 	if gameplan.is_guest(user):
 		return True
-	found = level(user)
+	found = level_of(user)
 	return found is not None and found <= LEVEL_1
 
 
 def limited_as(user, doc):
 	"""Which limits `user` gets on `doc`: Level 0, Level 1, or None."""
-	from gameplan.trust_levels import LEVEL_0, LEVEL_1
+	from gameplan.trust_levels import LEVEL_0, LEVEL_1, level_of
 
 	# A public-only Guest gets the Level 0 limits whatever their level.
 	if is_public_only_guest(user, doc):
 		return TIER_0
-	found = level(user)
+	found = level_of(user)
 	if found in (LEVEL_0, LEVEL_1) and outside_staff(user, doc):
 		return TIER_0 if found == LEVEL_0 else TIER_1
 	return None
@@ -218,7 +208,7 @@ def check_edit_window(doc):
 
 
 def check_post(html, limits):
-	"""Refuse a post body that goes over any New per-post limit."""
+	"""Refuse a post body that goes over any Level 0 per-post limit."""
 	counts = count_post_contents(html)
 	if counts.everyone:
 		refuse("Level 0 accounts cannot mention everyone.")

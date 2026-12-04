@@ -169,8 +169,8 @@ export function canEditContent(
 
 export type PostAction = 'edit' | 'retitle' | 'close' | 'pin'
 
-const REGULAR = 3
-const LEADER = 4
+const LEVEL_3 = 3
+const LEVEL_4 = 4
 
 /**
  * What the signed-in member may do to a discussion, reply or poll. Mirror of backend
@@ -192,14 +192,14 @@ export function postActions(
   if (managesPosts(space, user)) return ['edit', 'retitle', 'close', 'pin']
   if (content.owner === user.name)
     return isGuest(user) ? ['edit', 'close'] : ['edit', 'retitle', 'close']
-  if (!isGuest(user) && siteSettings.trust_level >= REGULAR) return ['retitle']
+  if (!isGuest(user) && siteSettings.trust_level >= LEVEL_3) return ['retitle']
   return []
 }
 
 /** In forum mode, Level 4 members, Community staff and global admins manage everyone's posts. */
 export function managesPosts(space: Space | null | undefined, user: PermissionUser) {
   if (!user.name || isGuest(user)) return false
-  return isGlobalAdmin(user) || canModerateSpace(space, user) || siteSettings.trust_level >= LEADER
+  return isGlobalAdmin(user) || canModerateSpace(space, user) || siteSettings.trust_level >= LEVEL_4
 }
 
 /** Forum mode lets the people who manage posts reply in a closed discussion. */

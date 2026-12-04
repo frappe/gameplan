@@ -7,7 +7,8 @@ from frappe.utils import now_datetime
 from gameplan.approval_policy import set_policy
 from gameplan.approvals import decide, submit
 from gameplan.gameplan.doctype.gp_draft.gp_draft import get_my_drafts, publish_due_drafts
-from gameplan.posting_limits import policy, prune, save_settings, settings, status, utc_now
+from gameplan.posting_limits import policy, prune, save_settings, settings, status
+from gameplan.restrictions import utc_now
 from gameplan.tests.base import GameplanTestCase
 from gameplan.tests.fixtures import (
 	create_community,

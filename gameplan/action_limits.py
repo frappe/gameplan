@@ -4,7 +4,7 @@
 """Daily limits on reactions, edits and reports, as in Discourse's max_*_per_day (D137).
 
 Each limit counts the account's actions over the last 24 hours in GP Posting Event, the table
-the posting rate uses. Contributors, Regulars and Leaders get the base number times their
+the posting rate uses. Level 2, Level 3 and Level 4 members get the base number times their
 level's multiplier. Global admins, and Community staff in their own Communities, are exempt.
 A refused action rolls back with its request, so it is never counted.
 """
@@ -16,7 +16,8 @@ import frappe
 from frappe.utils import get_datetime
 
 import gameplan
-from gameplan.posting_limits import policy, utc_now
+from gameplan.posting_limits import policy
+from gameplan.restrictions import utc_now
 
 # Kind: (base setting, verb, singular, plural), for "You can add 50 reactions a day".
 KINDS = {
