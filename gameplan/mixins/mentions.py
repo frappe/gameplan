@@ -42,13 +42,7 @@ class HasMentions:
 			self._notify_user(author, is_everyone=False, notification_type="Rich Quote")
 
 	def _notify_everyone_mention(self):
-		"""Notify the people who joined this post's space; a background job finds them and writes the rows.
-
-		The audience is resolved in a fixed handful of set-based queries instead of
-		asking can_view_content once per user: that form costs 2-3 queries each, so an
-		@everyone on a 500-member site added ~1,500 synchronous queries inline in the
-		request that created the discussion.
-		"""
+		"""Notify the people who joined this post's space; a background job finds them and writes the rows."""
 		frappe.enqueue(
 			"gameplan.mixins.mentions.write_everyone_notifications",
 			queue="long",
@@ -66,6 +60,10 @@ class HasMentions:
 		bulk. The author is filtered out here, before the permission call:
 		users_who_can_view_content answers only "who can see it", and the author
 		trivially can.
+
+		The audience is resolved in a fixed handful of set-based queries instead of
+		asking can_view_content once per user: that form costs 2-3 queries each, so an
+		@everyone on a 500-member site added ~1,500 queries.
 		"""
 		project = get_content_project(self)
 		if not project:
