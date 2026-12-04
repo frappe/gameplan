@@ -1,18 +1,5 @@
 <template>
-  <TextInput
-    v-if="field"
-    v-model="model"
-    :label="setting.label"
-    :description="setting.description"
-    :placeholder="setting.placeholder"
-    class="w-full"
-    :class="{ 'sm:col-span-2': setting.wide }"
-  >
-    <template #label>
-      {{ setting.label }}<span v-if="unsaved" class="unsaved-dot" aria-hidden="true" />
-    </template>
-  </TextInput>
-  <div v-else-if="stacked" class="py-3.5">
+  <div v-if="stacked" class="py-3.5">
     <div class="flex items-start justify-between gap-4">
       <div>
         <span class="text-base-medium leading-tighter block text-ink-gray-8">
@@ -124,13 +111,6 @@
       :aria-label="setting.label"
       @update:model-value="model = stored($event)"
     />
-    <TextInput
-      v-else-if="setting.type === 'text'"
-      v-model="model"
-      class="w-56"
-      :placeholder="setting.placeholder"
-      :aria-label="setting.label"
-    />
     <Select
       v-else-if="setting.type === 'select'"
       v-model="model"
@@ -207,7 +187,7 @@ import { communities } from '@/data/communities'
 import { defaultQuickReactionEmojis, quickReactionSlotCount } from '@/data/reactionPreferences'
 import type { AdminSetting } from './sections'
 
-const props = defineProps<{ setting: AdminSetting; field?: boolean; unsaved?: boolean }>()
+const props = defineProps<{ setting: AdminSetting; unsaved?: boolean }>()
 const model = defineModel<any>()
 const maxModel = defineModel<any>('max')
 const emit = defineEmits<{ save: [] }>()
