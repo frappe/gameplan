@@ -59,4 +59,4 @@ gameplan.gameplan.doctype.gp_user_profile.patches.move_email_digests_to_weekly
 gameplan.patches.drop_search_index_for_sort_columns
 execute:frappe.db.add_index("Deleted Document", ["deleted_doctype", "deleted_name"])
 gameplan.patches.backfill_activity_counts
-gameplan.gameplan.doctype.gp_comment.patches.add_reference_index
+gameplan.gameplan.doctype.gp_bookmark.patches.add_discussion_index
