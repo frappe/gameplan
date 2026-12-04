@@ -155,7 +155,6 @@ import { GPInvitation } from '@/types/doctypes'
 
 type SortField = 'name' | 'role' | 'creation'
 type SortDirection = 'asc' | 'desc'
-type UserRow = UserInfo
 
 const roleOptions = [
   { label: 'Admin', value: 'Gameplan Admin', icon: 'lucide-shield-check' },
@@ -249,11 +248,11 @@ function sortIcon(direction: SortDirection | null) {
   return direction === 'asc' ? 'lucide-arrow-up' : 'lucide-arrow-down'
 }
 
-function getMemberSince(user: UserRow) {
+function getMemberSince(user: UserInfo) {
   return dayjsLocal(user.creation).format('MMM YYYY')
 }
 
-function changeUserRole(user: UserRow, role: string) {
+function changeUserRole(user: UserInfo, role: string) {
   const label = roleOptions.find((option) => option.value === role)?.label ?? role
   dialog.confirm({
     title: `Change ${user.full_name}'s role to ${label}?`,
@@ -265,7 +264,7 @@ function changeUserRole(user: UserRow, role: string) {
   })
 }
 
-function onRoleChange(user: UserRow, role: unknown) {
+function onRoleChange(user: UserInfo, role: unknown) {
   // Select emits SelectOptionValue | undefined; narrow to the string role id.
   if (typeof role !== 'string') return
   const isValidRole = roleOptions.some((option) => option.value === role)
@@ -273,7 +272,7 @@ function onRoleChange(user: UserRow, role: unknown) {
   changeUserRole(user, role)
 }
 
-function disableUser(user: UserRow) {
+function disableUser(user: UserInfo) {
   dialog.confirm({
     title: `Disable ${user.full_name}?`,
     message: `${user.email} will no longer be able to sign in. You can enable the account again from the Frappe admin.`,
