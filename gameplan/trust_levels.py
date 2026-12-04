@@ -155,7 +155,7 @@ def ensure_row(user):
 		pass
 	else:
 		if start > earned:
-			# Record why a member who has done nothing yet is above New (D138).
+			# Record why a member who has done nothing yet is above Level 0 (D138).
 			reason = "Invited account" if invited else "New account"
 			log_level(user, "Starting Level", reason, LEVEL_0, level)
 	row = stored_row(user)

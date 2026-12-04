@@ -13,7 +13,6 @@ from gameplan.site_settings import (
 	check_email_domain,
 	get_guidelines,
 	get_settings,
-	save_setting,
 	save_settings,
 )
 from gameplan.tests.base import GameplanTestCase
@@ -36,14 +35,14 @@ class SiteSettingsTestCase(GameplanTestCase):
 	def configure(self, **values):
 		with self.as_user(self.admin):
 			for key, value in values.items():
-				save_setting(key, value)
+				save_settings({key: value})
 
 
 class TestSavingSettings(SiteSettingsTestCase):
 	def test_only_global_admins_read_or_save(self):
 		with self.as_user(self.member):
 			self.assertRaises(frappe.PermissionError, get_settings)
-			self.assertRaises(frappe.PermissionError, save_setting, "polls_enabled", 0)
+			self.assertRaises(frappe.PermissionError, save_settings, {"polls_enabled": 0})
 
 	def test_site_wide_settings_need_a_system_manager(self):
 		before = frappe.db.get_single_value("System Settings", "allowed_file_extensions")
@@ -63,7 +62,7 @@ class TestSavingSettings(SiteSettingsTestCase):
 	def test_minimum_title_cannot_exceed_maximum(self):
 		self.configure(max_title_length=20)
 		with self.as_user(self.admin):
-			self.assertRaises(frappe.ValidationError, save_setting, "min_title_length", 30)
+			self.assertRaises(frappe.ValidationError, save_settings, {"min_title_length": 30})
 
 	def test_saving_together_checks_the_final_values(self):
 		with self.as_user(self.admin):
@@ -119,7 +118,7 @@ class TestPublicAccess(SiteSettingsTestCase):
 
 	def test_only_global_admins_switch_it(self):
 		with self.as_user(self.member):
-			self.assertRaises(frappe.PermissionError, save_setting, "public_access", 1)
+			self.assertRaises(frappe.PermissionError, save_settings, {"public_access": 1})
 		self.write.assert_not_called()
 
 
@@ -207,7 +206,7 @@ SIGNUP_TEMPLATE = "gameplan/templates/signup.html"
 class TestGuidelines(SiteSettingsTestCase):
 	def test_admins_write_guidelines_and_anyone_reads_them(self):
 		with self.as_user(self.member):
-			self.assertRaises(frappe.PermissionError, save_setting, "community_guidelines", "<p>Mine</p>")
+			self.assertRaises(frappe.PermissionError, save_settings, {"community_guidelines": "<p>Mine</p>"})
 		self.configure(community_guidelines="<p>Be kind</p>")
 		with self.as_user("Guest"):
 			guidelines = get_guidelines()

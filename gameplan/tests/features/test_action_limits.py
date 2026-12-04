@@ -4,8 +4,9 @@ from unittest.mock import patch
 import frappe
 
 from gameplan.action_limits import wait_text
-from gameplan.posting_limits import save_settings, utc_now
+from gameplan.posting_limits import save_settings
 from gameplan.reporting import submit as submit_report
+from gameplan.restrictions import utc_now
 from gameplan.tests.base import GameplanTestCase
 from gameplan.tests.fixtures import (
 	create_comment,

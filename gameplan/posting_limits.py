@@ -1,7 +1,7 @@
 """Transactional, per-account forum quotas with UTC elapsed-time windows."""
 
 import math
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 
 import frappe
 from frappe.utils import cint, get_datetime
@@ -9,6 +9,7 @@ from frappe.utils import cint, get_datetime
 import gameplan
 from gameplan.api import require_admin
 from gameplan.approval_files import publishing_submission
+from gameplan.restrictions import utc_now
 
 FIELDS = ("discussions_hour", "discussions_day", "replies_hour", "replies_day")
 # Daily limits on reactions, edits and reports (D137), enforced in action_limits.
@@ -207,11 +208,6 @@ def prune():
 	)
 	if names:
 		frappe.db.delete("GP Posting Event", {"name": ["in", names]})
-
-
-def utc_now():
-	# Internal quota timestamps are UTC, independent of site/user time zones and DST.
-	return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 def clear_user(doc, method=None):
