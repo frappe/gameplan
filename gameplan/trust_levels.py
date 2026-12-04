@@ -143,6 +143,7 @@ def ensure_row(user):
 		row.level = cint(row.level)
 		return row
 	cfg = config()
+	add_visit_days(user, past_visit_days(user))
 	earned = early_level(user, cfg)
 	invited = is_invited(user)
 	start = cfg.invited_start_level if invited else cfg.signup_start_level
