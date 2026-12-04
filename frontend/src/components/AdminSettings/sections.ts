@@ -73,7 +73,15 @@ function postingLimit(field: string, label: string, parent: string): AdminSettin
   }
 }
 
-export const adminSections: AdminSection[] = [
+const systemManagerKeys = new Set([
+  'logo',
+  'favicon',
+  'public_access',
+  'allowed_file_types',
+  'max_upload_mb',
+])
+
+const allSections: AdminSection[] = [
   {
     id: 'site',
     label: 'Site',
@@ -420,3 +428,15 @@ export const adminSections: AdminSection[] = [
     groups: [],
   },
 ]
+
+export const adminSections: AdminSection[] = allSections.map((section) => ({
+  ...section,
+  groups: section.groups
+    .map((group) => ({
+      ...group,
+      settings: group.settings.filter(
+        (setting) => window.is_system_manager || !systemManagerKeys.has(setting.key),
+      ),
+    }))
+    .filter((group) => group.settings.length),
+}))
