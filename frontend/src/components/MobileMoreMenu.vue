@@ -83,6 +83,8 @@ import { isGameplanAdmin, useSessionUser } from '@/data/users'
 import { hasUnseenEntries, openChangelog } from '@/data/changelog'
 import UnseenDot from '@/components/Changelog/UnseenDot.vue'
 import { session } from '@/data/session'
+import { communities } from '@/data/communities'
+import { canModerateCommunity } from '@/utils/permissions'
 import { tasksAndPagesEnabled } from '@/data/tasksAndPages'
 import { useIsMobile } from '@/utils/useIsMobile'
 import { useTheme, type Theme } from '@/utils/useTheme'
@@ -138,6 +140,9 @@ const userBio = computed(() => sessionUser.bio?.trim())
 
 const itemGroups = computed<MoreItemGroup[]>(() => {
   const workspaceItems: MoreItem[] = [
+    ...(communities.data?.some((community) => canModerateCommunity(community, sessionUser))
+      ? [{ label: 'Moderation', icon: 'lucide-shield-check', route: { name: 'Moderation' } }]
+      : []),
     { label: 'Drafts', icon: 'lucide-pencil-line', route: { name: 'Drafts' } },
     { label: 'Bookmarks', icon: 'lucide-bookmark', route: { name: 'Bookmarks' } },
     ...(tasksAndPagesEnabled.value
