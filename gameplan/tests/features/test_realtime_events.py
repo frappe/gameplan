@@ -166,7 +166,7 @@ class TestRealtimeEvents(GameplanTestCase):
 		[call] = events_named(publish_realtime, USERS_CHANGED)
 		self.assertEqual(call.kwargs.get("room"), frappe.realtime.get_website_room())
 		self.assertIsNone(call.kwargs.get("user"))
-		self.assertEqual(call.args[1], {"profiles": ["some-profile"]})
+		self.assertEqual(call.args[1], {"profile": "some-profile"})
 
 	def test_renaming_a_user_reaches_every_session_not_just_their_own(self):
 		"""A rename changes what *other* people render: their avatars, their mention lists,
@@ -183,7 +183,7 @@ class TestRealtimeEvents(GameplanTestCase):
 		self.assertEqual(call.kwargs.get("room"), frappe.realtime.get_website_room())
 		self.assertIsNone(call.kwargs.get("user"))
 		profile = frappe.db.get_value("GP User Profile", {"user": self.member.name})
-		self.assertEqual(call.args[1], {"profiles": [profile]})
+		self.assertEqual(call.args[1], {"profile": profile})
 
 	def test_disabling_a_user_reaches_every_session_not_just_their_own(self):
 		"""A disabled member drops out of the shared user list everyone else renders from,

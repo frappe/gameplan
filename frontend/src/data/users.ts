@@ -143,8 +143,7 @@ export function isSessionUserSettled() {
  *
  * Anything that renders the app shell must gate on this and NOT on `sessionUserInfo.isFinished`
  * directly. `isFinished` only means "no request in flight", so it flips back to false on
- * every reload, and a `gameplan:users_changed` broadcast with no profile reloads the
- * session user mid-session. Gating on it unmounts the whole layout and any open
+ * every reload of the session user. Gating on it unmounts the whole layout and any open
  * dialog for the length of that refetch: the app visibly blanks out. A refetch must never
  * unmount anything.
  *
@@ -178,19 +177,11 @@ watch(
 
 // A profile edit changes what everyone else renders (avatar, name, role), so the backend
 // broadcasts the changed profile to every session, and only users loaded here are refetched.
-// A broadcast with no profile reloads the session user. Skipped until the first fetch has settled: `sessionUserInfo` is
-// `immediate: false` and App.vue fetches it once the session is known, and reloading before
-// that would race that first fetch on the same instance. After a failed first fetch this
-// does allow a reload, which is wanted — it is the one path that can recover the session user.
+// Skipped until the first session user fetch has settled.
 onSocketEvent('gameplan:users_changed', (payload) => {
   if (!usersReady.value || isAnonymousVisitor()) return
-  if (!payload?.profiles) {
-    sessionUserInfo.reload()
-    return
-  }
-  const profiles = new Set(payload.profiles)
   for (const user of Object.values(usersByName)) {
-    if (!user.isPlaceholder && profiles.has(user.user_profile)) refetchUser(user.name)
+    if (!user.isPlaceholder && user.user_profile === payload.profile) refetchUser(user.name)
   }
 })
 
