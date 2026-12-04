@@ -205,7 +205,7 @@ const {
         query: searchTerm.value,
         include_guests: false,
         exclude_community: props.community.name,
-        limit: 100,
+        limit: 50,
       }
     : null,
 )

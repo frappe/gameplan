@@ -219,7 +219,7 @@ const {
 } = useUserSearch(
   () => ({
     query: search.value,
-    limit: 100,
+    limit: 50,
     order_by: sortField.value === 'name' ? 'full_name' : sortField.value,
     descending: sortDirection.value === 'desc',
   }),
