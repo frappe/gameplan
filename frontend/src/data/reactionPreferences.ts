@@ -5,7 +5,28 @@ import { siteSettings } from './siteSettings'
 
 export const quickReactionSlotCount = 20
 
-export const defaultQuickReactionEmojis = ['👍', '😄', '🎉', '❤️', '🙏', '👀']
+export const defaultQuickReactionEmojis = [
+  '👍',
+  '👎',
+  '💖',
+  '🔥',
+  '👏🏻',
+  '🤔',
+  '😱',
+  '🤯',
+  '😡',
+  '⚡️',
+  '🥳',
+  '🎉',
+  '💩',
+  '🤩',
+  '😢',
+  '😂',
+  '🍿',
+  '🙈',
+  '🌚',
+  '🚀',
+]
 
 /**
  * Per-user preference, persisted on GP User Profile. The ref is the source of

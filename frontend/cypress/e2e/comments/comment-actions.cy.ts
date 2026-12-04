@@ -72,14 +72,14 @@ describe('Comment actions', () => {
 
         // remove a reaction
         cy.get(`${commentSelector} button[aria-label="Add a reaction"]`).click()
-        cy.get('button:contains("🎉"):visible').click()
+        cy.get('button:contains("💖"):visible').click()
         cy.wait('@reactRequest')
         cy.dismissEmojiPicker()
-        cy.contains('button', /🎉\s*1/)
+        cy.contains('button', /💖\s*1/)
           .should('exist')
           .click()
         cy.wait('@reactRequest')
-        cy.contains('button', /🎉\s*1/).should('not.exist')
+        cy.contains('button', /💖\s*1/).should('not.exist')
 
         // edit the comment, mentioning the community's other member
         // Delay commit_draft to verify that comment options (including Delete) remain

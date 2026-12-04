@@ -4,7 +4,7 @@
 import { resetData } from '../../support/seed'
 
 const POST_EMOJI = '👍'
-const COMMENT_EMOJI = '🎉'
+const COMMENT_EMOJI = '💖'
 // A quick-reaction emoji this spec never picks, so it only ever appears inside an
 // open emoji grid — which makes it a reliable "is a picker still open?" probe.
 const GRID_ONLY_EMOJI = '🤯'
