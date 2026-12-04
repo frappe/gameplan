@@ -367,6 +367,14 @@ class TestBackfill(TrustLevelTestCase):
 		self.assertEqual(self.notifications(), [])
 		self.assertIsNone(self.level(self.admin))
 
+	def test_a_member_the_job_has_not_reached_yet_gets_their_past_days(self):
+		mine = create_discussion("Old", self.space, owner=self.member)
+		frappe.db.set_value("GP Discussion", mine.name, "creation", utc_now() - timedelta(days=3))
+		self.visit(self.member, 2)
+		self.turn_on()
+		self.assertIsNone(self.level())
+		self.assertEqual(level_of(self.member.name), LEVEL_1)
+
 	def test_the_first_calculation_never_lowers_a_level(self):
 		self.turn_on()
 		with self.as_user(self.admin):
