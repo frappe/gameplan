@@ -294,6 +294,15 @@ class TestOfflineBundle(OfflineDownloadsTestCase):
 		with patch.object(offline_downloads, "MAX_DISCUSSIONS", 1):
 			self.assertEqual(len(self.bundle(90, [str(self.old.name)])["discussions"]), 1)
 
+	def test_carries_the_people_its_discussions_name(self):
+		create_comment(self.recent, content="Hello", owner=self.second_member)
+
+		bundle = self.bundle(30, [str(self.recent.name)])
+
+		users = {row["name"]: row for row in bundle["users"]}
+		self.assertEqual(users[self.second_member.name]["full_name"], self.second_member.full_name)
+		self.assertNotIn(self.member.name, users)
+
 	def test_names_the_user_it_answered_for(self):
 		"""A device checks this before filing an answer, whatever its cookie says by then."""
 		self.assertEqual(self.index(30)["user"], self.member.name)

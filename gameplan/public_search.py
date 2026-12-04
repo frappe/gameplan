@@ -122,6 +122,9 @@ class PublicGameplanSearch(GameplanSearch):
 
 		return clean(public_results, scopes=ResponseScopes(public_results, verified=True))
 
+	def get_author_counts(self, authors):
+		return {}
+
 	def _live_rows(self, results):
 		"""A fixed number of batched queries, never one permission lookup per result."""
 		rows = {}

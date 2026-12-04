@@ -11,7 +11,7 @@
       </Layout>
     </div>
     <NewTaskDialog v-if="taskDialogOpened" />
-    <!-- usersReady, not users.isFinished: a mid-session reload of the user list would
+    <!-- usersReady, not sessionUserInfo.isFinished: a mid-session reload of the session user would
          flip isFinished back to false and unmount the open settings dialog.
          Phones have no dialog: a /settings/* URL is an ordinary page there
          (pages/SettingsPage.vue). -->
@@ -25,7 +25,7 @@
 import { computed, defineAsyncComponent, nextTick, ref, shallowRef, watch } from 'vue'
 import { loadRouteLocation, useRoute, useRouter } from 'vue-router'
 import { FrappeUIProvider } from 'frappe-ui'
-import { settleUsersWithoutFetching, users, usersReady } from '@/data/users'
+import { sessionUserInfo, settleUsersWithoutFetching, usersReady } from '@/data/users'
 import { session } from '@/data/session'
 import { useIsMobile } from '@/utils/useIsMobile'
 import { useTheme } from '@/utils/useTheme'
@@ -67,7 +67,7 @@ const Layout = computed(() => {
 // Someone reading a public space without signing in has no user list to load: the server
 // refuses it, and the authors on the page are looked up by handle instead.
 if (session.isLoggedIn) {
-  users.fetch()
+  sessionUserInfo.fetch()
 } else {
   settleUsersWithoutFetching()
 }

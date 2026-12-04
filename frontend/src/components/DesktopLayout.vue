@@ -1,5 +1,5 @@
 <template>
-  <!-- usersReady, not users.isFinished: a mid-session reload of the user list would flip
+  <!-- usersReady, not sessionUserInfo.isFinished: a mid-session reload of the session user would flip
        isFinished back to false and unmount the entire shell — the app blanks out. -->
   <div class="relative flex h-full flex-col" v-if="usersReady">
     <DesktopShell

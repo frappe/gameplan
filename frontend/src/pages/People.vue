@@ -25,8 +25,8 @@
           <div class="flex items-center justify-between">
             <!-- The count waits for the list: "0 members" while loading reads as an empty site. -->
             <h2 class="text-2xl-semibold text-ink-gray-7">
-              <template v-if="phase !== 'loading' && phase !== 'failed'">
-                {{ peopleList.length }} {{ peopleList.length === 1 ? 'member' : 'members' }}
+              <template v-if="!search && phase !== 'loading' && phase !== 'failed'">
+                {{ memberCount }} {{ memberCount === 1 ? 'member' : 'members' }}
               </template>
               <template v-else>Members</template>
             </h2>
@@ -176,7 +176,6 @@
                       <div class="text-base-medium text-ink-gray-8">
                         {{ useUser(user.user).full_name }}
                       </div>
-                      <Badge v-if="useUser(user.user).isGuest">Guest</Badge>
                     </div>
                     <div
                       v-if="user.bio"
@@ -247,7 +246,6 @@
                       <div class="text-base-medium text-ink-gray-8">
                         {{ useUser(user.user).full_name }}
                       </div>
-                      <Badge v-if="useUser(user.user).isGuest">Guest</Badge>
                     </div>
                     <div
                       v-if="user.bio"
@@ -282,7 +280,6 @@ import {
   PageHeaderMobile,
   PageHeader,
   Breadcrumbs,
-  Badge,
   Button,
   Select,
   TextInput,
@@ -290,9 +287,10 @@ import {
 } from 'frappe-ui'
 import { List, ListCell, ListHeader, ListHeaderCellSort, ListRow } from 'frappe-ui/list'
 import InvitePeople from '@/components/Settings/InvitePeople.vue'
-import { isGameplanAdmin, useSessionUser, useUser } from '@/data/users'
+import { isGameplanAdmin, loadMemberCount, memberCount, useUser } from '@/data/users'
 import {
   people,
+  peopleSearch,
   peopleSortDirection,
   peopleSortField,
   peopleSortOptions,
@@ -313,26 +311,15 @@ defineOptions({
   name: 'People',
 })
 
-const search = ref('')
+const search = peopleSearch
 const isAdmin = computed(() => isGameplanAdmin())
 const showInviteDialog = ref(false)
 const skeletonRowCount = 3
 
 // Counts change between visits, and a failed load should not stick, so fetch on each visit.
 people.reload()
+loadMemberCount()
 revalidateOnReconnect(people)
-
-// Guests are left out. Name and email come from the users store, the copy the rest of the
-// app shows, so search matches it.
-const profiles = computed(() => {
-  return (people.data || [])
-    .filter((profile) => useUser(profile.user).isNotGuest)
-    .map((profile) => ({
-      ...profile,
-      email: useUser(profile.user).email,
-      full_name: useUser(profile.user).full_name,
-    }))
-})
 
 const sortField = computed({
   get: () => peopleSortField.value,
@@ -345,34 +332,7 @@ function directionFor(field: PeopleSortField) {
   return peopleSortField.value === field ? peopleSortDirection.value : null
 }
 
-type Profile = (typeof profiles.value)[number]
-
-function compareProfiles(a: Profile, b: Profile) {
-  const field = peopleSortField.value
-  let result = 0
-  if (field === 'full_name' || field === 'modified') {
-    result = a[field].localeCompare(b[field])
-  } else {
-    result = a[field] - b[field]
-  }
-  return peopleSortDirection.value === 'asc' ? result : -result
-}
-
-const peopleList = computed(() => {
-  let list = profiles.value
-  if (search.value) {
-    const term = search.value.toLowerCase()
-    list = list.filter(
-      (profile) =>
-        profile.full_name.toLowerCase().includes(term) ||
-        profile.email.toLowerCase().includes(term),
-    )
-  }
-
-  list = [...list].sort(compareProfiles)
-  const myProfile = list.find((profile) => profile.user === useSessionUser().name)
-  return myProfile ? [myProfile, ...list.filter((profile) => profile !== myProfile)] : list
-})
+const peopleList = computed(() => people.data ?? [])
 
 const listFailure = useLoadFailure(people, 'people')
 

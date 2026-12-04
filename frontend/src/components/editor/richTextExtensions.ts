@@ -1,5 +1,10 @@
 import { RichTextKit } from 'frappe-ui/editor'
-import { gameplanHeadingLevels, suggestionConfig, richQuoteExtensions } from './config'
+import {
+  gameplanHeadingLevels,
+  suggestionConfig,
+  richQuoteExtensions,
+  mentionExtension,
+} from './config'
 import { collapsibleExtensions } from './collapsible'
 import { footnoteExtensions } from './footnotes'
 import { gameplanSlashCommands } from './slashCommands'
@@ -30,5 +35,6 @@ export function richTextExtensions(opts: { suggestions?: boolean } = {}) {
     ...collapsibleExtensions(),
     ...footnoteExtensions(),
     ...richQuoteExtensions(),
+    ...((opts.suggestions ?? true) ? [mentionExtension()] : []),
   ]
 }

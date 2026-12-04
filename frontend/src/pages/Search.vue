@@ -361,7 +361,7 @@
   </div>
 </template>
 <script setup lang="ts">
-import { computed, onMounted, onScopeDispose, onUnmounted, ref, useTemplateRef } from 'vue'
+import { computed, onMounted, onScopeDispose, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { createReusableTemplate } from '@vueuse/core'
 import {
@@ -386,7 +386,7 @@ import {
 import { useNewDoc } from 'frappe-ui'
 import { List, ListCell, ListRow } from 'frappe-ui/list'
 import { GPSearchFeedback } from '@/types/doctypes'
-import { useSessionUser, useUser } from '@/data/users'
+import { useSessionUser, useUser, useUserSearch } from '@/data/users'
 import EmptyStateBox from '@/components/EmptyStateBox.vue'
 import LoadError from '@/components/LoadError.vue'
 import { errorText, fullTimestamp, relativeTimestamp } from '@/utils'
@@ -395,7 +395,6 @@ import { discussionSortChoices } from '@/data/discussionSort'
 import { useGroupedSpaceOptions } from '@/data/groupedSpaces'
 import { getSpace } from '@/data/spaces'
 import { activeCommunities } from '@/data/communities'
-import { users } from '@/data/users'
 import { vFocus } from '@/directives'
 import PublicLoginButtons from '@/components/Public/PublicLoginButtons.vue'
 import { communityState } from '@/data/communityState'
@@ -684,19 +683,60 @@ const teamsFilterOptions = computed(() => {
   }))
 })
 
+const authorQuery = computed(() => filterQueries.value.owner.trim())
+const { results: matchingAuthors } = useUserSearch(() =>
+  authorQuery.value ? { query: authorQuery.value, include_disabled: true, limit: 50 } : null,
+)
+
+const lookedUpAuthorCounts = ref<Record<string, number>>({})
+const lookedUpAuthors = new Set<string>()
+const authorCountsCall = useCall<Record<string, number>, { authors: string }>({
+  url: '/api/v2/method/gameplan.api.get_search_author_counts',
+  immediate: false,
+})
+
+watch(
+  () => [
+    ...matchingAuthors.value.map((user) => user.name),
+    ...((activeFilters.value.owner || []) as string[]),
+  ],
+  async (names) => {
+    if (publicVisitor.value || useSessionUser().isGuest) return
+    const listed = filterOptions.data?.authors ?? {}
+    const missing = [...new Set(names)].filter(
+      (name) => !(name in listed) && !lookedUpAuthors.has(name),
+    )
+    if (!missing.length) return
+    missing.forEach((name) => lookedUpAuthors.add(name))
+    try {
+      const counts = await authorCountsCall.submit({ authors: JSON.stringify(missing) })
+      lookedUpAuthorCounts.value = { ...lookedUpAuthorCounts.value, ...counts }
+    } catch {
+      missing.forEach((name) => lookedUpAuthors.delete(name))
+    }
+  },
+)
+
 const authorsFilterOptions = computed(() => {
-  // Convert the authors dict from API to a Map for lookups
-  const authorCounts = new Map()
-  if (filterOptions.data?.authors) {
-    Object.entries(filterOptions.data.authors).forEach(([authorName, count]) => {
-      authorCounts.set(authorName, count)
-    })
-  }
+  const authorCounts = new Map<string, number>(
+    Object.entries({ ...lookedUpAuthorCounts.value, ...filterOptions.data?.authors }),
+  )
 
   // Disabled users stay in the list while they have indexed posts, so older posts
   // by people who have left can still be found by author.
-  return (users.data || [])
-    .filter((user) => user.enabled || authorCounts.get(user.name))
+  const candidates = authorQuery.value
+    ? matchingAuthors.value.filter((user) => user.enabled || authorCounts.get(user.name))
+    : [
+        ...new Set([
+          ...((activeFilters.value.owner || []) as string[]),
+          ...[...authorCounts.entries()]
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, OPTION_LIMIT)
+            .map(([name]) => name),
+        ]),
+      ].map((name) => useUser(name))
+
+  return candidates
     .map((user) => ({
       value: user.name,
       label: user.full_name,

@@ -9,7 +9,12 @@ import {
   Highlight,
   TextAlign,
 } from 'frappe-ui/editor'
-import { gameplanHeadingLevels, suggestionConfig, richQuoteExtensions } from './config'
+import {
+  gameplanHeadingLevels,
+  suggestionConfig,
+  richQuoteExtensions,
+  mentionExtension,
+} from './config'
 import { collapsibleExtensions } from './collapsible'
 import { footnoteExtensions } from './footnotes'
 import { gameplanSlashCommands } from './slashCommands'
@@ -63,6 +68,7 @@ export function commentExtensions(
     // renders them left-aligned and the next edit saves the alignment away.
     TextAlign,
     CustomEmojiExtension,
+    mentionExtension(),
     PollBlockExtension,
     // Collapsible sections load here too, so a section written in a discussion
     // body still renders and edits when that body is reopened in CommentEditor.
