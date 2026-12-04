@@ -134,7 +134,7 @@
                     <div v-if="draft.space_title" class="inline-flex shrink-0 items-center">
                       <span>{{ placeLabel(draft) }}</span>
                       <span
-                        v-if="draft.is_private"
+                        v-if="isMemberAccess(draft.visibility)"
                         class="lucide-lock h-3 w-3 text-ink-gray-6 ms-0.5"
                       />
                       <span>:&nbsp;</span>
@@ -188,6 +188,7 @@ import { computed, onMounted, ref } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
 import { recoverOrphanedDrafts } from '@/data/useDraftSync'
 import { drafts, type DraftRow } from '@/data/drafts'
+import { isMemberAccess } from '@/utils/visibility'
 
 interface DeleteDraftsResponse {
   deleted: string[]
