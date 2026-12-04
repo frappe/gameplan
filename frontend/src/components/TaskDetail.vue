@@ -305,15 +305,15 @@ useCommandPaletteCommands(
         onClick: priority.onClick,
         defaultScore: task.doc?.priority === priority.value ? 0 : 2,
       })),
-      ...noAssignee.map((user) => ({
-        title: user.value === '<no_assignee>' ? 'Clear assignee' : `Assign to ${user.label}`,
-        name: `task-assignee-${user.value}`,
+      {
+        title: 'Clear assignee',
+        name: 'task-assignee-<no_assignee>',
         group: 'Task',
         icon: 'lucide-user-round',
-        aliases: ['assignee', 'assign', user.label],
-        onClick: () => changeAssignee(user.value),
-        defaultScore: task.doc?.assigned_to === user.value ? 0 : 1,
-      })),
+        aliases: ['assignee', 'assign', 'No Assignee'],
+        onClick: () => changeAssignee('<no_assignee>'),
+        defaultScore: 1,
+      },
       ...spaces.data
         .filter((space) => !space.archived_at && space.name !== spaceMove.shown(task.doc?.project))
         .map((space) => ({
