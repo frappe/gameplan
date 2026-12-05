@@ -1,6 +1,6 @@
 import { ref, computed, onMounted, provide, inject, watch, type InjectionKey } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
-import { call, useDoctype, dayjsLocal, toast } from 'frappe-ui'
+import { call, dialog, dayjsLocal, toast } from 'frappe-ui'
 import { useOwnedRouteWrites } from '@/composables/useOwnedRouteWrites'
 import { useDraftSync, type DraftPayload } from '@/data/useDraftSync'
 import { drafts } from '@/data/drafts'
@@ -11,8 +11,8 @@ import { tags } from '@/data/tags'
 import { errorText, hasPendingUpload, isEditorContentEmpty, toSiteTime } from '@/utils'
 import { isPollDraftReady, pollDraftInContent } from '@/components/PollBlock/poll-draft'
 import { captureError } from '@/utils/errorReporting'
+import { createRequestKey } from '@/utils/requestKey'
 import { confirmDelete } from '@/utils/confirmDelete'
-import type { GPDiscussion } from '@/types/doctypes'
 
 const PUBLISH_DRAFT = 'gameplan.gameplan.doctype.gp_draft.gp_draft.publish_draft'
 const SCHEDULE_DRAFT = 'gameplan.gameplan.doctype.gp_draft.gp_draft.schedule_draft'
@@ -39,7 +39,6 @@ export function useNewDiscussion() {
   const route = useRoute()
   const router = useRouter()
   const sessionUser = useSessionUser()
-  const discussions = useDoctype<GPDiscussion>('GP Discussion')
 
   // The canonical composer route carries the community; the legacy route does not.
   const communityId = computed(() => optionalParam(route.params.communityId))
@@ -47,6 +46,7 @@ export function useNewDiscussion() {
   const errorMessage = ref<string | null>(null)
   const submitError = ref<SubmitError | null>(null)
   const publishing = ref(false)
+  const submissionKey = createRequestKey()
   const isPublishingSuccessfully = ref(false)
   const isDeletingDraft = ref(false)
   const hasInteracted = ref(false)
@@ -133,7 +133,12 @@ export function useNewDiscussion() {
   const pollReady = computed(() => !pollDraft.value || isPollDraftReady(pollDraft.value))
   const uploading = computed(() => hasPendingUpload(draftData.value?.content))
   const canPublish = computed(() =>
-    Boolean(draftData.value?.project && draftData.value?.title?.trim() && pollReady.value),
+    Boolean(
+      draftData.value?.project &&
+      canPostInSpace(getSpace(draftData.value.project)) &&
+      draftData.value.title?.trim() &&
+      pollReady.value,
+    ),
   )
 
   // Keep fast IndexedDB/server restores visually quiet, but expose a real status when a
@@ -152,9 +157,7 @@ export function useNewDiscussion() {
     { immediate: true },
   )
 
-  // `canPostInSpace` is the same predicate the space dialog filters on, so the composer
-  // cannot offer a space the dialog would not: it also rules out read-only mode and guests,
-  // who may comment but never start a discussion anywhere.
+  // Use the same posting rules for the composer, Space pages, and the space dialog.
   const spaceOptions = useGroupedSpaceOptions({ filterFn: canPostInSpace })
 
   // Typing the composer URL is the one way into it without going through the dialog, so
@@ -300,18 +303,26 @@ export function useNewDiscussion() {
       }
 
       let discussionId: string | undefined
+      let queued = false
       const draftRowName = draft.serverName.value
       if (draft.serverName.value) {
         isPublishingSuccessfully.value = true
-        discussionId = await call(PUBLISH_DRAFT, { name: draft.serverName.value })
+        const result = await call<string | { doctype: string; name: string }>(PUBLISH_DRAFT, {
+          name: draft.serverName.value,
+        })
+        queued = typeof result === 'object' && result.doctype === 'GP Submission'
+        discussionId = typeof result === 'object' ? result.name : result
       } else {
         // No server row (e.g. the flush failed) — publish directly so nothing is lost.
         isPublishingSuccessfully.value = true
-        const doc = await discussions.insert.submit({
+        const doc = await call<{ doctype: string; name: string }>('gameplan.approvals.submit', {
+          doctype: 'GP Discussion',
+          request_key: submissionKey,
           title: draftData.value?.title,
           content: draftData.value?.content,
-          project: draftData.value?.project || undefined,
+          project: String(draftData.value?.project || ''),
         })
+        queued = doc?.doctype === 'GP Submission'
         discussionId = doc?.name
       }
 
@@ -332,6 +343,11 @@ export function useNewDiscussion() {
       // drop it from the drafts list here.
       if (draftRowName) drafts.removeRow(draftRowName)
 
+      if (queued) {
+        toast.success('Submitted for moderator approval.')
+        await router.replace({ name: 'MySubmissions' })
+        return
+      }
       const spaceId = draftData.value?.project
       const targetCommunityId = communityId.value || (spaceId ? getSpace(spaceId)?.team : null)
       await router.replace({
