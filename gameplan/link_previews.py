@@ -6,10 +6,12 @@ from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
 import frappe
 from bs4 import BeautifulSoup
+from frappe import _
 from requests.utils import requote_uri
 
-from gameplan.safe_fetch import BlockedURLError, LinkFetchError, safe_fetch
+from gameplan.safe_fetch import TOTAL_TIMEOUT, BlockedURLError, LinkFetchError, safe_fetch
 
+FETCH_LOCK_SECONDS = 2 * TOTAL_TIMEOUT + 5
 MAX_FETCH_ATTEMPTS = 3
 MAX_URL_LENGTH = 500
 STALE_AFTER_DAYS = 30
@@ -108,7 +110,15 @@ def get_or_fetch_preview(url: str) -> dict | None:
 
 	preview = _find_preview(url) or _insert_preview(url)
 	if preview.status == "Pending" or _is_stale(preview):
-		fill_preview(preview)
+		lock_key = frappe.cache.make_key(f"gameplan:link-preview-fetch:{frappe.session.user}")
+		if not frappe.cache.set(lock_key, 1, ex=FETCH_LOCK_SECONDS, nx=True):
+			frappe.throw(
+				_("A link preview is already loading. Try again in a moment."), frappe.RateLimitExceededError
+			)
+		try:
+			fill_preview(preview)
+		finally:
+			frappe.cache.delete(lock_key)
 
 	return _serialize(preview)
 

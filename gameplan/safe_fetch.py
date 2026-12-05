@@ -4,6 +4,8 @@
 import ipaddress
 import socket
 import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar
 from dataclasses import dataclass
 from urllib.parse import urljoin, urlsplit
@@ -104,10 +106,17 @@ def _follow(
 
 
 def resolve_public_ip(host: str, port: int) -> str:
+	watchdog = _active_watchdog.get()
+	timeout = watchdog.remaining() if watchdog else TOTAL_TIMEOUT
+	executor = ThreadPoolExecutor(max_workers=1)
 	try:
-		infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+		infos = executor.submit(socket.getaddrinfo, host, port, type=socket.SOCK_STREAM).result(timeout)
+	except TimeoutError as error:
+		raise LinkFetchError(f"Resolving {host} took too long") from error
 	except OSError as error:
 		raise LinkFetchError(f"Could not resolve {host}") from error
+	finally:
+		executor.shutdown(wait=False)
 
 	addresses = []
 	for info in infos:
@@ -140,6 +149,7 @@ def is_public_address(address: ipaddress.IPv4Address | ipaddress.IPv6Address) ->
 class _Watchdog:
 	def __init__(self, seconds: float):
 		self.expired = False
+		self._deadline = time.monotonic() + seconds
 		self._lock = threading.Lock()
 		self._sockets: list[socket.socket] = []
 		self._timer = threading.Timer(seconds, self._expire)
@@ -147,6 +157,9 @@ class _Watchdog:
 
 	def start(self):
 		self._timer.start()
+
+	def remaining(self) -> float:
+		return max(0.0, self._deadline - time.monotonic())
 
 	def watch(self, sock: socket.socket):
 		with self._lock:
