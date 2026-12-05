@@ -40,10 +40,13 @@
       <span v-if="activity.action == 'Discussion Referenced'">
         referenced this discussion in
         <router-link
-          :to="{
-            path: `/space/${activity.data.project}/discussion/${activity.data.discussion}`,
-            query: { comment: activity.data.comment },
-          }"
+          :to="
+            discussionRoute(
+              activity.data.project!,
+              activity.data.discussion!,
+              activity.data.comment,
+            )
+          "
           class="text-ink-gray-8 hover:text-ink-gray-5"
         >
           {{ activity.data.title }}
@@ -170,6 +173,7 @@ import UserProfileLink from './UserProfileLink.vue'
 import { getSpace } from '@/data/spaces'
 import { fullTimestamp } from '@/utils'
 import { spaceTitle } from '@/utils/formatters'
+import { discussionRoute } from '@/utils/discussionLinks'
 import { useUser } from '@/data/users'
 
 interface Activity {
