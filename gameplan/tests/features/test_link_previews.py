@@ -535,7 +535,7 @@ class LinkPreviewEndpointTestCase(GameplanTestCase):
 
 	def test_rate_limit_is_per_user(self):
 		"""frappe's limiter only runs inside a request, so this test stands one up."""
-		frappe.local.request = frappe._dict(method="POST")
+		frappe.local.request = frappe._dict(method="POST", headers={})
 		self.addCleanup(setattr, frappe.local, "request", None)
 		stored_preview()
 		with self.as_user(self.member):
