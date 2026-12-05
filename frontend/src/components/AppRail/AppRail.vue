@@ -9,9 +9,12 @@
 
     <!-- App-wide destinations sit directly under the logo, so their position never
          shifts with how many communities you belong to. -->
-    <div class="flex w-full shrink-0 flex-col items-center gap-0.5 border-t pt-3">
+    <div
+      v-if="visibleShortcuts.length"
+      class="flex w-full shrink-0 flex-col items-center gap-0.5 border-t pt-3"
+    >
       <SidebarRailItem
-        v-for="item in shortcuts"
+        v-for="item in visibleShortcuts"
         :key="item.label"
         :label="item.label"
         :description="item.description"
@@ -75,10 +78,21 @@
           :class="open ? '' : 'hover:opacity-90'"
           :aria-label="hasUnseenEntries ? 'Account menu, new updates to see' : 'Account menu'"
         >
-          <UserAvatar v-if="sessionUser.name" :user="sessionUser.name" size="md" class="size-7" />
+          <UserAvatar
+            v-if="sessionUser.name && !isAnonymousVisitor()"
+            :user="sessionUser.name"
+            size="md"
+            class="size-7"
+          />
+          <div
+            v-else
+            class="flex size-7 items-center justify-center rounded-full bg-surface-gray-2 text-ink-gray-6 transition hover:bg-surface-gray-3 hover:text-ink-gray-8"
+          >
+            <span class="lucide-user size-4" />
+          </div>
           <!-- The rail-coloured padding cuts the dot out of the avatar. -->
           <span
-            v-if="hasUnseenEntries"
+            v-if="hasUnseenEntries && !isAnonymousVisitor()"
             class="absolute -right-1 -top-1 rounded-full bg-surface-sidebar p-0.5"
           >
             <UnseenDot />
@@ -88,7 +102,7 @@
     </UserDropdown>
   </SidebarRail>
 
-  <CustomizeSidebarDialog v-model="showCustomizeSidebarDialog" />
+  <CustomizeSidebarDialog v-if="!isAnonymousVisitor()" v-model="showCustomizeSidebarDialog" />
 </template>
 
 <script setup lang="ts">
@@ -101,7 +115,8 @@ import { communityState } from '@/data/communityState'
 import { useActiveNavRoute } from '@/utils/navigationTarget'
 import { hasUnseenEntries } from '@/data/changelog'
 import UnseenDot from '../Changelog/UnseenDot.vue'
-import { activeCommunities } from '@/data/communities'
+import { activeCommunities, communities } from '@/data/communities'
+import { canModerateCommunity } from '@/utils/permissions'
 import type { Community } from '@/data/communities'
 import { draftCount } from '@/data/drafts'
 import { unreadNotifications } from '@/data/notifications'
@@ -114,6 +129,7 @@ import CustomizeSidebarDialog from './CustomizeSidebarDialog.vue'
 import { showCustomizeSidebarDialog } from './customizeSidebar'
 import UserAvatar from '../UserAvatar.vue'
 import UserDropdown from '../UserDropdown.vue'
+import { isAnonymousVisitor } from '@/utils/publicAccess'
 
 interface RailShortcut {
   label: string
@@ -158,6 +174,16 @@ const shortcuts = computed<RailShortcut[]>(() => [
     isActive: isRoute('Search'),
     route: { name: 'Search' },
   },
+  ...(communities.data?.some((community) => canModerateCommunity(community, sessionUser))
+    ? [
+        {
+          label: 'Moderation',
+          icon: 'lucide-shield-check',
+          isActive: isRoute('Moderation'),
+          route: { name: 'Moderation' },
+        },
+      ]
+    : []),
   ...(currentShowAllDiscussions.value ? [allDiscussionsShortcut.value] : []),
   {
     label: 'People',
@@ -188,6 +214,10 @@ const shortcuts = computed<RailShortcut[]>(() => [
   },
 ])
 
+const visibleShortcuts = computed(() =>
+  shortcuts.value.filter((item) => !isAnonymousVisitor() || item.label === 'Search'),
+)
+
 /** "3 drafts", "1 draft", or nothing at all when there is no count worth showing. */
 function countLabel(count: number, noun: string) {
   if (!count) return undefined
@@ -210,6 +240,7 @@ function isActiveCommunity(communityName: string) {
 // Sum unread counts per community once per spaces/unread change, instead of
 // re-scanning every space for each community on every render.
 const unreadByCommunity = computed(() => {
+  if (isAnonymousVisitor()) return {}
   const totals: Record<string, number> = {}
   for (const space of spaces.data || []) {
     if (space.archived_at || !space.team) continue
