@@ -8,6 +8,7 @@ import frappe
 from frappe import _
 from frappe.query_builder import Case, Order
 from frappe.query_builder.functions import Count, Min
+from frappe.rate_limiter import rate_limit
 from frappe.utils import cint, cstr, split_emails, validate_email_address
 
 import gameplan
@@ -758,11 +759,8 @@ def can_access_gameplan():
 	return False
 
 
-LINK_PREVIEW_QUOTA = 30
-LINK_PREVIEW_QUOTA_WINDOW = 60
-
-
 @frappe.whitelist(methods=["POST"])
+@rate_limit(limit=30, seconds=60, user_based=True, ip_based=False)
 @validate_type
 def get_link_preview(url: str):
 	"""Return the title, description and image for an external link, cached per URL."""
@@ -771,20 +769,7 @@ def get_link_preview(url: str):
 	if not has_app_access():
 		frappe.throw(_("You are not permitted to fetch link previews"), frappe.PermissionError)
 
-	if _link_preview_quota_spent():
-		frappe.throw(
-			_("Too many link previews requested. Try again in a minute."), frappe.RateLimitExceededError
-		)
-
 	return get_or_fetch_preview(url)
-
-
-def _link_preview_quota_spent() -> bool:
-	key = frappe.cache.make_key(f"gameplan:link-preview-count:{frappe.session.user}")
-	count = frappe.cache.incrby(key, 1)
-	if count == 1:
-		frappe.cache.expire(key, LINK_PREVIEW_QUOTA_WINDOW)
-	return count > LINK_PREVIEW_QUOTA
 
 
 CLIENT_ERROR_QUOTA = 20
