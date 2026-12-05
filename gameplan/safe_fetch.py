@@ -79,7 +79,7 @@ def _follow(
 			raise BlockedURLError("URL has no host")
 
 		port = parts.port or (443 if scheme == "https" else 80)
-		ip = resolve_public_ip(host, port)
+		ip = resolve_public_ip(host, port, watchdog.remaining())
 
 		accept = ", ".join(allowed_content_types) + ", */*;q=0.1"
 		response = _send_once(url, ip, accept)
@@ -105,9 +105,7 @@ def _follow(
 	raise LinkFetchError("Too many redirects")
 
 
-def resolve_public_ip(host: str, port: int) -> str:
-	watchdog = _active_watchdog.get()
-	timeout = watchdog.remaining() if watchdog else TOTAL_TIMEOUT
+def resolve_public_ip(host: str, port: int, timeout: float) -> str:
 	executor = ThreadPoolExecutor(max_workers=1)
 	try:
 		infos = executor.submit(socket.getaddrinfo, host, port, type=socket.SOCK_STREAM).result(timeout)
