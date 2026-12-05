@@ -165,6 +165,22 @@ class SafeFetchTestCase(GameplanTestCase):
 			safe_fetch("https://example.com/page", allowed_content_types=("text/html",))
 		self.assertIn(send.call_count, (1, 2))
 
+	def test_slow_dns_hits_the_total_time_cap(self):
+		def slow_lookup(*args, **kwargs):
+			time.sleep(2)
+			return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (PUBLIC_IP, 443))]
+
+		started = time.monotonic()
+		with (
+			patch.object(safe_fetch_module.socket, "getaddrinfo", side_effect=slow_lookup),
+			patch.object(safe_fetch_module, "TOTAL_TIMEOUT", 0.3),
+			patch.object(safe_fetch_module, "_send_once") as send,
+			self.assertRaises(LinkFetchError),
+		):
+			safe_fetch("https://example.com/page", allowed_content_types=("text/html",))
+		self.assertLess(time.monotonic() - started, 1.5)
+		send.assert_not_called()
+
 	def test_redirect_hops_are_revalidated(self):
 		redirect = FakeResponse(302, {"Location": "http://169.254.169.254/latest/"})
 		resolve, send = fake_network(redirect)
@@ -442,6 +458,47 @@ class GetOrFetchPreviewTestCase(GameplanTestCase):
 		page = fetched(b'<html><head><meta name="description" content="No title"/></head></html>')
 		with patch("gameplan.link_previews.safe_fetch", return_value=page):
 			self.assertIsNone(get_or_fetch_preview("https://example.com/untitled"))
+
+
+class PreviewFetchLockTestCase(GameplanTestCase):
+	def setUp(self):
+		super().setUp()
+		self.lock_key = frappe.cache.make_key(f"gameplan:link-preview-fetch:{self.member.name}")
+		frappe.cache.delete(self.lock_key)
+		self.addCleanup(frappe.cache.delete, self.lock_key)
+
+	def test_a_second_fetch_is_refused_while_one_is_loading(self):
+		refused = []
+
+		def fetch_while_another_starts(*args, **kwargs):
+			with self.assertRaises(frappe.RateLimitExceededError):
+				get_or_fetch_preview("https://example.com/other")
+			refused.append(True)
+			return OG_PAGE
+
+		with self.as_user(self.member):
+			with patch("gameplan.link_previews.safe_fetch", side_effect=fetch_while_another_starts):
+				result = get_or_fetch_preview("https://example.com/post")
+		self.assertEqual(refused, [True])
+		self.assertEqual(result["title"], "Hello")
+
+	def test_a_cached_preview_is_served_while_a_fetch_is_loading(self):
+		stored_preview()
+		frappe.cache.set(self.lock_key, 1, ex=60)
+		with self.as_user(self.member), patch("gameplan.link_previews.safe_fetch") as fetch:
+			self.assertEqual(get_or_fetch_preview("https://example.com/post")["title"], "Cached")
+		fetch.assert_not_called()
+
+	def test_the_lock_is_released_after_a_failed_fetch(self):
+		with self.as_user(self.member):
+			with patch("gameplan.link_previews.safe_fetch", side_effect=LinkFetchError("HTTP 500")):
+				self.assertIsNone(get_or_fetch_preview("https://example.com/broken"))
+			with patch("gameplan.link_previews.fill_preview", side_effect=RuntimeError("boom")):
+				with self.assertRaises(RuntimeError):
+					get_or_fetch_preview("https://example.com/crashed")
+			self.assertIsNone(frappe.cache.get(self.lock_key))
+			with patch("gameplan.link_previews.safe_fetch", return_value=OG_PAGE):
+				self.assertEqual(get_or_fetch_preview("https://example.com/post")["title"], "Hello")
 
 
 class LinkPreviewEndpointTestCase(GameplanTestCase):
