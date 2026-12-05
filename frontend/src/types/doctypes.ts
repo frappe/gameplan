@@ -212,10 +212,16 @@ export interface GPTeam extends DocType {
   archived_at?: string
   /** Archived By: Link (User) */
   archived_by?: string
-  /** Is Private: Check */
+  /** Is Private (Legacy): Check */
   is_private: 0 | 1
   /** Image: Attach Image */
   image?: string
+  /** Visibility: Select */
+  visibility?: 'General' | 'Member Access' | 'Anonymous'
+  /** Visibility Set By: Link (User) */
+  visibility_set_by?: string
+  /** Visibility Set At: Datetime */
+  visibility_set_at?: string
 }
 
 // Last updated: 2026-10-19 12:00:00.000000
@@ -274,8 +280,14 @@ export interface GPProject extends DocType {
   archived_at?: string
   /** Archived By: Link (User) */
   archived_by?: string
-  /** Is Private: Check */
+  /** Is Private (Legacy): Check */
   is_private: 0 | 1
+  /** Visibility: Select */
+  visibility?: 'General' | 'Member Access' | 'Anonymous'
+  /** Visibility Set By: Link (User) */
+  visibility_set_by?: string
+  /** Visibility Set At: Datetime */
+  visibility_set_at?: string
 }
 
 // Last updated: 2026-10-16 20:00:00.000000
