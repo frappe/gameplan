@@ -25,7 +25,7 @@
         {{ [communityTitle, space?.title].filter(Boolean).join(' / ') }}
       </span>
     </PageHeader>
-    <div class="discussion-container">
+    <div class="discussion-container" ref="discussionContainer">
       <!-- Only when nothing is cached: a refresh keeps the current copy on screen. -->
       <div v-if="discussion.loading && !discussion.doc">
         <div
@@ -354,6 +354,11 @@
             </div>
           </template>
         </Dialog>
+        <DiscussionLinkPreview :container="discussionContainer" />
+        <DiscussionBacklinksDialog
+          v-model:open="showBacklinksDialog"
+          :discussion="discussion.doc.name"
+        />
         <RevisionsDialog
           v-model="showRevisionsDialog"
           doctype="GP Discussion"
@@ -480,6 +485,8 @@ import { shellScrollContainer, useShellScrolled } from 'frappe-ui'
 import { useIsMobile } from '@/utils/useIsMobile'
 import { provideRichQuotes } from '@/components/RichQuoteExtension/useRichQuotes'
 import QuoteBacklinksPopover from '@/components/RichQuoteExtension/QuoteBacklinksPopover.vue'
+import DiscussionBacklinksDialog from '@/components/DiscussionBacklinksDialog.vue'
+import DiscussionLinkPreview from '@/components/DiscussionLinkPreview.vue'
 import { refreshUnreadCountForProjects } from '@/data/unreadCount'
 import { useSessionUser } from '@/data/users'
 import {
@@ -629,6 +636,8 @@ const pinDialog = reactive<{
 })
 const showSlowMode = ref(false)
 const showRevisionsDialog = ref(false)
+const showBacklinksDialog = ref(false)
+const discussionContainer = ref<HTMLElement | null>(null)
 
 // The poll written into the opening post. The thread's polls come from CommentsArea; this
 // one renders inside the post, so the post's own editor needs it provided here.
@@ -1207,6 +1216,11 @@ const actionGroups = computed<DiscussionAction[][]>(() => [
       label: 'Revisions…',
       icon: 'lucide-rotate-ccw',
       onClick: () => (showRevisionsDialog.value = true),
+    },
+    {
+      label: 'References…',
+      icon: 'lucide-corner-down-right',
+      onClick: () => (showBacklinksDialog.value = true),
     },
     {
       label: 'Move to…',

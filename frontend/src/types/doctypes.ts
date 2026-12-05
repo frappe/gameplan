@@ -196,6 +196,8 @@ export interface GPDiscussion extends DocType {
   last_post?: string
   /** Tags: Table (GP Tag Link) */
   tags: GPTagLink[]
+  /** Backlinks: Table (GP Backlink) */
+  backlinks: GPBacklink[]
   /** Pin Scope: Select */
   pin_scope?: 'Category' | 'Space'
 }
@@ -329,6 +331,8 @@ export interface GPComment extends DocType {
   highlighted_at?: string
   /** Tags: Table (GP Tag Link) */
   tags: GPTagLink[]
+  /** Backlinks: Table (GP Backlink) */
+  backlinks: GPBacklink[]
 }
 
 // Last updated: 2023-05-05 17:19:19.900086
@@ -485,4 +489,10 @@ export interface GPBookmark extends DocType {
   discussion?: string
   /** Comment: Link (GP Comment) */
   comment?: string
+}
+
+// Last updated: 2026-10-03 12:00:00.000000
+export interface GPBacklink extends ChildDocType {
+  /** Discussion: Link (GP Discussion) */
+  discussion?: string
 }

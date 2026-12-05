@@ -133,8 +133,12 @@ PRIVATE_FIELDS = {
 	"GP Discussion": {
 		"modified_by": "who last touched it, not who wrote it",
 		"slow_mode_seconds": "posting policy; signed-in readers fetch their own cooldown separately",
+		"backlinks": "internal relationships; read through the scoped References endpoint",
 	},
-	"GP Comment": {"modified_by": "who last touched it, not who wrote it"},
+	"GP Comment": {
+		"modified_by": "who last touched it, not who wrote it",
+		"backlinks": "internal relationships; read through the scoped References endpoint",
+	},
 	"GP Poll": {"modified_by": "who last touched it, not who wrote it"},
 }
 
