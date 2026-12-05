@@ -72,7 +72,7 @@
             v-if="item.author"
             :image="useUser(item.author).user_image"
             :label="useUser(item.author).full_name"
-            size="md"
+            size="2xl"
           />
         </template>
         <template #title>

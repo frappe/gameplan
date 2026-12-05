@@ -96,7 +96,7 @@
                         <Avatar
                           :image="useUser(item.owner).user_image"
                           :label="useUser(item.owner).full_name"
-                          size="md"
+                          size="2xl"
                         />
                       </template>
                       <template #title>{{ item.title }}</template>
@@ -142,7 +142,7 @@
                     </ModerationRow>
                     <div
                       v-if="selected === item.name"
-                      class="mb-3 ms-10 max-h-96 overflow-y-auto rounded-5 bg-surface-gray-1 p-4"
+                      class="mb-3 ms-[3.25rem] max-h-96 overflow-y-auto rounded-5 bg-surface-gray-1 p-4"
                     >
                       <CommentEditor :value="previewContent" :editable="false" />
                     </div>
@@ -217,7 +217,7 @@
                       <Avatar
                         :image="useUser(ban.user).user_image"
                         :label="ban.full_name || useUser(ban.user).full_name"
-                        size="md"
+                        size="2xl"
                       />
                     </template>
                     <template #title>{{ ban.full_name || useUser(ban.user).full_name }}</template>

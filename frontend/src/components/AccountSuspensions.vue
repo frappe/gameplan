@@ -37,7 +37,7 @@
       <div v-else-if="items.length" class="border-t border-outline-gray-1">
         <ModerationRow v-for="item in items" :key="item.user">
           <template #lead>
-            <Avatar :image="item.user_image" :label="item.full_name || item.user" size="md" />
+            <Avatar :image="item.user_image" :label="item.full_name || item.user" size="2xl" />
           </template>
           <template #title>{{ item.full_name || item.user }}</template>
           <template v-if="item.reason" #detail>{{ item.reason }}</template>
@@ -110,7 +110,7 @@
       <div v-else-if="siteHistory.length" class="border-t border-outline-gray-1">
         <ModerationRow v-for="row in siteHistory" :key="row.name">
           <template #lead>
-            <Avatar :image="row.user_image" :label="row.full_name || row.user" size="md" />
+            <Avatar :image="row.user_image" :label="row.full_name || row.user" size="2xl" />
           </template>
           <template #title>{{ row.full_name || row.user }}</template>
           <template v-if="row.reason" #detail>{{ row.reason }}</template>

@@ -11,7 +11,7 @@
       <div v-if="$slots.select" class="flex w-5 justify-center self-center">
         <slot name="select" />
       </div>
-      <div v-if="$slots.lead" class="flex w-7 justify-center self-start pt-0.5">
+      <div v-if="$slots.lead" class="flex w-10 justify-center self-start">
         <slot name="lead" />
       </div>
     </div>

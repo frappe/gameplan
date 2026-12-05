@@ -34,7 +34,7 @@
           ><Avatar
             :image="useUser(item.owner).user_image"
             :label="useUser(item.owner).full_name"
-            size="md"
+            size="2xl"
         /></template>
         <template #title>
           <CensoredText
