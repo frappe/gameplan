@@ -67,7 +67,7 @@
 <script setup lang="ts">
 import { computed, nextTick, watch } from 'vue'
 import { useTextareaAutosize } from '@vueuse/core'
-import { Alert, ErrorMessage, LoadingText } from 'frappe-ui'
+import { Alert, ErrorMessage, LoadingText, dayjsLocal } from 'frappe-ui'
 import LoadError from '@/components/LoadError.vue'
 import { EditorContent } from 'frappe-ui/editor'
 import { useNewDiscussionContext } from './useNewDiscussion'
@@ -107,6 +107,7 @@ const {
   handleTitleInput,
   handleTitleBlur,
   scheduledAt,
+  pollDraft,
   pollReady,
 } = useNewDiscussionContext()
 
@@ -114,6 +115,10 @@ const scheduleWarning = computed(() => {
   if (!scheduledAt.value) return ''
   if (!draftData.value?.title?.trim()) return 'Add a title to publish on scheduled time'
   if (!pollReady.value) return 'Complete the poll to publish on scheduled time'
+  const pollEnd = pollDraft.value?.stopped_at
+  if (pollEnd && !dayjsLocal(pollEnd).isAfter(dayjsLocal(scheduledAt.value))) {
+    return 'The poll ends before this post goes out. Change one of the times.'
+  }
   return ''
 })
 

@@ -1,4 +1,4 @@
-import { dayjs, dayjsLocal, toast, type Dayjs } from 'frappe-ui'
+import { dayjs, dayjsLocal, getConfig, toast, type Dayjs } from 'frappe-ui'
 
 export interface ImgDimensions {
   width: number
@@ -94,6 +94,22 @@ export function relativeTimestamp(timestamp: string | Dayjs): string {
 /** The full date and time for the Tooltip next to a `relativeTimestamp()`. */
 export function fullTimestamp(timestamp: string): string {
   return dayjsLocal(timestamp).format('D MMM YYYY [at] h:mm A')
+}
+
+/** An upcoming date and time, such as "Fri 5 Dec, 3:00 PM". */
+export function endTimeLabel(timestamp: string): string {
+  const time = dayjsLocal(timestamp)
+  const thisYear = time.year() === dayjsLocal().year()
+  return time.format(thisYear ? 'ddd D MMM, h:mm A' : 'ddd D MMM YYYY, h:mm A')
+}
+
+/** A date and time picked in the reader's timezone, as the site time the server stores. */
+export function toSiteTime(localDateTime: string): string {
+  const format = 'YYYY-MM-DD HH:mm:ss'
+  const systemTimezone = getConfig('systemTimezone')
+  if (!systemTimezone) return dayjs(localDateTime).format(format)
+  const localTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  return dayjs.tz(localDateTime, localTimezone).tz(systemTimezone).format(format)
 }
 
 /**
