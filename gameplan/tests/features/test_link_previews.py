@@ -12,7 +12,7 @@ from unittest.mock import call, patch
 import frappe
 
 import gameplan.safe_fetch as safe_fetch_module
-from gameplan.api import get_link_preview
+from gameplan.api import LINK_PREVIEW_QUOTA, LINK_PREVIEW_QUOTA_WINDOW, get_link_preview
 from gameplan.link_previews import (
 	MAX_FETCH_ATTEMPTS,
 	STALE_AFTER_DAYS,
@@ -52,12 +52,12 @@ class FakeResponse:
 		pass
 
 
-def _stubbed_resolve(host, port):
+def _stubbed_resolve(host, port, timeout):
 	try:
 		ipaddress.ip_address(host)
 	except ValueError:
 		return PUBLIC_IP
-	return _real_resolve(host, port)
+	return _real_resolve(host, port, timeout)
 
 
 def fake_network(response):
@@ -509,7 +509,7 @@ class LinkPreviewEndpointTestCase(GameplanTestCase):
 
 	def clear_quota(self):
 		for user in (self.member.name, self.second_member.name):
-			frappe.cache.delete_value(f"rl:gameplan.api.get_link_preview:{user}:60")
+			frappe.cache.delete_value(f"rl:gameplan.api.get_link_preview:{user}:{LINK_PREVIEW_QUOTA_WINDOW}")
 
 	def test_the_endpoint_is_post_only(self):
 		self.assertEqual(declared_http_methods(get_link_preview), {"POST"})
@@ -534,12 +534,11 @@ class LinkPreviewEndpointTestCase(GameplanTestCase):
 		self.assertEqual(result["title"], "Hello")
 
 	def test_rate_limit_is_per_user(self):
-		"""frappe's limiter only runs inside a request, so this test stands one up."""
 		frappe.local.request = frappe._dict(method="POST", headers={})
 		self.addCleanup(setattr, frappe.local, "request", None)
 		stored_preview()
 		with self.as_user(self.member):
-			for _index in range(30):
+			for _index in range(LINK_PREVIEW_QUOTA):
 				get_link_preview(url="https://example.com/post")
 			with self.assertRaises(frappe.RateLimitExceededError):
 				get_link_preview(url="https://example.com/post")

@@ -759,8 +759,12 @@ def can_access_gameplan():
 	return False
 
 
+LINK_PREVIEW_QUOTA = 30
+LINK_PREVIEW_QUOTA_WINDOW = 60
+
+
 @frappe.whitelist(methods=["POST"])
-@rate_limit(limit=30, seconds=60, user_based=True, ip_based=False)
+@rate_limit(limit=LINK_PREVIEW_QUOTA, seconds=LINK_PREVIEW_QUOTA_WINDOW, user_based=True, ip_based=False)
 @validate_type
 def get_link_preview(url: str):
 	"""Return the title, description and image for an external link, cached per URL."""
