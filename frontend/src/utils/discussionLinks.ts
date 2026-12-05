@@ -24,10 +24,13 @@ export function discussionHref(project: string, name: string) {
 }
 
 export function discussionRoute(project: string, discussion: string, comment?: string) {
+  const query = comment ? { comment } : {}
+  const communityId = getSpace(project)?.team
+  if (!communityId) return { path: `/space/${project}/discussion/${discussion}`, query }
   return {
     name: 'Discussion',
-    params: { communityId: getSpace(project)?.team, spaceId: project, postId: discussion },
-    query: comment ? { comment } : {},
+    params: { communityId, spaceId: project, postId: discussion },
+    query,
   }
 }
 
