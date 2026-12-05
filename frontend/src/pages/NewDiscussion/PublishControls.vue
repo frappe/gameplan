@@ -44,14 +44,27 @@
     </div>
   </div>
 
-  <ScheduleDialog v-model="showSchedule" :initial="scheduledAt" @schedule="onSchedule" />
+  <ScheduleDialog
+    v-model="showSchedule"
+    title="Schedule for later"
+    confirm-label="Schedule"
+    :initial="scheduledAt"
+    :loading="scheduling"
+    :submit-error="scheduleError"
+    @schedule="onSchedule"
+  >
+    <template #default="{ timezone }">
+      The post goes out at this time, in your timezone ({{ timezone }}). Until then it stays in
+      Drafts and you can keep editing it.
+    </template>
+  </ScheduleDialog>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { Button, Dropdown, Tooltip } from 'frappe-ui'
 import { useNewDiscussionContext } from './useNewDiscussion'
-import ScheduleDialog from './ScheduleDialog.vue'
+import ScheduleDialog from '@/components/ScheduleDialog.vue'
 
 withDefaults(defineProps<{ size?: 'sm' | 'md' }>(), { size: 'sm' })
 
@@ -62,6 +75,7 @@ const {
   publishing,
   scheduledAt,
   scheduling,
+  submitError,
   scheduleDraft,
   unscheduleDraft,
   sessionUser,
@@ -86,7 +100,12 @@ const menuDisabled = computed(() => isDraftLoading.value || !isComposerEditable.
 
 const menuHost = ref<HTMLElement | null>(null)
 const showSchedule = ref(false)
-const openSchedule = () => (showSchedule.value = true)
+// Only a failure from this dialog, not one left on the page by an earlier publish.
+const scheduleError = ref('')
+function openSchedule() {
+  scheduleError.value = ''
+  showSchedule.value = true
+}
 
 const options = computed(() => {
   const items = scheduledAt.value
@@ -116,6 +135,8 @@ const options = computed(() => {
 })
 
 async function onSchedule(localDateTime: string) {
+  scheduleError.value = ''
   if (await scheduleDraft(localDateTime)) showSchedule.value = false
+  else scheduleError.value = submitError.value?.message ?? ''
 }
 </script>
