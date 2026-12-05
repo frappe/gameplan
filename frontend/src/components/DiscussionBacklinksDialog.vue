@@ -18,7 +18,7 @@
       <router-link
         v-for="item in backlinks.data"
         :key="item.comment ? `c-${item.comment}` : `d-${item.discussion}`"
-        :to="backlinkRoute(item)"
+        :to="discussionRoute(item.project, item.discussion, item.comment)"
         class="flex w-full items-center gap-2 rounded-4 px-2 py-1.5 hover:bg-surface-gray-2 focus:outline-none focus-visible:ring focus-visible:ring-outline-gray-3"
         @click="open = false"
       >
@@ -40,7 +40,7 @@ import LoadError from '@/components/LoadError.vue'
 import UserAvatar from '@/components/UserAvatar.vue'
 import { useUser } from '@/data/users'
 import { errorText } from '@/utils'
-import { getSpace } from '@/data/spaces'
+import { discussionRoute } from '@/utils/discussionLinks'
 
 interface Backlink {
   discussion: string
@@ -65,17 +65,5 @@ watch(open, (isOpen) => {
 
 function fullName(user: string) {
   return useUser(user).full_name?.trim() || user
-}
-
-function backlinkRoute(item: Backlink) {
-  return {
-    name: 'Discussion',
-    params: {
-      communityId: getSpace(item.project)?.team,
-      spaceId: item.project,
-      postId: item.discussion,
-    },
-    query: item.comment ? { comment: item.comment } : {},
-  }
 }
 </script>

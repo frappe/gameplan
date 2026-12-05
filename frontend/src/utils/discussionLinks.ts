@@ -23,6 +23,14 @@ export function discussionHref(project: string, name: string) {
   return `${__FRONTEND_ROUTE__}/space/${project}/discussion/${name}`
 }
 
+export function discussionRoute(project: string, discussion: string, comment?: string) {
+  return {
+    name: 'Discussion',
+    params: { communityId: getSpace(project)?.team, spaceId: project, postId: discussion },
+    query: comment ? { comment } : {},
+  }
+}
+
 export function spacePath(project: string) {
   const space = getSpace(project)
   const community = space?.team ? getCommunity(space.team) : null
