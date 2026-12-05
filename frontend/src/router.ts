@@ -11,13 +11,14 @@ import { call } from 'frappe-ui'
 import { session } from './data/session'
 import { users, usersReady } from './data/users'
 import { communities, getCommunity } from './data/communities'
-import { spaces, getSpace } from './data/spaces'
+import { spaces, getSpace, fetchSpace } from './data/spaces'
 import type { Space } from './data/spaces'
 import { communityState } from './data/communityState'
 import { isFeedType, type FeedType } from './data/discussionFeeds'
 import { currentShowAllDiscussions } from './data/sidebarPreferences'
 import { tasksAndPagesEnabled } from './data/tasksAndPages'
 import { settingsBackgroundPath } from './components/Settings'
+import { isAnonymousVisitor, loginUrl, publicAccessEnabled } from './utils/publicAccess'
 import {
   isLeavingOverlay,
   isSettingsRoute,
@@ -120,10 +121,11 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/',
     alias: '',
-    component: RouteGuard,
+    component: () => import('@/pages/Teams.vue'),
+    meta: { public: true },
     async beforeEnter() {
       await ensureCommunityDataLoaded()
-      return getHomeRoute()
+      if (!isAnonymousVisitor()) return getHomeRoute()
     },
   },
   {
@@ -150,6 +152,19 @@ const routes: RouteRecordRaw[] = [
     },
   },
   {
+    path: '/community/:communityId/moderation',
+    name: 'CommunityModeration',
+    redirect: (to) => ({
+      name: 'Moderation',
+      query: { ...to.query, community: routeParam(to.params.communityId) },
+    }),
+  },
+  {
+    path: '/moderation',
+    name: 'Moderation',
+    component: () => import('@/pages/Moderation.vue'),
+  },
+  {
     path: '/community/:communityId',
     redirect: (to) => ({
       name: 'Discussions',
@@ -169,7 +184,10 @@ const routes: RouteRecordRaw[] = [
     path: '/community/:communityId/discussions',
     component: () => import('@/pages/Discussions.vue'),
     props: true,
-    meta: { communityScope: true, prefetch: true },
+    // Signed-out visitors get a read-only community forum here. The resolver still
+    // requires the community to be in the public list, and its feed is restricted to
+    // Anonymous spaces by the server.
+    meta: { communityScope: true, public: true, prefetch: true },
   },
   {
     name: 'DiscussionsTab',
@@ -233,6 +251,11 @@ const routes: RouteRecordRaw[] = [
     meta: { prefetch: true },
   },
   {
+    name: 'MySubmissions',
+    path: '/submissions',
+    component: () => import('@/pages/MySubmissions.vue'),
+  },
+  {
     name: 'Drafts',
     path: '/drafts',
     component: () => import('@/pages/Drafts.vue'),
@@ -271,7 +294,7 @@ const routes: RouteRecordRaw[] = [
     path: '/search',
     name: 'Search',
     component: () => import('@/pages/Search.vue'),
-    meta: { prefetch: true },
+    meta: { public: true, prefetch: true },
   },
   {
     path: '/onboarding',
@@ -318,14 +341,14 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/pages/Space.vue'),
     redirect: { name: 'SpaceDiscussions' },
     props: true,
-    meta: { communityScope: true, prefetch: true },
+    meta: { communityScope: true, public: true, prefetch: true },
     children: [
       {
         name: 'SpaceDiscussions',
         path: 'discussions',
         component: () => import('@/pages/SpaceDiscussions.vue'),
         props: true,
-        meta: { communityScope: true, prefetch: true },
+        meta: { communityScope: true, public: true, prefetch: true },
       },
       {
         name: 'SpaceDiscussionsTab',
@@ -379,7 +402,7 @@ const routes: RouteRecordRaw[] = [
     path: '/community/:communityId/space/:spaceId/discussion/:postId/:slug?',
     component: () => import('@/pages/SpaceDiscussion.vue'),
     props: true,
-    meta: { communityScope: true, hideMobileNav: true, prefetch: 'last' },
+    meta: { communityScope: true, hideMobileNav: true, public: true, prefetch: 'last' },
   },
   {
     name: 'NewDiscussion',
@@ -489,6 +512,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/space/:spaceId',
     component: RouteGuard,
+    meta: { public: true },
     async beforeEnter(to) {
       const space = await findSpace(routeParam(to.params.spaceId))
 
@@ -508,6 +532,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/space/:spaceId/discussions',
     component: RouteGuard,
+    meta: { public: true },
     async beforeEnter(to) {
       const space = await findSpace(routeParam(to.params.spaceId))
 
@@ -610,6 +635,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/space/:spaceId/discussion/:postId/:slug?',
     component: RouteGuard,
+    meta: { public: true },
     async beforeEnter(to) {
       const space = await findSpace(routeParam(to.params.spaceId))
 
@@ -815,19 +841,66 @@ router.beforeEach(async (to, from) => {
   loadRouteLocation(to).catch(() => {})
   saveAndRestoreScrollPosition(to, from)
 
-  if (to.meta.public) return true
+  // `meta.public` marks a page anonymous visitors may read, which still needs the guards
+  // below. Only the invitation error page stands outside the app and skips them.
+  if (to.name === 'InvitationInvalid') return true
 
   if (to.name === 'Login' && session.isLoggedIn) {
     return { name: 'Home' }
   }
 
-  if (to.name !== 'Login' && !session.isLoggedIn) {
-    // `href` carries the router base (/g), so login returns the guest to this page.
-    window.location.href =
-      '/login?redirect-to=' + encodeURIComponent(router.resolve(to.fullPath).href)
-    return { name: 'Login' }
+  if (to.name !== 'Login' && !session.isLoggedIn && !isPublicRoute(to)) {
+    return sendToLogin(to)
   }
 
+  // The server resolves a linked reply's page before the public thread loads.
+  if (
+    !session.isLoggedIn &&
+    from.matched.length &&
+    to.name === 'Discussion' &&
+    !to.query.page &&
+    ((to.query.comment && to.query.comment !== 'first_post') || to.query.poll)
+  ) {
+    window.location.href = router.resolve(to).href
+    return false
+  }
+
+  if (!session.isLoggedIn && to.name !== 'Login') {
+    // Reading a public space without signing in. Whatever this visitor cannot see, they
+    // are asked to log in for, the way Discourse does it: the page may well exist for
+    // someone signed in, and "not found" would be the wrong answer.
+    const result = await resolveRoute(to, from)
+    return result && typeof result === 'object' && 'name' in result && result.name === 'NotFound'
+      ? sendToLogin(to)
+      : result
+  }
+
+  return resolveRoute(to, from)
+})
+
+/**
+ * A route someone who is not signed in may open: every record it matches says so with
+ * `meta.public`, and the site has public access switched on. An allowlist on purpose; a
+ * route nobody marked stays behind the login.
+ */
+function isPublicRoute(to: RouteLocationNormalized) {
+  return (
+    publicAccessEnabled() &&
+    to.matched.length > 0 &&
+    to.matched.every((record) => record.meta?.public === true)
+  )
+}
+
+function sendToLogin(to: RouteLocationNormalized) {
+  // `href` carries the router base (/g), so login returns the visitor to this page.
+  window.location.href = loginUrl(router.resolve(to.fullPath).href)
+  return { name: 'Login' }
+}
+
+async function resolveRoute(
+  to: RouteLocationNormalized,
+  from: RouteLocationNormalized,
+): Promise<RouteLocationRaw | false | undefined> {
   // Wait only for the first load. Gating on `users.isFinished` would also block every
   // navigation behind a background reload of the user list (see `usersReady`).
   if (!usersReady.value) {
@@ -863,14 +936,13 @@ router.beforeEach(async (to, from) => {
     }
     return
   }
-  settingsBackgroundPath.value = null
-
   let isCommunityScopedRoute = to.matched.some((route) => route.meta?.communityScope)
   if (!isCommunityScopedRoute) {
     communityState.scope(null)
   }
 
   if (['/', '/community'].includes(to.path)) {
+    if (to.path === '/' && isAnonymousVisitor() && publicAccessEnabled()) return
     return getHomeRoute()
   }
 
@@ -887,7 +959,7 @@ router.beforeEach(async (to, from) => {
 
   // A missing space is not redirected: Space.vue and SpaceDiscussion.vue show "Space not
   // found" in place, under the community's sidebar, once the community below checks out.
-  let space = to.params.spaceId ? getSpace(routeParam(to.params.spaceId)) : null
+  let space = to.params.spaceId ? await findSpace(routeParam(to.params.spaceId)) : null
 
   if (space?.team && space.team !== communityId) {
     return redirectCurrentRouteToCommunity(to, space.team)
@@ -907,6 +979,39 @@ router.beforeEach(async (to, from) => {
   }
 
   communityState.scope(communityId)
+}
+
+// Keep the settings background until navigation commits, including cancelled transitions.
+router.afterEach((to, _from, failure) => {
+  if (!failure && !to.matched.some((record) => record.meta?.settingsOverlay)) {
+    settingsBackgroundPath.value = null
+  }
+})
+
+// Discard metadata from the previous server-rendered page during app navigation.
+router.afterEach((to, from) => {
+  if (!from.matched.length) return
+  document.querySelectorAll('[data-public-seo]').forEach((element) => element.remove())
+  const indexable =
+    isAnonymousVisitor() &&
+    (to.path === '/' || ['Discussions', 'SpaceDiscussions', 'Discussion'].includes(String(to.name)))
+  const robots = document.createElement('meta')
+  robots.name = 'robots'
+  robots.content = indexable && publicAccessEnabled() ? 'index, follow' : 'noindex, follow'
+  robots.setAttribute('data-public-seo', '')
+  document.head.append(robots)
+  if (indexable && publicAccessEnabled()) {
+    const canonical = document.createElement('link')
+    canonical.rel = 'canonical'
+    const path = router.resolve({
+      ...to,
+      query: to.query.page ? { page: to.query.page } : {},
+      hash: '',
+    }).href
+    canonical.href = new URL(path, window.location.origin).href
+    canonical.setAttribute('data-public-seo', '')
+    document.head.append(canonical)
+  }
 })
 
 export default router
@@ -952,6 +1057,9 @@ export function prefetchPages() {
 
 async function ensureCommunityDataLoaded() {
   await Promise.all([waitForResource(communities), waitForResource(spaces)])
+  if (isAnonymousVisitor()) {
+    await until(() => !communities.hasNextPage || Boolean(communities.error)).toBe(true)
+  }
 }
 
 async function waitForResource(resource: ResourceLike) {
@@ -1017,7 +1125,7 @@ function redirectCurrentRouteToCommunity(to: RouteLocationNormalized, communityI
 async function getCanonicalContentRoute(
   to: RouteLocationNormalized,
   from: RouteLocationNormalized,
-): Promise<RouteLocationRaw | undefined> {
+): Promise<RouteLocationRaw | false | undefined> {
   const descriptor = getContentRouteDescriptor(to)
   if (!descriptor) return
 
@@ -1123,6 +1231,14 @@ async function getProjectContentDoc(doctype: ContentRouteDescriptor['doctype'], 
 
 async function fetchProjectContentDoc(doctype: ContentRouteDescriptor['doctype'], name: string) {
   try {
+    if (isAnonymousVisitor()) {
+      // frappe.client.get needs a signed-in user. The document route is open to
+      // anonymous visitors for what they may read, cleaned on the way out.
+      const response = await fetch(
+        `/api/v2/document/${encodeURIComponent(doctype)}/${encodeURIComponent(name)}`,
+      )
+      return response.ok ? ((await response.json()).data as ProjectContentDoc) : null
+    }
     return await call<ProjectContentDoc>('frappe.client.get', { doctype, name })
   } catch {
     return null
@@ -1147,5 +1263,7 @@ function isCurrentContentRoute(
 
 async function findSpace(spaceId: string): Promise<Space | null> {
   await ensureCommunityDataLoaded()
-  return getSpace(spaceId)
+  const local = getSpace(spaceId)
+  if (local) return local
+  return await fetchSpace(spaceId)
 }

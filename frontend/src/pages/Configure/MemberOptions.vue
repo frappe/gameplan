@@ -10,7 +10,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { dialog, Dropdown, useDoctype } from 'frappe-ui'
+import { dialog, Dropdown, useCall, useDoctype } from 'frappe-ui'
 import { communities } from '@/data/communities'
 import type { Community, CommunityMember } from '@/data/communities'
 import { useUser } from '@/data/users'
@@ -23,6 +23,12 @@ const props = defineProps<{
 }>()
 
 const teams = useDoctype<GPTeam>('GP Team')
+// Not a document method: that would load every member of the Community first.
+const setModerator = useCall<unknown, { community: string; user: string; is_moderator: number }>({
+  url: '/api/v2/method/gameplan.api.set_community_moderator',
+  method: 'POST',
+  immediate: false,
+})
 const user = computed(() => useUser(props.member.user))
 const adminCount = computed(() => {
   return props.community.members.filter((member) => member.is_admin).length
@@ -42,6 +48,12 @@ const options = computed(() => [
     icon: props.member.is_admin ? 'lucide-shield-minus' : 'lucide-shield-check',
     onClick: () => setCommunityAdmin(!props.member.is_admin),
     condition: () => canUpdateAdminStatus.value,
+  },
+  {
+    label: props.member.is_moderator ? 'Remove community moderator' : 'Make community moderator',
+    icon: props.member.is_moderator ? 'lucide-shield-minus' : 'lucide-shield-check',
+    onClick: () => setCommunityModerator(!props.member.is_moderator),
+    condition: () => props.canManage && !props.community.archived_at,
   },
   {
     label: 'Remove from community',
@@ -68,6 +80,26 @@ function removeMember() {
         params: {
           user: props.member.user,
         },
+      })
+      await communities.reload()
+    },
+  })
+}
+
+function setCommunityModerator(isModerator: boolean) {
+  if (!props.canManage) return
+
+  dialog.confirm({
+    title: isModerator ? 'Make community moderator' : 'Remove community moderator',
+    message: isModerator
+      ? `${user.value.full_name} will be a moderator for this community. Private space access and community administration permissions stay the same.`
+      : `${user.value.full_name} will no longer be a moderator for this community. Their membership stays the same.`,
+    confirmLabel: isModerator ? 'Make Moderator' : 'Remove Moderator',
+    onConfirm: async () => {
+      await setModerator.submit({
+        community: props.community.name,
+        user: props.member.user,
+        is_moderator: isModerator ? 1 : 0,
       })
       await communities.reload()
     },
