@@ -1,6 +1,6 @@
 import { ref, computed, onMounted, provide, inject, watch, type InjectionKey } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
-import { call, useDoctype, dayjs, dayjsLocal, getConfig, toast } from 'frappe-ui'
+import { call, useDoctype, dayjsLocal, toast } from 'frappe-ui'
 import { useOwnedRouteWrites } from '@/composables/useOwnedRouteWrites'
 import { useDraftSync } from '@/data/useDraftSync'
 import { hasContent } from '@/data/draftStore'
@@ -11,7 +11,7 @@ import { refuseOffline } from '@/data/offline/requests'
 import { useSessionUser, useUser } from '@/data/users'
 import { tags } from '@/data/tags'
 import type { GPDiscussion } from '@/types/doctypes'
-import { errorText, hasPendingUpload, isEditorContentEmpty } from '@/utils'
+import { errorText, hasPendingUpload, isEditorContentEmpty, toSiteTime } from '@/utils'
 import { isPollDraftReady, pollDraftInContent } from '@/components/PollBlock/poll-draft'
 import { captureError } from '@/utils/errorReporting'
 import { confirmDelete } from '@/utils/confirmDelete'
@@ -19,14 +19,6 @@ import { confirmDelete } from '@/utils/confirmDelete'
 const PUBLISH_DRAFT = 'gameplan.gameplan.doctype.gp_draft.gp_draft.publish_draft'
 const SCHEDULE_DRAFT = 'gameplan.gameplan.doctype.gp_draft.gp_draft.schedule_draft'
 const UNSCHEDULE_DRAFT = 'gameplan.gameplan.doctype.gp_draft.gp_draft.unschedule_draft'
-const SERVER_DATETIME = 'YYYY-MM-DD HH:mm:ss'
-
-function toSiteTime(localDateTime: string) {
-  const systemTimezone = getConfig('systemTimezone')
-  if (!systemTimezone) return dayjs(localDateTime).format(SERVER_DATETIME)
-  const localTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone
-  return dayjs.tz(localDateTime, localTimezone).tz(systemTimezone).format(SERVER_DATETIME)
-}
 const LOADING_STATUS_DELAY_MS = 200
 const PUBLISH_FAILED = 'Could not publish. Your draft is saved.'
 const UNSYNCED_DRAFT =
@@ -466,6 +458,7 @@ export function useNewDiscussion() {
     draftData,
     selectedSpace,
     canPublish,
+    pollDraft,
     pollReady,
     isPersisted: draft.saved,
     uploading,

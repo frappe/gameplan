@@ -9,6 +9,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import get_datetime, now_datetime
 
+from gameplan.poll_blocks import poll_draft_end
 from gameplan.utils.document import with_stored_document
 
 # Edit drafts finish on the post or comment they edit; new-comment drafts finish on the
@@ -64,6 +65,9 @@ class GPDraft(Document):
 		scheduled_at = get_datetime(scheduled_at)
 		if scheduled_at <= now_datetime():
 			frappe.throw(_("Pick a time in the future"))
+		poll_ends_at = poll_draft_end(self.content)
+		if poll_ends_at and poll_ends_at <= scheduled_at:
+			frappe.throw(_("The poll ends before this post goes out. Change one of the times."))
 		self.scheduled_at = scheduled_at
 		self.save()
 		return self.scheduled_at
