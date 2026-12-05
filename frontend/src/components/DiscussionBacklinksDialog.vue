@@ -17,7 +17,7 @@
     <div v-else class="-mx-2">
       <router-link
         v-for="item in backlinks.data"
-        :key="item.comment || item.discussion"
+        :key="item.comment ? `c-${item.comment}` : `d-${item.discussion}`"
         :to="backlinkRoute(item)"
         class="flex w-full items-center gap-2 rounded-4 px-2 py-1.5 hover:bg-surface-gray-2 focus:outline-none focus-visible:ring focus-visible:ring-outline-gray-3"
         @click="open = false"
