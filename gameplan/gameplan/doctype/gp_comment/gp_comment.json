@@ -15,7 +15,8 @@
   "highlighted_by",
   "highlighted_at",
   "tags",
-  "spam_removed_at"
+  "spam_removed_at",
+  "backlinks"
  ],
  "fields": [
   {
@@ -76,12 +77,18 @@
    "fieldtype": "Datetime",
    "label": "Spam Removed At",
    "read_only": 1
+  },
+  {
+   "fieldname": "backlinks",
+   "fieldtype": "Table",
+   "label": "Backlinks",
+   "options": "GP Backlink"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-10-21 12:00:00.000000",
+ "modified": "2026-11-16 10:00:00.000000",
  "modified_by": "faris@erpnext.com",
  "module": "Gameplan",
  "name": "GP Comment",
