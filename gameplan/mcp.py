@@ -18,7 +18,7 @@ Gameplan is an async discussions app. The UI says Community for GP Team and Spac
 - List removed content with call_method gameplan.moderation.removed_content {"community": "<name>", "doctype": "GP Discussion" or "GP Comment", "start": 0}.
 - Moderators ban participation with call_method gameplan.community_bans.set_ban {"community": "<name>", "user": "<email>", "banned": 1, "reason": "<reason>"}; use banned 0 to lift it. List active bans with gameplan.moderation.community_bans {"community": "<name>", "start": 0} (40 rows per page plus one lookahead row). Bans preserve reading and survive rejoining.
 - React to a GP Discussion, GP Comment or GP Poll with its react method, args {"operations": [{"emoji": "👍", "operation": "add" or "remove"}]}. Bookmark with add_bookmark and remove_bookmark.
-- Vote with GP Poll submit_vote {"option": "<option title>"}. Undo with retract_vote.
+- Vote with GP Poll submit_vote {"option": "<option title>"}. Undo with retract_vote. The owner closes a poll now with stop_poll, or later with schedule_end {"ends_at": "<YYYY-MM-DD HH:MM:SS, site time>"}. Remove the end time with unschedule_end.
 - Search posts with call_method gameplan.api.search_sqlite, args {"query": "<text>"}.
 - Change membership with GP Project join, leave, add_member {"user": "<email>"} and remove_member, or GP Team add_members {"users": ["<email>"]} and remove_member.
 - Gameplan admins invite people with call_method gameplan.api.invite_by_email, args {"emails": "<comma separated emails>", "role": "Gameplan Member"}.
