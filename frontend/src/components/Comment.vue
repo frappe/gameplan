@@ -84,8 +84,21 @@
         @keydown.ctrl.enter.capture.stop="updateComment()"
         @keydown.meta.enter.capture.stop="updateComment()"
       >
+        <div v-if="comment.hidden_at || comment.spam_removed_at" class="text-base text-ink-gray-5">
+          <p>
+            {{
+              comment.spam_removed_at
+                ? 'This reply was removed by a moderator.'
+                : 'This reply was hidden by a moderator.'
+            }}
+          </p>
+          <Button v-if="canModerate" class="mt-2" variant="ghost" @click="toggleHiddenContent">
+            {{ hiddenContent ? 'Close preview' : 'View hidden reply' }}
+          </Button>
+          <CommentEditor v-if="hiddenContent" :value="hiddenContent" :editable="false" />
+        </div>
         <CommentEditor
-          v-if="comment.deleted_at == null"
+          v-else-if="comment.deleted_at == null"
           :quote-source-id="`comment:${comment.name}`"
           :author="comment.owner"
           :value="isEditing && draftData ? draftData.content : comment.content"
@@ -102,8 +115,18 @@
           :error="updateErrorText"
         />
         <span class="text-base italic text-ink-gray-5" v-else> This message is deleted </span>
-        <div class="mt-3" v-if="!comment.deleted_at && !isEditing">
-          <Reactions doctype="GP Comment" :name="comment.name" :read-only-mode="readOnlyMode" />
+        <div
+          class="mt-3"
+          v-if="!comment.deleted_at && !comment.hidden_at && !comment.spam_removed_at && !isEditing"
+        >
+          <Reactions
+            doctype="GP Comment"
+            :name="comment.name"
+            :read-only-mode="
+              readOnlyMode ||
+              Boolean(comment.hidden_at || comment.spam_removed_at || comment.deleted_at)
+            "
+          />
         </div>
       </div>
     </div>
@@ -117,8 +140,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, defineAsyncComponent } from 'vue'
-import { Dropdown, Tooltip } from 'frappe-ui'
+import { ref, computed, defineAsyncComponent, watch } from 'vue'
+import { Button, Dropdown, Tooltip } from 'frappe-ui'
 import { useDoctype, useList } from 'frappe-ui'
 import {
   copyToClipboard,
@@ -140,9 +163,10 @@ import { tags } from '@/data/tags'
 import { useDraftSync } from '@/data/useDraftSync'
 import { useUser, useSessionUser } from '@/data/users'
 import type { Space } from '@/data/spaces'
-import { canDeleteContent, canEditContent } from '@/utils/permissions'
+import { canDeleteContent, canEditContent, canModerateSpace } from '@/utils/permissions'
 import { postedPollInContent } from '@/components/PollBlock/poll-draft'
 import { captureError } from '@/utils/errorReporting'
+import { isAnonymousVisitor } from '@/utils/publicAccess'
 import { confirmDelete } from '@/utils/confirmDelete'
 
 interface Props {
@@ -164,6 +188,56 @@ const emit = defineEmits<{
 }>()
 const isHighlighted = computed(() => props.highlightedReply === String(props.comment.name))
 const showRevisionsDialog = ref(false)
+const commentType = useDoctype<GPComment>('GP Comment')
+const hiddenContent = ref('')
+const canModerate = computed(
+  () =>
+    props.comment.reference_doctype === 'GP Discussion' &&
+    canModerateSpace(props.space, useSessionUser()),
+)
+watch(
+  () => [props.comment.hidden_at, props.comment.spam_removed_at],
+  () => {
+    hiddenContent.value = ''
+  },
+)
+
+async function toggleHiddenContent() {
+  updateError.value = null
+  try {
+    hiddenContent.value = hiddenContent.value
+      ? ''
+      : await commentType.runDocMethod.submit({
+          name: props.comment.name,
+          method: 'get_hidden_content',
+        })
+  } catch (error) {
+    updateError.value = error
+  }
+}
+
+function moderateReply(spam = false) {
+  const restore = !spam && Boolean(props.comment.hidden_at || props.comment.spam_removed_at)
+  dialog.prompt({
+    title: restore ? 'Restore reply' : spam ? 'Delete spam' : 'Hide reply',
+    message: restore
+      ? 'Make this reply visible again?'
+      : spam
+        ? 'The reply will disappear from the thread and can be restored from Removed content.'
+        : 'The reply will show a placeholder. Existing quotations in other posts stay unchanged.',
+    fields: restore ? [] : [{ name: 'reason', label: 'Reason', type: 'textarea', required: true }],
+    confirmLabel: restore ? 'Restore reply' : spam ? 'Delete spam' : 'Hide reply',
+    onConfirm: async ({ values }) => {
+      await commentType.runDocMethod.submit({
+        name: props.comment.name,
+        method: restore ? 'restore' : spam ? 'delete_spam' : 'hide',
+        params: restore ? {} : { reason: values.reason },
+      })
+      hiddenContent.value = ''
+      await props.comments.reload()
+    },
+  })
+}
 const isEditing = ref(false)
 const isUpdating = ref(false)
 const updateError = ref<unknown>(null)
@@ -266,6 +340,23 @@ const copyLink = (comment: GPComment) => {
 
 const dropdownOptions = computed(() => [
   {
+    label:
+      props.comment.hidden_at || props.comment.spam_removed_at ? 'Restore reply' : 'Hide reply',
+    icon: props.comment.hidden_at ? 'lucide-eye' : 'lucide-eye-off',
+    onClick: () => moderateReply(),
+    condition: () => canModerate.value && !props.comment.deleted_at && !props.readOnlyMode,
+  },
+  {
+    label: 'Delete spam',
+    icon: 'lucide-trash',
+    onClick: () => moderateReply(true),
+    condition: () =>
+      canModerate.value &&
+      !props.comment.spam_removed_at &&
+      !props.comment.deleted_at &&
+      !props.readOnlyMode,
+  },
+  {
     label: 'Edit',
     icon: 'lucide-edit',
     onClick: () => startEditing(),
@@ -273,6 +364,8 @@ const dropdownOptions = computed(() => [
       !isEditing.value &&
       !isUpdating.value &&
       !props.comment.deleted_at &&
+      !props.comment.hidden_at &&
+      !props.comment.spam_removed_at &&
       !props.readOnlyMode &&
       canEditContent(props.comment, props.space, useSessionUser()),
   },
@@ -280,7 +373,12 @@ const dropdownOptions = computed(() => [
     label: 'Revisions',
     icon: 'lucide-rotate-ccw',
     onClick: () => (showRevisionsDialog.value = true),
-    condition: () => Boolean(props.comment.edited_at),
+    condition: () =>
+      !props.readOnlyMode &&
+      !isAnonymousVisitor() &&
+      !props.comment.hidden_at &&
+      !props.comment.spam_removed_at &&
+      Boolean(props.comment.edited_at),
   },
   {
     label: 'Copy link',
@@ -325,6 +423,8 @@ const dropdownOptions = computed(() => [
       !isUpdating.value &&
       canDeleteContent(props.comment, props.space, useSessionUser()) &&
       props.comment.deleted_at == null &&
+      !props.comment.hidden_at &&
+      !props.comment.spam_removed_at &&
       !props.readOnlyMode,
   },
 ])
