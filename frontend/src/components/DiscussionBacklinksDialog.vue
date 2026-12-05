@@ -3,9 +3,17 @@
     <div v-if="backlinks.loading && !backlinks.data" class="text-base text-ink-gray-5">
       Loading…
     </div>
-    <div v-else-if="!backlinks.data?.length" class="text-base text-ink-gray-5">
-      No references yet
-    </div>
+    <LoadError
+      v-else-if="backlinks.error && !backlinks.data?.length"
+      :message="errorText(backlinks.error, 'Could not load references.')"
+      @retry="backlinks.submit()"
+    />
+    <EmptyStateBox
+      v-else-if="!backlinks.data?.length"
+      icon="lucide-link"
+      title="No references yet"
+      description="Posts and comments that link to this discussion show up here."
+    />
     <div v-else class="-mx-2">
       <router-link
         v-for="item in backlinks.data"
@@ -27,8 +35,11 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue'
 import { Dialog, dayjsLocal, useCall } from 'frappe-ui'
+import EmptyStateBox from '@/components/EmptyStateBox.vue'
+import LoadError from '@/components/LoadError.vue'
 import UserAvatar from '@/components/UserAvatar.vue'
 import { useUser } from '@/data/users'
+import { errorText } from '@/utils'
 import { getSpace } from '@/data/spaces'
 
 interface Backlink {
