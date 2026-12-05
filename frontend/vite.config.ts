@@ -1,4 +1,4 @@
-import { defineConfig, type PluginOption } from 'vite'
+import { defineConfig, type IndexHtmlTransformContext, type PluginOption } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import vueJsx from '@vitejs/plugin-vue-jsx'
 import path from 'path'
@@ -31,6 +31,18 @@ export default defineConfig({
     __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'false',
   },
   plugins: [
+    {
+      name: 'gameplan-public-html',
+      transformIndexHtml(html: string, context: IndexHtmlTransformContext) {
+        if (context.server) return html
+        return html
+          .replace('<title>Gameplan</title>', '{% include "gameplan/templates/public/head.html" %}')
+          .replace(
+            '<!-- public-content -->',
+            '{% if seo %}{% include "gameplan/templates/public/body.html" %}{% endif %}',
+          )
+      },
+    },
     frappeui({
       frontendRoute: '/g',
       frappeTypes: {
@@ -60,6 +72,8 @@ export default defineConfig({
     }),
     vue(),
     vueJsx(),
+    offlineAssetManifest(),
+    offlineResources(),
     visualizer({ emitFile: true }) as PluginOption,
     // `extension` must list .vue explicitly: the plugin's default covers .js/.ts
     // only, which would silently report on the ~600 lines of utils and composables
@@ -97,7 +111,7 @@ export default defineConfig({
     allowedHosts: true,
     // Allow serving the symlinked checkout's real path (yarn dev:local).
     fs: {
-      allow: ['..', 'node_modules', '../frappe-ui'],
+      allow: ['..', fs.realpathSync(path.resolve(__dirname, 'node_modules')), '../frappe-ui'],
     },
   },
   resolve: {
@@ -144,3 +158,52 @@ export default defineConfig({
     include: ['feather-icons'],
   },
 })
+
+/**
+ * The app's `frappe-ui` is src/data/offline/resources.ts, which re-exports frappe-ui with its
+ * offline defaults. Only data/offline itself, which wraps it, gets the package. Remove this
+ * once frappe-ui has those options itself.
+ */
+function offlineResources(): PluginOption {
+  const src = path.resolve(__dirname, 'src')
+  const offline = path.join(src, 'data/offline')
+  return {
+    name: 'gameplan-offline-resources',
+    enforce: 'pre',
+    resolveId(source, importer) {
+      const from = importer?.split('?')[0]
+      if (source !== 'frappe-ui' || !from?.startsWith(src) || from.startsWith(offline)) return null
+      return path.join(offline, 'resources.ts')
+    },
+  }
+}
+
+function offlineAssetManifest(): PluginOption {
+  return {
+    name: 'gameplan-offline-asset-manifest',
+    apply: 'build',
+    // Vite drops the empty script of a stylesheet-only chunk in its own generateBundle. Run
+    // after it, or the list names a file that is never written and the worker cannot install.
+    enforce: 'post',
+    generateBundle(_, bundle) {
+      const urls = Object.values(bundle)
+        .map((entry) => entry.fileName)
+        .filter(isOfflineAsset)
+        .sort()
+        .map((fileName) => `/assets/gameplan/frontend/${fileName}`)
+
+      this.emitFile({
+        type: 'asset',
+        fileName: 'gameplan-offline-assets.json',
+        source: JSON.stringify(urls),
+      })
+    },
+  }
+}
+
+function isOfflineAsset(fileName: string) {
+  if (!fileName.startsWith('assets/')) return false
+  if (fileName.endsWith('.map')) return false
+
+  return ['.css', '.js', '.woff', '.woff2'].some((extension) => fileName.endsWith(extension))
+}

@@ -1,10 +1,21 @@
 import type { Community } from '@/data/communities'
 import { getCommunity } from '@/data/communities'
 import type { Space } from '@/data/spaces'
+import { siteSettings } from '@/data/siteSettings'
+import { isMemberAccess, VISIBILITY_ANONYMOUS } from '@/utils/visibility'
 
 type PermissionUser = {
   name?: string | null
   role?: string
+  banned_communities?: string[]
+}
+
+export function isCommunityBanned(communityId: string | undefined, user: PermissionUser) {
+  // An empty Community is a site silence, which bans participation everywhere.
+  const banned = user.banned_communities
+  return Boolean(
+    communityId && (banned?.includes(communityId) || banned?.includes('')) && !isGlobalAdmin(user),
+  )
 }
 
 export function canManageCommunity(community: Community | null | undefined, user: PermissionUser) {
@@ -31,6 +42,29 @@ export function isGuest(user: PermissionUser) {
   return user.role === 'Gameplan Guest'
 }
 
+export function isAnonymousEligibleSpace(space: Space | null | undefined) {
+  const community = space && getCommunity(space.team)
+  return Boolean(
+    space &&
+    !space.archived_at &&
+    space.visibility === VISIBILITY_ANONYMOUS &&
+    community &&
+    !community.archived_at &&
+    community.visibility === VISIBILITY_ANONYMOUS,
+  )
+}
+
+/** Moving existing private content into public view needs publication approval. */
+export function canMoveContentToSpace(
+  source: Space | null | undefined,
+  target: Space,
+  user: PermissionUser,
+) {
+  return (
+    isGlobalAdmin(user) || isAnonymousEligibleSpace(source) || !isAnonymousEligibleSpace(target)
+  )
+}
+
 /**
  * Mirror of backend `can_manage_space`: global admins can manage any space,
  * guests never manage one, private-space members can manage their own space,
@@ -43,15 +77,42 @@ export function isGuest(user: PermissionUser) {
 export function canManageSpace(space: Space | null | undefined, user: PermissionUser) {
   if (!space || !user.name) return false
   if (isGlobalAdmin(user)) return true
-  if (isGuest(user)) return false
-  if (space.is_private) {
+  if (isGuest(user) || isCommunityBanned(space.team, user)) return false
+  if (isMemberAccess(space.visibility)) {
     return Boolean(space.members?.some((member) => member.user === user.name))
   }
   return isCommunityAdmin(getCommunity(space.team), user.name)
 }
 
+export function canModerateCommunity(
+  community: Community | null | undefined,
+  user: PermissionUser,
+) {
+  if (!community || !user.name || user.name === 'Guest' || isGuest(user)) return false
+  return (
+    isGlobalAdmin(user) ||
+    Boolean(
+      community.members?.some(
+        (member) => member.user === user.name && (member.is_admin || member.is_moderator),
+      ),
+    )
+  )
+}
+
+export function canModerateSpace(space: Space | null | undefined, user: PermissionUser) {
+  if (!space || !user.name || user.name === 'Guest' || isGuest(user)) return false
+  if (isGlobalAdmin(user)) return true
+  if (
+    isMemberAccess(space.visibility) &&
+    !space.members?.some((member) => member.user === user.name)
+  )
+    return false
+  return canModerateCommunity(getCommunity(space.team), user)
+}
+
 /** Guests can never invite; otherwise invite rights follow space management. */
 export function canInviteGuests(space: Space | null | undefined, user: PermissionUser) {
+  if (isCommunityBanned(space?.team, user)) return false
   if (isGuest(user)) return false
   return canManageSpace(space, user)
 }
@@ -74,6 +135,7 @@ export function canDeleteContent(
   space: Space | null | undefined,
   user: PermissionUser,
 ) {
+  if (isCommunityBanned(space?.team, user)) return false
   if (!content || !user.name) return false
   if (isGlobalAdmin(user)) return true
   if (content.owner === user.name) return true
@@ -99,6 +161,7 @@ export function canEditContent(
   space: Space | null | undefined,
   user: PermissionUser,
 ) {
+  if (isCommunityBanned(space?.team, user)) return false
   if (!content || !user.name) return false
   if (isGlobalAdmin(user)) return true
   if (isGuest(user)) return content.owner === user.name
@@ -106,20 +169,46 @@ export function canEditContent(
   return content.owner === user.name
 }
 
-export function canHighlightComment(discussion: ContentDoc, user: PermissionUser) {
-  return Boolean(discussion && user.name && discussion.owner === user.name)
-}
+export type PostAction = 'edit' | 'retitle' | 'close' | 'pin'
+
+const REGULAR = 3
+const LEADER = 4
 
 /**
- * Mirror of backend `GUEST_LOCKED_FIELDS` (gameplan/permissions.py): moving a post
- * to another space and pinning it are structural actions. Editors may take them,
- * except guests, who may not take them even on their own posts.
+ * What the signed-in member may do to a discussion, reply or poll. Mirror of backend
+ * `post_actions` (gameplan/permissions.py, D136). With forum mode off, everyone who may edit
+ * content in a Space may also retitle, move, close and pin it, except guests, who never move
+ * or pin. With it on, authors edit and close their own posts, Level 3 members retitle and move,
+ * and Level 4 members, Community staff and global admins do everything. `retitle` covers moving.
  */
-export function canMoveOrPinContent(
+export function postActions(
   content: ContentDoc,
   space: Space | null | undefined,
   user: PermissionUser,
-) {
-  if (isGuest(user)) return false
-  return canEditContent(content, space, user)
+): PostAction[] {
+  if (!content || !user.name || isCommunityBanned(space?.team, user)) return []
+  if (!siteSettings.restrict_content_management || !space) {
+    if (!canEditContent(content, space, user)) return []
+    return isGuest(user) ? ['edit', 'close'] : ['edit', 'retitle', 'close', 'pin']
+  }
+  if (managesPosts(space, user)) return ['edit', 'retitle', 'close', 'pin']
+  if (content.owner === user.name)
+    return isGuest(user) ? ['edit', 'close'] : ['edit', 'retitle', 'close']
+  if (!isGuest(user) && siteSettings.trust_level >= REGULAR) return ['retitle']
+  return []
+}
+
+/** In forum mode, Level 4 members, Community staff and global admins manage everyone's posts. */
+export function managesPosts(space: Space | null | undefined, user: PermissionUser) {
+  if (!user.name || isGuest(user)) return false
+  return isGlobalAdmin(user) || canModerateSpace(space, user) || siteSettings.trust_level >= LEADER
+}
+
+/** Forum mode lets the people who manage posts reply in a closed discussion. */
+export function canReplyWhenClosed(space: Space | null | undefined, user: PermissionUser) {
+  return siteSettings.restrict_content_management && managesPosts(space, user)
+}
+
+export function canHighlightComment(discussion: ContentDoc, user: PermissionUser) {
+  return Boolean(discussion && user.name && discussion.owner === user.name)
 }

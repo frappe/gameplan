@@ -80,12 +80,16 @@ import { computed, defineAsyncComponent, ref } from 'vue'
 import { useRouter, type RouteLocationRaw } from 'vue-router'
 import { BottomSheet } from 'frappe-ui'
 import { isGameplanAdmin, useSessionUser } from '@/data/users'
+import { badgesEnabled } from '@/data/badges'
 import { hasUnseenEntries, openChangelog } from '@/data/changelog'
 import UnseenDot from '@/components/Changelog/UnseenDot.vue'
 import { session } from '@/data/session'
+import { communities } from '@/data/communities'
+import { canModerateCommunity, isGlobalAdmin } from '@/utils/permissions'
 import { tasksAndPagesEnabled } from '@/data/tasksAndPages'
 import { useIsMobile } from '@/utils/useIsMobile'
 import { useTheme, type Theme } from '@/utils/useTheme'
+import { WINDOW_OPTIONS, offlineWindow } from '@/data/offlineDownloads'
 
 interface MoreItem {
   label: string
@@ -135,11 +139,24 @@ const avatarStyle = computed(() => ({
   backgroundColor: sessionUser.image_background_color || undefined,
 }))
 const userBio = computed(() => sessionUser.bio?.trim())
+const offlineLabel = computed(
+  () => WINDOW_OPTIONS.find((option) => option.value === offlineWindow.value)?.label,
+)
 
 const itemGroups = computed<MoreItemGroup[]>(() => {
   const workspaceItems: MoreItem[] = [
+    ...(communities.data?.some((community) => canModerateCommunity(community, sessionUser))
+      ? [{ label: 'Moderation', icon: 'lucide-shield-check', route: { name: 'Moderation' } }]
+      : []),
+    ...(isGlobalAdmin(sessionUser)
+      ? [{ label: 'Admin settings', icon: 'lucide-monitor-cog', route: { name: 'AdminSettings' } }]
+      : []),
     { label: 'Drafts', icon: 'lucide-pencil-line', route: { name: 'Drafts' } },
+    { label: 'My submissions', icon: 'lucide-clipboard-check', route: { name: 'MySubmissions' } },
     { label: 'Bookmarks', icon: 'lucide-bookmark', route: { name: 'Bookmarks' } },
+    ...(badgesEnabled()
+      ? [{ label: 'Badges', icon: 'lucide-medal', route: { name: 'Badges' } }]
+      : []),
     ...(tasksAndPagesEnabled.value
       ? [
           { label: 'Pages', icon: 'lucide-files', route: { name: 'MyPages' } },
@@ -204,9 +221,9 @@ const itemGroups = computed<MoreItemGroup[]>(() => {
                 route: { name: 'SettingsTab', params: { tab: 'general' } },
               },
               {
-                label: 'Users',
+                label: 'Manage users',
                 icon: 'lucide-users',
-                route: { name: 'SettingsTab', params: { tab: 'users' } },
+                route: { name: 'AdminSettings', query: { tab: 'users' } },
               },
             ]
           : []),
@@ -216,6 +233,16 @@ const itemGroups = computed<MoreItemGroup[]>(() => {
           onClick: cycleTheme,
           value: THEME_META[currentTheme.value].label,
         },
+        ...(sessionUser.isGuest
+          ? []
+          : [
+              {
+                label: 'Offline',
+                icon: 'lucide-cloud-download',
+                route: { name: 'OfflineSettings' },
+                value: offlineLabel.value,
+              },
+            ]),
         {
           label: 'Log out',
           icon: 'lucide-log-out',

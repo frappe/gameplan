@@ -48,8 +48,14 @@ describe('Discussion identity', () => {
     commandPaletteInput().type('{enter}')
     cy.contains('h1', 'Release checklist').should('be.visible')
 
+    // The palette opens the post at ?comment=first_post, and CommentsArea drops that query
+    // once the replies load. That replace cancels any navigation still in flight, so wait
+    // for it before leaving.
+    cy.url().should('include', '/release-checklist').and('not.include', 'comment=first_post')
+
     // Back to the first post, in-app, the way a notification or a list row opens it.
-    cy.contains('a', 'Engineering').first().click()
+    cy.contains('header a', 'Engineering').click()
+    cy.url().should('include', '/discussions')
     cy.contains('a', 'Welcome thread').click()
 
     cy.url().should('include', `/discussion/${firstDiscussion}/`)

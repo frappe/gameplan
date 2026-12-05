@@ -10,7 +10,7 @@ from frappe.tests.utils import FrappeTestCase
 from gameplan.api import search_sqlite
 from gameplan.gameplan.doctype.gp_discussion.gp_discussion import move_discussion
 from gameplan.patches import drop_search_index_for_sort_columns
-from gameplan.search_sqlite import GameplanSearch, GameplanSearchIndexMissingError
+from gameplan.search_sqlite import GameplanSearch, GameplanSearchIndexMissingError, clear_filter_options_cache
 from gameplan.tests.base import GameplanTestCase
 from gameplan.tests.fixtures import (
 	create_comment,
@@ -21,6 +21,7 @@ from gameplan.tests.fixtures import (
 	grant_guest_access,
 )
 from gameplan.tests.search_isolation import IsolatedSearchIndex
+from gameplan.visibility import VISIBILITY_MEMBER_ACCESS
 
 
 class TestableGameplanSearch(GameplanSearch):
@@ -281,13 +282,13 @@ class TestSearchIndexLifecycle(IsolatedSearchIndex, GameplanTestCase):
 		self.isolate_search_index()
 		self.community = create_community(
 			"Search Index Lifecycle Community",
-			is_private=1,
+			visibility=VISIBILITY_MEMBER_ACCESS,
 			members=[self.member, self.second_member],
 		)
 		self.space = create_space(
 			"Search Index Lifecycle Space",
 			self.community,
-			is_private=1,
+			visibility=VISIBILITY_MEMBER_ACCESS,
 			members=[self.member, self.second_member],
 		)
 		self.search = GameplanSearch()
@@ -404,7 +405,7 @@ class TestSearchIndexLifecycle(IsolatedSearchIndex, GameplanTestCase):
 		inaccessible_space = create_space(
 			"Inaccessible Search Space",
 			self.community,
-			is_private=1,
+			visibility=VISIBILITY_MEMBER_ACCESS,
 			members=[self.member],
 		)
 		self.create_discussion(
@@ -426,7 +427,7 @@ class TestSearchIndexLifecycle(IsolatedSearchIndex, GameplanTestCase):
 		inaccessible_space = create_space(
 			"Mixed Inaccessible Search Space",
 			self.community,
-			is_private=1,
+			visibility=VISIBILITY_MEMBER_ACCESS,
 			members=[self.member],
 		)
 		expected = self.create_discussion(
@@ -453,7 +454,7 @@ class TestSearchIndexLifecycle(IsolatedSearchIndex, GameplanTestCase):
 		inaccessible_space = create_space(
 			"Guest Inaccessible Search Space",
 			self.community,
-			is_private=1,
+			visibility=VISIBILITY_MEMBER_ACCESS,
 			members=[self.member],
 		)
 		expected = self.create_discussion(
@@ -479,7 +480,7 @@ class TestSearchIndexLifecycle(IsolatedSearchIndex, GameplanTestCase):
 		inaccessible_space = create_space(
 			"Empty Intersection Search Space",
 			self.community,
-			is_private=1,
+			visibility=VISIBILITY_MEMBER_ACCESS,
 			members=[self.member],
 		)
 		self.create_discussion(
@@ -645,7 +646,7 @@ class TestSearchIndexLifecycle(IsolatedSearchIndex, GameplanTestCase):
 		inaccessible_space = create_space(
 			"Browse Inaccessible Search Space",
 			self.community,
-			is_private=1,
+			visibility=VISIBILITY_MEMBER_ACCESS,
 			members=[self.member],
 		)
 		hidden = self.create_discussion(
@@ -663,7 +664,7 @@ class TestSearchIndexLifecycle(IsolatedSearchIndex, GameplanTestCase):
 		inaccessible_space = create_space(
 			"Injection Inaccessible Search Space",
 			self.community,
-			is_private=1,
+			visibility=VISIBILITY_MEMBER_ACCESS,
 			members=[self.member],
 		)
 		self.create_discussion(
@@ -806,7 +807,7 @@ class TestSearchIndexLifecycle(IsolatedSearchIndex, GameplanTestCase):
 		other_space = create_space(
 			"Search Move Target Space",
 			self.community,
-			is_private=1,
+			visibility=VISIBILITY_MEMBER_ACCESS,
 			members=[self.member, self.second_member],
 		)
 		discussion = self.create_discussion("Moving thread", "A thread that changes space")
@@ -832,7 +833,7 @@ class TestSearchIndexLifecycle(IsolatedSearchIndex, GameplanTestCase):
 		other_space = create_space(
 			"Search Task Move Target Space",
 			self.community,
-			is_private=1,
+			visibility=VISIBILITY_MEMBER_ACCESS,
 			members=[self.member, self.second_member],
 		)
 		task = create_task("Moving task", self.space)
@@ -857,6 +858,44 @@ class TestSearchIndexLifecycle(IsolatedSearchIndex, GameplanTestCase):
 
 		self.assertEqual(comment_ids_in(other_space), [f"GP Comment:{comment.name}"])
 		self.assertEqual(comment_ids_in(self.space), [])
+
+	def test_a_very_long_list_of_visible_spaces_does_not_break_search(self):
+		discussion = self.create_discussion("Zebrafish migration notes", "Long list of Spaces", self.space)
+		drain_search_index_queue()
+		# Everyone can see every General Space, and each is asked for twice, so a large site passed
+		# more SQL parameters than SQLite allows (32,766) and every search returned nothing.
+		visible = list(range(100_000, 140_000)) + [self.space.name, str(self.space.name)]
+		with (
+			self.as_user(self.member),
+			patch.object(GameplanSearch, "get_search_filters", lambda self: {"project": visible}),
+		):
+			results = self.search.search("Zebrafish")["results"]
+		self.assertEqual([str(row["name"]) for row in results], [str(discussion.name)])
+
+	def test_filter_counts_cover_only_the_newest_rows_up_to_the_sample_size(self):
+		self.create_discussion("Older Zebrafish note", "Body", self.space)
+		self.create_discussion("Newer Zebrafish note", "Body", self.space)
+		drain_search_index_queue()
+		with self.as_user(self.member):
+			full = self.search.get_filter_options()
+			with patch("gameplan.search_sqlite.FACET_SAMPLE_ROWS", 1):
+				sampled = self.search.get_filter_options()
+		self.assertGreater(sum(full["doctypes"].values()), 1)
+		self.assertEqual(sum(sampled["doctypes"].values()), 1)
+
+	def test_filter_counts_are_kept_for_a_few_minutes(self):
+		self.create_discussion("Zebrafish counts", "Body", self.space)
+		drain_search_index_queue()
+		self.addCleanup(clear_filter_options_cache)
+		with (
+			self.as_user(self.member),
+			patch.object(GameplanSearch, "_facet_cache_enabled", lambda self: True),
+			patch.object(GameplanSearch, "_removed_discussions", return_value=[]) as removed,
+		):
+			first = self.search.get_filter_options()
+			second = self.search.get_filter_options()
+		self.assertEqual(first, second)
+		self.assertEqual(removed.call_count, 1)
 
 
 class TestDropSearchIndexForSortColumnsPatch(IsolatedSearchIndex, GameplanTestCase):

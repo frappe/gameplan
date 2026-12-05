@@ -31,6 +31,7 @@ import { useRichQuotes, useBacklinkRefresh } from '@/components/RichQuoteExtensi
 import { commentExtensions } from './commentExtensions'
 import { hasPollBlock } from '@/components/PollBlock/poll-draft'
 import { hasPendingUpload } from '@/utils'
+import { siteSettings } from '@/data/siteSettings'
 
 // gameplan's comment box: the lighter CommentKit (no toc / iframe) + tables +
 // @-mentions + #-tags + RichQuote + slash commands. The shared `gameplanToolbar`
@@ -59,7 +60,7 @@ const props = withDefaults(
     // comment owner — stamped on quotes created from this comment's selection
     author?: string
     canAttachPoll?: boolean
-    // A failed submit, shown just above Discard and Submit so it sits by the button pressed.
+    // A failed submit, shown beside Discard and Submit so it sits by the button pressed.
     error?: string | null
   }>(),
   { value: '', placeholder: null, editable: true, toolbarExpanded: false },
@@ -135,7 +136,8 @@ function openSlashCommands(editor: Editor) {
 }
 
 function openMentions(editor: Editor) {
-  editor.commands.openSuggestionMenu('mentionSuggestion')
+  // The name config.ts gives Gameplan's own mention suggester.
+  editor.commands.openSuggestionMenu('mentionSearch')
 }
 
 function insertEmoji(editor: Editor, emoji: string) {
@@ -288,7 +290,7 @@ function canInsertCodeBlock(editor: Editor) {
                   @click="insertCodeBlock(e)"
                 />
                 <Button
-                  v-if="canAttachPoll"
+                  v-if="canAttachPoll && siteSettings.polls_enabled"
                   size="sm"
                   variant="ghost"
                   icon="lucide-bar-chart-2"
@@ -301,7 +303,15 @@ function canInsertCodeBlock(editor: Editor) {
             </template>
           </div>
         </ScrollArea>
-        <div class="flex items-center justify-end gap-2">
+        <!-- The error sits in the gap beside Discard and Submit, in two lines at most that
+        together match the buttons' height, so showing it moves nothing. -->
+        <div class="flex flex-1 items-center justify-end gap-2">
+          <ErrorMessage
+            v-if="error"
+            class="line-clamp-2 min-w-0 flex-1 text-end !text-xs !leading-[14px]"
+            :title="String(error)"
+            :message="error"
+          />
           <Button class="shrink-0" v-bind="discardButtonProps || {}"> Discard </Button>
           <Button
             class="shrink-0"

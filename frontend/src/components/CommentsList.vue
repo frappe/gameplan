@@ -102,7 +102,15 @@
             :editable="showCommentBox && !isDraftLoading"
             placeholder="Add a comment"
           />
-          <ErrorMessage :message="comments.insert.error" />
+          <ErrorMessage
+            v-if="discardError || comments.insert.error"
+            :message="
+              errorText(
+                discardError || comments.insert.error,
+                'Could not save your reply. Try again.',
+              )
+            "
+          />
         </div>
       </div>
     </div>
@@ -111,17 +119,18 @@
 <script setup lang="ts">
 import { ref, computed, nextTick, onUnmounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { ErrorMessage, useList } from 'frappe-ui'
+import { ErrorMessage, useList, dialog } from 'frappe-ui'
 import CommentEditor from '@/components/editor/CommentEditor.vue'
 import Comment from './Comment.vue'
 import Activity from './Activity.vue'
 import UserAvatar from './UserAvatar.vue'
 import { shellScrollContainer } from 'frappe-ui'
-import { dialog } from 'frappe-ui'
 import { onDocEvent, subscribeToDoc } from '@/socket'
 import { GPActivity, GPComment } from '@/types/doctypes'
 import type { Space } from '@/data/spaces'
 import { useDraftSync } from '@/data/useDraftSync'
+import { refuseOffline } from '@/data/offline/requests'
+import { errorText } from '@/utils'
 
 interface Props {
   doctype: string
@@ -142,6 +151,7 @@ const router = useRouter()
 const route = useRoute()
 
 const showCommentBox = ref(false)
+const discardError = ref<unknown>(null)
 
 // Auto-saved draft for the new-comment composer, keyed to this task. Survives reloads
 // and restores across tabs. One draft per (user, task).
@@ -158,18 +168,46 @@ const draftData = draft.data
 const isDraftLoading = draft.isLoading
 
 const newMessagesFrom = ref(props.newCommentsFrom)
-const highlightedItem = ref(null)
-const newCommentEditor = ref(null)
+// A rendered row remembers its element so a link to it can scroll there.
+type Scrollable = { $el?: HTMLElement }
+const highlightedItem = ref<Scrollable | null>(null)
+const newCommentEditor = ref<InstanceType<typeof CommentEditor> | null>(null)
 
-const comments = useList<
-  Pick<
-    GPComment,
-    'name' | 'content' | 'owner' | 'creation' | 'modified' | 'edited_at' | 'deleted_at'
-  >
->({
+type ListComment = Pick<
+  GPComment,
+  | 'name'
+  | 'content'
+  | 'owner'
+  | 'creation'
+  | 'modified'
+  | 'edited_at'
+  | 'deleted_at'
+  | 'hidden_at'
+  | 'auto_hidden'
+  | 'spam_removed_at'
+  | 'reference_doctype'
+  | 'reference_name'
+>
+// `transform` tags each row, so the timeline can tell comments from activities.
+type TimelineComment = ListComment & { doctype: 'GP Comment' }
+
+const comments = useList<ListComment>({
   doctype: 'GP Comment',
   cacheKey: ['Comments', props.doctype, props.name],
-  fields: ['name', 'content', 'owner', 'creation', 'modified', 'edited_at', 'deleted_at'],
+  fields: [
+    'name',
+    'content',
+    'owner',
+    'creation',
+    'modified',
+    'edited_at',
+    'deleted_at',
+    'hidden_at',
+    'auto_hidden',
+    'spam_removed_at',
+    'reference_doctype',
+    'reference_name',
+  ],
   transform(data) {
     return data.map((d) => ({ ...d, name: d.name.toString(), doctype: 'GP Comment' }))
   },
@@ -180,14 +218,23 @@ const comments = useList<
   orderBy: 'creation asc',
   limit: 99999,
   onSuccess() {
+    // Reconnect and socket refreshes must preserve the reader's scroll position.
+    if (positionedFor === String(props.name)) return
     if (route.query.comment) {
-      let comment = comments.data?.find((c) => c.name === route.query.comment)
+      const comment = timelineItems.value.find(
+        (item) => item.doctype === 'GP Comment' && item.name === route.query.comment,
+      )
+      if (!comment) return
       scrollToItem(comment)
-    } else if (!route.query.fromSearch && comments.data?.length > 0) {
+    } else {
+      if (route.query.fromSearch || !comments.data?.length) return
       scrollToEnd()
     }
+    positionedFor = String(props.name)
   },
 })
+
+let positionedFor: string | null = null
 
 interface Activity extends Pick<GPActivity, 'name' | 'user' | 'action' | 'creation'> {
   data: {
@@ -200,6 +247,7 @@ interface Activity extends Pick<GPActivity, 'name' | 'user' | 'action' | 'creati
 
 const activities = useList<Activity>({
   doctype: 'GP Activity',
+  cacheKey: ['Activities', props.doctype, props.name],
   fields: ['name', 'user', 'action', 'data', 'creation'],
   filters: {
     reference_doctype: props.doctype,
@@ -287,14 +335,14 @@ const groupedActivities = computed(() => {
 })
 
 const timelineItems = computed(() => {
-  let items: Array<GPComment | GroupedActivity> = []
+  let items: Array<(TimelineComment | GroupedActivity) & Scrollable> = []
   if (comments.data?.length) {
-    items = items.concat(comments.data)
+    items = items.concat(comments.data as TimelineComment[])
   }
   if (groupedActivities.value?.length) {
     items = items.concat(groupedActivities.value)
   }
-  return items.sort((a, b) => new Date(a.creation) - new Date(b.creation))
+  return items.sort((a, b) => new Date(a.creation).getTime() - new Date(b.creation).getTime())
 })
 
 const commentEmpty = computed(() => {
@@ -316,12 +364,13 @@ function openCommentBoxFromRow() {
 }
 
 function resetCommentState() {
+  discardError.value = null
   showCommentBox.value = false
   highlightedItem.value = null
 }
 
 // ...existing methods converted to functions...
-async function scrollToItem(item) {
+async function scrollToItem(item: Scrollable | null | undefined) {
   if (!item) return
   await nextTick()
   if (item.$el) {
@@ -350,24 +399,29 @@ function scrollToEnd() {
 
 // Add these functions after the existing methods
 async function discardComment() {
+  discardError.value = null
   if (!editorObject.value?.isEmpty) {
     dialog.danger({
       title: 'Discard comment',
+      worksOffline: true,
       message: 'Are you sure you want to discard your comment?',
       confirmLabel: 'Discard comment',
       onConfirm: async () => {
-        await draft.clear()
-        resetCommentState()
+        if (await draft.clear()) resetCommentState()
       },
     })
   } else {
-    await draft.clear()
-    resetCommentState()
+    try {
+      if (await draft.clear()) resetCommentState()
+    } catch (error) {
+      discardError.value = error
+    }
   }
 }
 
 async function submitComment() {
-  if (commentEmpty.value || comments.insert.loading) return
+  if (commentEmpty.value || comments.insert.loading || refuseOffline()) return
+  discardError.value = null
 
   const comment = await comments.insert.submit({
     reference_doctype: props.doctype,
@@ -378,6 +432,9 @@ async function submitComment() {
 
   await draft.commit()
   resetCommentState()
+  await comments.reload()
+  await nextTick()
+  scrollToEnd()
 }
 
 function onNewCommentChange(content: string) {
@@ -387,7 +444,7 @@ function onNewCommentChange(content: string) {
   draftData.value.content = content
 }
 
-function setItemRef($component: any, item: any) {
+function setItemRef($component: any, item: Scrollable) {
   if ($component?.$el) {
     item.$el = $component.$el
   }
@@ -396,7 +453,7 @@ function setItemRef($component: any, item: any) {
 watch(showCommentBox, (val) => {
   if (val) {
     nextTick(() => {
-      newCommentEditor.value?.editor.commands.focus()
+      newCommentEditor.value?.editor?.commands.focus()
       scrollToEnd()
     })
   }
@@ -418,6 +475,7 @@ const stopActivityUpdates = onDocEvent('new_activity', (data) => {
   // doctype passes a number here, so a strict compare never matches.
   if (data.reference_doctype === props.doctype && data.reference_name === String(props.name)) {
     activities.reload()
+    comments.reload()
   }
 })
 

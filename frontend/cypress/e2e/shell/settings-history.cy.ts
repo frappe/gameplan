@@ -88,8 +88,12 @@ describe('Settings dialog and browser history', () => {
     // A page mounted under the dialog reads /settings from useRoute(), so it must not
     // mount until the dialog closes: not on the reload, and not on the next tab switch.
     it('closes to a working page after a reload', () => {
+      cy.intercept('GET', '**/gameplan.api.search_sqlite*').as('search')
       cy.visit('/g/search?q=alpha')
       cy.get('input:visible').first().should('have.value', 'alpha')
+      // The page's first search rewrites its own query, which cancels a navigation still
+      // in flight. Let it finish before opening Settings.
+      cy.wait('@search')
       openFromAccountMenu()
       cy.reload()
       dialog().should('be.visible')

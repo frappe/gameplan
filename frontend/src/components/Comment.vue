@@ -84,8 +84,30 @@
         @keydown.ctrl.enter.capture.stop="updateComment()"
         @keydown.meta.enter.capture.stop="updateComment()"
       >
+        <div v-if="comment.hidden_at || comment.spam_removed_at" class="text-base text-ink-gray-5">
+          <p>
+            {{
+              comment.spam_removed_at
+                ? 'This reply was removed by a moderator.'
+                : comment.auto_hidden
+                  ? 'This reply was hidden after member reports and is waiting for review.'
+                  : 'This reply was hidden by a moderator.'
+            }}
+          </p>
+          <Button v-if="canModerate" class="mt-2" variant="ghost" @click="toggleHiddenContent">
+            {{ hiddenContent ? 'Close preview' : 'View hidden reply' }}
+          </Button>
+          <CommentEditor v-if="hiddenContent" :value="hiddenContent" :editable="false" />
+        </div>
+        <div
+          v-else-if="comment.deleted_at == null && !editorMounted && !isEditing"
+          ref="contentPreview"
+          data-slot="editor-content"
+          class="ProseMirror prose-v3 max-w-none relative !whitespace-normal"
+          v-html="comment.content"
+        />
         <CommentEditor
-          v-if="comment.deleted_at == null"
+          v-else-if="comment.deleted_at == null"
           :quote-source-id="`comment:${comment.name}`"
           :author="comment.owner"
           :value="isEditing && draftData ? draftData.content : comment.content"
@@ -102,8 +124,18 @@
           :error="updateErrorText"
         />
         <span class="text-base italic text-ink-gray-5" v-else> This message is deleted </span>
-        <div class="mt-3" v-if="!comment.deleted_at && !isEditing">
-          <Reactions doctype="GP Comment" :name="comment.name" :read-only-mode="readOnlyMode" />
+        <div
+          class="mt-3"
+          v-if="!comment.deleted_at && !comment.hidden_at && !comment.spam_removed_at && !isEditing"
+        >
+          <Reactions
+            doctype="GP Comment"
+            :name="comment.name"
+            :read-only-mode="
+              readOnlyMode ||
+              Boolean(comment.hidden_at || comment.spam_removed_at || comment.deleted_at)
+            "
+          />
         </div>
       </div>
     </div>
@@ -113,16 +145,27 @@
       :name="comment.name"
       fieldname="content"
     />
+    <ReportDialog
+      v-if="showReport"
+      v-model:open="showReport"
+      doctype="GP Comment"
+      :name="String(comment.name)"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, defineAsyncComponent } from 'vue'
-import { Dropdown, Tooltip } from 'frappe-ui'
-import { useDoctype, useList } from 'frappe-ui'
+import ReportDialog from './ReportDialog.vue'
+import { canReport } from '@/data/reporting'
+import { ref, computed, defineAsyncComponent, useTemplateRef, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { useIntersectionObserver } from '@vueuse/core'
+import { Button, Dropdown, Tooltip, shellScrollContainer, useDoctype, call, toast } from 'frappe-ui'
+import { useList } from 'frappe-ui'
 import {
   copyToClipboard,
   errorText,
+  extractServerMessage,
   fullTimestamp,
   hasPendingUpload,
   relativeTimestamp,
@@ -138,18 +181,35 @@ import { GPBookmark, GPComment } from '@/types/doctypes'
 import { dialog } from 'frappe-ui'
 import { tags } from '@/data/tags'
 import { useDraftSync } from '@/data/useDraftSync'
+import { refuseOffline } from '@/data/offline/requests'
 import { useUser, useSessionUser } from '@/data/users'
 import type { Space } from '@/data/spaces'
-import { canDeleteContent, canEditContent } from '@/utils/permissions'
+import { canDeleteContent, canModerateSpace, postActions } from '@/utils/permissions'
 import { postedPollInContent } from '@/components/PollBlock/poll-draft'
 import { captureError } from '@/utils/errorReporting'
+import { isAnonymousVisitor } from '@/utils/publicAccess'
 import { confirmDelete } from '@/utils/confirmDelete'
 
+// Only the fields this component reads, so the task timeline can pass its slimmer rows.
+type CommentRow = Pick<
+  GPComment,
+  | 'name'
+  | 'content'
+  | 'owner'
+  | 'creation'
+  | 'edited_at'
+  | 'deleted_at'
+  | 'hidden_at'
+  | 'auto_hidden'
+  | 'spam_removed_at'
+  | 'reference_doctype'
+>
+
 interface Props {
-  comment: GPComment
+  comment: CommentRow
   readOnlyMode?: boolean
   highlight?: boolean
-  comments: ReturnType<typeof useList<GPComment>>
+  comments: Pick<ReturnType<typeof useList<GPComment>>, 'reload' | 'delete'>
   bookmarks?: ReturnType<typeof useList<GPBookmark>>
   // Space the comment's thread belongs to, for community-admin delete moderation.
   space?: Space | null
@@ -158,24 +218,101 @@ interface Props {
 }
 
 const props = defineProps<Props>()
+const showReport = ref(false)
+const router = useRouter()
 const emit = defineEmits<{
   highlight: []
   unhighlight: []
 }>()
 const isHighlighted = computed(() => props.highlightedReply === String(props.comment.name))
+const contentPreview = useTemplateRef<HTMLElement>('contentPreview')
+const editorMounted = ref(false)
+const { stop: stopObservingPreview } = useIntersectionObserver(
+  contentPreview,
+  ([entry]) => {
+    if (!entry?.isIntersecting) return
+    editorMounted.value = true
+    stopObservingPreview()
+  },
+  { root: shellScrollContainer, rootMargin: '100% 0px' },
+)
 const showRevisionsDialog = ref(false)
+const commentType = useDoctype<GPComment>('GP Comment')
+const hiddenContent = ref('')
+const canModerate = computed(
+  () =>
+    props.comment.reference_doctype === 'GP Discussion' &&
+    canModerateSpace(props.space, useSessionUser()),
+)
+watch(
+  () => [props.comment.hidden_at, props.comment.spam_removed_at],
+  () => {
+    hiddenContent.value = ''
+  },
+)
+
+async function toggleHiddenContent() {
+  updateError.value = null
+  try {
+    hiddenContent.value = hiddenContent.value
+      ? ''
+      : await commentType.runDocMethod.submit({
+          name: props.comment.name,
+          method: 'get_hidden_content',
+        })
+  } catch (error) {
+    updateError.value = error
+  }
+}
+
+function moderateReply(spam = false) {
+  const restore = !spam && Boolean(props.comment.hidden_at || props.comment.spam_removed_at)
+  const automatic = restore && Boolean(props.comment.auto_hidden)
+  dialog.prompt({
+    title: restore ? 'Restore reply' : spam ? 'Delete spam' : 'Hide reply',
+    message: restore
+      ? automatic
+        ? 'Member reports hid this reply automatically. Restoring it dismisses those reports, and it will not hide automatically again.'
+        : 'Make this reply visible again?'
+      : spam
+        ? 'The reply will disappear from the thread and can be restored from Removed content.'
+        : 'The reply will show a placeholder. Existing quotations in other posts stay unchanged.',
+    fields: restore
+      ? automatic
+        ? [{ name: 'reason', label: 'Note for the review', type: 'textarea' }]
+        : []
+      : [{ name: 'reason', label: 'Reason', type: 'textarea', required: true }],
+    confirmLabel: restore ? 'Restore reply' : spam ? 'Delete spam' : 'Hide reply',
+    onConfirm: async ({ values }) => {
+      await commentType.runDocMethod.submit({
+        name: props.comment.name,
+        method: restore ? 'restore' : spam ? 'delete_spam' : 'hide',
+        params: { reason: values.reason || '' },
+      })
+      hiddenContent.value = ''
+      await props.comments.reload()
+    },
+  })
+}
 const isEditing = ref(false)
 const isUpdating = ref(false)
 const updateError = ref<unknown>(null)
+// What failed, so the fallback text names it. The server's own message still wins, such as a
+// new account's 24-hour edit window.
+const failedAction = ref<'save' | 'discard'>('save')
 const updateErrorText = computed(() =>
   updateError.value
-    ? errorText(updateError.value, "Couldn't save your changes. Your text is kept, so try again.")
+    ? errorText(
+        updateError.value,
+        `Couldn't ${failedAction.value} your changes. Your text is kept, so try again.`,
+      )
     : null,
 )
 const author = computed(() => useUser(props.comment.owner))
 
 // While editing, the comment body is an auto-saved draft: it survives reloads and
 // silently restores if the edit is reopened. Dormant until the editor is open.
+const originalEdit = ref<{ content: string; modified: string } | null>(null)
 const draft = useDraftSync({
   identity: () => ({
     type: 'Comment',
@@ -184,7 +321,7 @@ const draft = useDraftSync({
     referenceName: props.comment.name,
   }),
   enabled: isEditing,
-  initialPayload: () => ({ content: props.comment.content ?? '' }),
+  initialPayload: () => ({ content: originalEdit.value?.content ?? props.comment.content ?? '' }),
 })
 const draftData = draft.data
 const isDraftLoading = draft.isLoading
@@ -196,19 +333,33 @@ const onEditorChange = (value: string) => {
   draftData.value.content = value
 }
 
-const startEditing = () => {
-  isEditing.value = true
+const startEditing = async () => {
+  try {
+    originalEdit.value = await call('gameplan.watched_word_edits.original', {
+      doctype: 'GP Comment',
+      name: props.comment.name,
+    })
+    isEditing.value = true
+  } catch (e) {
+    toast.error(extractServerMessage(e) || 'Could not open this edit')
+  }
 }
 
 const discardEdit = async () => {
-  isEditing.value = false
-  updateError.value = null
-  await draft.clear()
+  try {
+    // Offline, an edit saved to the server is kept, and the toast says why.
+    if (!(await draft.clear())) return
+    isEditing.value = false
+    updateError.value = null
+  } catch (error) {
+    failedAction.value = 'discard'
+    updateError.value = error
+  }
 }
 
 const updateComment = () => {
   const content = draftData.value?.content
-  if (!content?.trim() || hasPendingUpload(content)) return
+  if (!content?.trim() || hasPendingUpload(content) || refuseOffline()) return
 
   // Saving without the poll block deletes the poll and its votes, and a stray
   // Backspace is enough to remove the block, so ask first.
@@ -227,14 +378,25 @@ const updateComment = () => {
 
 const saveComment = async (content: string) => {
   isUpdating.value = true
+  failedAction.value = 'save'
   updateError.value = null
 
   try {
-    await props.comments.setValue.submit({
+    const draftName = await draft.flush()
+    const result = await call<{ doctype: string }>('gameplan.watched_word_edits.submit', {
+      doctype: 'GP Comment',
       name: props.comment.name,
+      expected_modified: originalEdit.value?.modified,
       content,
+      draft: draftName || '',
     })
-    await draft.commit()
+    if (result.doctype === 'GP Submission') {
+      await draft.forget()
+      toast.success('Edit submitted for moderator approval. Find it in My submissions.')
+    } else {
+      await draft.commit()
+    }
+    await props.comments.reload()
     isEditing.value = false
     tags.reload()
   } catch (error) {
@@ -258,13 +420,50 @@ const runBookmark = (method: 'add_bookmark' | 'remove_bookmark') =>
       captureError(error, { action: method.replace('_', '-'), comment: props.comment.name }),
     )
 
-const copyLink = (comment: GPComment) => {
+const copyLink = (comment: CommentRow) => {
   const location = window.location
   const url = `${location.origin}${location.pathname}?comment=${comment.name}`
   copyToClipboard(url)
 }
 
 const dropdownOptions = computed(() => [
+  {
+    label: 'Report',
+    icon: 'lucide-flag',
+    onClick: () => {
+      showReport.value = true
+    },
+    condition: () =>
+      props.comment.reference_doctype === 'GP Discussion' && canReport(props.comment, props.space),
+  },
+  {
+    label: 'Moderation history',
+    icon: 'lucide-history',
+    onClick: () =>
+      router.push({
+        name: 'CommunityModeration',
+        params: { communityId: props.space?.team },
+        query: { tab: 'history', kind: 'reply', target: String(props.comment.name) },
+      }),
+    condition: () => canModerate.value,
+  },
+  {
+    label:
+      props.comment.hidden_at || props.comment.spam_removed_at ? 'Restore reply' : 'Hide reply',
+    icon: props.comment.hidden_at ? 'lucide-eye' : 'lucide-eye-off',
+    onClick: () => moderateReply(),
+    condition: () => canModerate.value && !props.comment.deleted_at && !props.readOnlyMode,
+  },
+  {
+    label: 'Delete spam',
+    icon: 'lucide-trash',
+    onClick: () => moderateReply(true),
+    condition: () =>
+      canModerate.value &&
+      !props.comment.spam_removed_at &&
+      !props.comment.deleted_at &&
+      !props.readOnlyMode,
+  },
   {
     label: 'Edit',
     icon: 'lucide-edit',
@@ -273,14 +472,21 @@ const dropdownOptions = computed(() => [
       !isEditing.value &&
       !isUpdating.value &&
       !props.comment.deleted_at &&
+      !props.comment.hidden_at &&
+      !props.comment.spam_removed_at &&
       !props.readOnlyMode &&
-      canEditContent(props.comment, props.space, useSessionUser()),
+      postActions(props.comment, props.space, useSessionUser()).includes('edit'),
   },
   {
     label: 'Revisions',
     icon: 'lucide-rotate-ccw',
     onClick: () => (showRevisionsDialog.value = true),
-    condition: () => Boolean(props.comment.edited_at),
+    condition: () =>
+      !props.readOnlyMode &&
+      !isAnonymousVisitor() &&
+      !props.comment.hidden_at &&
+      !props.comment.spam_removed_at &&
+      Boolean(props.comment.edited_at),
   },
   {
     label: 'Copy link',
@@ -310,7 +516,7 @@ const dropdownOptions = computed(() => [
     condition: () => props.canHighlight && isHighlighted.value && !props.readOnlyMode,
   },
   {
-    label: 'Delete…',
+    label: 'Delete',
     icon: 'lucide-trash',
     theme: 'red' as const,
     onClick: () => {
@@ -325,6 +531,8 @@ const dropdownOptions = computed(() => [
       !isUpdating.value &&
       canDeleteContent(props.comment, props.space, useSessionUser()) &&
       props.comment.deleted_at == null &&
+      !props.comment.hidden_at &&
+      !props.comment.spam_removed_at &&
       !props.readOnlyMode,
   },
 ])

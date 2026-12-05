@@ -2,14 +2,14 @@
   <div class="body-container mt-5">
     <SpaceHeaderActions placement="title">
       <DropdownMoreOptions
-        v-if="!isBulkMoveMode"
+        v-if="!publicVisitor && !isBulkMoveMode"
         label="Space actions"
         align="start"
         :options="spaceActions"
       />
     </SpaceHeaderActions>
     <SpaceHeaderActions>
-      <template v-if="canStartDiscussion && !isBulkMoveMode">
+      <template v-if="!publicVisitor && canStartDiscussion && !isBulkMoveMode">
         <Button
           variant="solid"
           icon-left="lucide-plus"
@@ -40,12 +40,12 @@
     </SpaceHeaderActions>
     <!-- While the deprecated Tasks and Pages are on, the space tabs take the feed tabs'
          place, as they did before the feed tabs existed. -->
-    <div v-if="tasksAndPagesEnabled" class="mb-3 flex items-center justify-between gap-2">
+    <div v-if="!publicVisitor && tasksAndPagesEnabled" class="mb-3 flex items-center justify-between gap-2">
       <SpaceTabs :spaceId="spaceId" />
       <DiscussionSortDropdown />
     </div>
     <DiscussionFeedBar
-      v-else
+      v-else-if="!publicVisitor"
       v-model="feedType"
       :counts="{ unread: getSpaceUnreadCount(spaceId) }"
       @mark-all-as-read="currentSpace && markAllAsRead([spaceId], currentSpace.title)"
@@ -53,10 +53,10 @@
     <DiscussionList
       class="-mx-3"
       ref="discussionListRef"
-      :key="feedType"
+      :key="`${spaceId}-${feedType}`"
       :filters="() => ({ project: spaceId, feed_type: feedType })"
       :orderBy="() => discussionOrderBy"
-      :cacheKey="`SpaceDiscussions-${spaceId}-${feedType}`"
+      :cacheKey="spaceFeedKey(spaceId, feedType)"
       :selectable="isBulkMoveMode"
       :empty-state="feedEmptyStates[feedType]"
       v-model:selectedDiscussions="selectedDiscussions"
@@ -116,7 +116,7 @@ import { useCommunity } from '@/data/communities'
 import { discussionOrderBy } from '@/data/discussionSort'
 import { feedEmptyStates, type FeedType } from '@/data/discussionFeeds'
 import { useSessionUser } from '@/data/users'
-import { canManageCommunity } from '@/utils/permissions'
+import { canManageCommunity, canMoveContentToSpace } from '@/utils/permissions'
 import { showCommunitiesSettings } from '@/components/Settings'
 import {
   useSpace,
@@ -124,12 +124,17 @@ import {
   canPostInSpace,
   spaces,
   getSpaceUnreadCount,
+  hasJoined,
+  joinSpace,
+  confirmLeaveSpace,
   markAllAsRead,
   archiveSpace,
   unarchiveSpace,
 } from '@/data/spaces'
+import { spaceFeedKey } from '@/data/discussions'
 import { copyToClipboard, errorText } from '@/utils'
 import { readOnlyMode } from '@/data/readOnlyMode'
+import { isPublicVisitor } from '@/utils/publicAccess'
 
 interface BulkUpdateResponse {
   moved: string[]
@@ -151,13 +156,17 @@ const showMoveDialog = ref(false)
 const selectedSpace = ref<string | null>(null)
 const discussionListRef = useTemplateRef('discussionListRef')
 const router = useRouter()
+const publicVisitor = computed(() => isPublicVisitor())
 const {
   space: currentSpace,
   isArchived,
   canEditSettings,
   canManageAccess,
+  canUnarchive,
+  canChangeMembership,
   canMoveDiscussions,
 } = useSpacePermissions(() => props.spaceId)
+const isJoined = computed(() => hasJoined(props.spaceId))
 // Not `canEditSettings`: that one is about administering the space, and posting is open
 // to every member of a live space — but not to a guest, who cannot start a discussion.
 const canStartDiscussion = computed(() => canPostInSpace(currentSpace.value))
@@ -202,10 +211,21 @@ const spaceActions = computed(() => [
         onClick: () => copyToClipboard(window.location.href),
       },
       {
-        label: 'Mark all as read…',
+        label: 'Mark all as read',
         icon: 'lucide-check',
         onClick: () =>
           currentSpace.value && markAllAsRead([props.spaceId], currentSpace.value.title),
+      },
+      {
+        label: isJoined.value ? 'Leave space' : 'Join space',
+        icon: isJoined.value ? 'lucide-log-out' : 'lucide-log-in',
+        onClick: () => {
+          if (!currentSpace.value) return
+          return isJoined.value
+            ? confirmLeaveSpace(currentSpace.value)
+            : joinSpace(currentSpace.value)
+        },
+        condition: () => canChangeMembership.value,
       },
     ],
   },
@@ -214,13 +234,13 @@ const spaceActions = computed(() => [
     hideLabel: true,
     options: [
       {
-        label: 'Settings…',
+        label: 'Settings',
         icon: 'lucide-settings',
         onClick: () => showCommunitiesSettings(currentSpace.value?.team, 'spaces'),
         condition: () => canManageCurrentCommunity.value,
       },
       {
-        label: 'Manage access…',
+        label: 'Manage access',
         icon: 'lucide-users',
         onClick: () => (showSpaceAccessDialog.value = true),
         condition: () => canManageAccess.value,
@@ -238,7 +258,7 @@ const spaceActions = computed(() => [
     hideLabel: true,
     options: [
       {
-        label: 'Archive…',
+        label: 'Archive',
         icon: 'lucide-archive',
         onClick: () =>
           currentSpace.value && archiveSpace(currentSpace.value, { fromSpacePage: true }),
@@ -248,7 +268,7 @@ const spaceActions = computed(() => [
         label: 'Unarchive',
         icon: 'lucide-archive-restore',
         onClick: () => currentSpace.value && unarchiveSpace(currentSpace.value),
-        condition: () => !readOnlyMode && isArchived.value && canManageAccess.value,
+        condition: () => !readOnlyMode && isArchived.value && canUnarchive.value,
       },
     ],
   },
@@ -258,7 +278,10 @@ const selectedSpaceTitle = computed(() => {
 })
 
 const spaceOptions = useGroupedSpaceOptions({
-  filterFn: (space) => !space.archived_at && space.name !== props.spaceId,
+  filterFn: (space) =>
+    !space.archived_at &&
+    space.name !== props.spaceId &&
+    canMoveContentToSpace(currentSpace.value, space, sessionUser),
 })
 
 const bulkMoveDiscussions = useCall<

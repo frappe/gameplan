@@ -11,12 +11,19 @@ backend test discovery ignores it, and every entry point goes through the layere
 state, then optionally builds a named scenario and returns its ids dict.
 """
 
+import time
 from contextlib import contextmanager
 from functools import wraps
 
 import frappe
 from frappe.tests.utils import whitelist_for_tests
 from frappe.utils import cint
+
+from gameplan.visibility import (
+	VISIBILITY_ANONYMOUS,
+	VISIBILITY_GENERAL,
+	VISIBILITY_MEMBER_ACCESS,
+)
 
 # Roles this seed API may mint an invitation for. `gameplan.api.accept_invitation` is
 # `allow_guest`, GET-reachable, and hands the invitation's role straight to
@@ -71,9 +78,27 @@ def whitelist(fn):
 	return whitelist_for_tests(methods=["POST"])(guarded)
 
 
+# Attempts at a reset that SQLite refuses because another request holds its write lock.
+RESET_ATTEMPTS = 4
+
+
 @whitelist
 def reset(scenario: str | None = None):
 	"""Wipe Gameplan data, reset personas, optionally build a scenario. Returns its ids."""
+	for attempt in range(RESET_ATTEMPTS):
+		try:
+			return _reset(scenario)
+		except frappe.QueryDeadlockError:
+			# Requests from the previous test can still be running. On SQLite, a transaction that
+			# has read and then needs to write fails at once while another connection writes,
+			# instead of waiting. The reset commits nothing until it returns, so start it over.
+			if attempt == RESET_ATTEMPTS - 1:
+				raise
+			frappe.db.rollback()
+			time.sleep(0.25 * (attempt + 1))
+
+
+def _reset(scenario):
 	_delete_gameplan_data()
 	_reset_personas()
 
@@ -92,6 +117,7 @@ def _delete_gameplan_data():
 		# A single doctype has no table of its own; its values live in Singles.
 		if doctype.issingle:
 			frappe.db.delete("Singles", {"doctype": doctype.name})
+			frappe.clear_cache(doctype=doctype.name)
 		else:
 			frappe.db.delete(doctype.name)
 
@@ -125,9 +151,10 @@ def _reset_personas():
 		user.new_password = "admin"
 		# Personas use a shared trivial password; the site's password policy would reject it.
 		user.flags.ignore_password_policy = True
+		# A previous spec may change roles. Each persona must regain only its test role.
+		user.set("roles", [])
+		user.append_roles(role)
 		user.save(ignore_permissions=True)
-		if role not in frappe.get_roles(email):
-			user.add_roles(role)
 
 
 # -- scenario builders -------------------------------------------------------
@@ -157,9 +184,9 @@ def _as_user(user):
 		frappe.session.data = original_data
 
 
-def _create_community(title):
+def _create_community(title, *, visibility=VISIBILITY_GENERAL):
 	"""Community that always includes member + member2 so their sidebars resolve."""
-	community = frappe.get_doc(doctype="GP Team", title=title)
+	community = frappe.get_doc(doctype="GP Team", title=title, visibility=visibility)
 	for email in (MEMBER, SECOND_MEMBER):
 		community.append("members", {"user": email})
 	community.insert(ignore_permissions=True)
@@ -170,8 +197,8 @@ def _general_space(community):
 	return frappe.db.get_value("GP Project", {"team": community.name, "title": "General"}, "name")
 
 
-def _create_space(title, community, *, is_private=0, members=()):
-	space = frappe.get_doc(doctype="GP Project", title=title, team=community.name, is_private=is_private)
+def _create_space(title, community, *, visibility=VISIBILITY_GENERAL, members=()):
+	space = frappe.get_doc(doctype="GP Project", title=title, team=community.name, visibility=visibility)
 	space.insert(ignore_permissions=True)
 	for email in members:
 		space.append("members", {"user": email})
@@ -213,10 +240,24 @@ def _space_with_discussion():
 	}
 
 
+def _joined_space_with_discussion():
+	"""The member's post in a Space member2 has joined, so it starts unread for member2.
+
+	An open Space marks a post unread only for its members and the discussion's
+	participants, so member2 must be a member for new posts to count for them.
+	"""
+	community = _create_community("Acme")
+	space = _create_space("Engineering", community, members=[SECOND_MEMBER])
+	discussion = _create_discussion("Welcome thread", space.name)
+	return {"community": community.name, "space": space.name, "discussion": discussion.name}
+
+
 def _private_space_with_guest():
 	community = _create_community("Acme")
 	general = _general_space(community)
-	private_space = _create_space("Secret Plans", community, is_private=1, members=[MEMBER])
+	private_space = _create_space(
+		"Secret Plans", community, visibility=VISIBILITY_MEMBER_ACCESS, members=[MEMBER]
+	)
 	frappe.get_doc(doctype="GP Guest Access", user=GUEST, project=private_space.name).insert(
 		ignore_permissions=True
 	)
@@ -240,9 +281,9 @@ def _private_space_with_guest():
 def _unread_discussion():
 	"""One community, two spaces, and a post the member has not read.
 
-	The unread record is not seeded: GP Discussion's `after_insert` creates one for every
-	space member except the owner, so a post written by member2 is genuinely unread for
-	member.
+	The unread record is not seeded. An open Space marks a post unread only for its members
+	and the discussion's participants, and the member has not joined General. So the member
+	replies first, and member2's later reply is genuinely unread for them.
 	"""
 	community = _create_community("Acme")
 	general = _general_space(community)
@@ -250,6 +291,14 @@ def _unread_discussion():
 	discussion = _create_discussion(
 		"Unread thread", general, content="Something to catch up on.", owner=SECOND_MEMBER
 	)
+	for owner, content in ((MEMBER, "<p>Following along.</p>"), (SECOND_MEMBER, "<p>One more thing.</p>")):
+		with _as_user(owner):
+			frappe.get_doc(
+				doctype="GP Comment",
+				reference_doctype="GP Discussion",
+				reference_name=discussion.name,
+				content=content,
+			).insert(ignore_permissions=True)
 	return {
 		"community": community.name,
 		"space": general,
@@ -313,13 +362,99 @@ def _search_page():
 	}
 
 
+def _public_space():
+	"""A community on the Anonymous tier with one public space and two that are not.
+
+	Only "Announcements" is readable without signing in: it and its community are both on
+	the Anonymous tier. The auto-created General space and "Core Team" (Member Access) each
+	hold a discussion that must stay hidden from anyone not signed in. The public thread
+	carries everything the public view has to clean: an @mention, a reply with a reaction,
+	and a poll with a vote. member is the community's admin, so a spec can show that being
+	a community admin is not enough to change a tier.
+
+	Public access itself is a site setting (`gameplan_public_access_enabled`), not seed data.
+	"""
+	community = frappe.get_doc(doctype="GP Team", title="Open Source", visibility=VISIBILITY_ANONYMOUS)
+	community.append("members", {"user": MEMBER, "is_admin": 1})
+	community.append("members", {"user": SECOND_MEMBER})
+	community.insert(ignore_permissions=True)
+	general = _general_space(community)
+	public_space = _create_space("Announcements", community, visibility=VISIBILITY_ANONYMOUS)
+	private_space = _create_space(
+		"Core Team", community, visibility=VISIBILITY_MEMBER_ACCESS, members=[MEMBER]
+	)
+
+	discussion = _create_discussion(
+		"Welcome to Open Source",
+		public_space.name,
+		content=(
+			"<p>Welcome! Ask "
+			f'<span data-type="mention" data-id="{SECOND_MEMBER}" data-label="Second Member">'
+			"@Second Member</span> anything.</p>"
+		),
+	)
+	with _as_user(SECOND_MEMBER):
+		comment = frappe.get_doc(
+			doctype="GP Comment",
+			reference_doctype="GP Discussion",
+			reference_name=discussion.name,
+			content="<p>Glad to be here.</p>",
+		).insert(ignore_permissions=True)
+	with _as_user(MEMBER):
+		comment.react(operations=[{"emoji": "🎉", "operation": "add"}])
+	with _as_user(MEMBER):
+		poll = frappe.get_doc(
+			doctype="GP Poll",
+			title="Ship it this week?",
+			discussion=discussion.name,
+			options=[{"title": "Yes"}, {"title": "Not yet"}],
+		).insert(ignore_permissions=True)
+	with _as_user(SECOND_MEMBER):
+		frappe.get_doc("GP Poll", poll.name).submit_vote("Yes")
+
+	hidden_discussion = _create_discussion("Members-only thread", general)
+	_create_discussion("Core team thread", private_space.name)
+	return {
+		"community": community.name,
+		"space": public_space.name,
+		"general_space": general,
+		"private_space": private_space.name,
+		"discussion": discussion.name,
+		"discussion_slug": discussion.slug,
+		"hidden_discussion": hidden_discussion.name,
+	}
+
+
+def _badges():
+	"""Badges on, and one like that earns member2 First Like and the member Welcome."""
+	from gameplan.badges import catalog
+	from gameplan.badges.engine import check_user
+
+	ids = _space_with_discussion()
+	# The reset deleted the catalogue along with every other Gameplan table.
+	catalog.sync()
+	frappe.db.set_single_value("GP Badge Settings", "enabled", 1)
+	frappe.clear_cache(doctype="GP Badge Settings")
+	with _as_user(SECOND_MEMBER):
+		frappe.get_doc("GP Discussion", ids["discussion"]).react([{"emoji": "👍", "operation": "add"}])
+	check_user(MEMBER, notify=False)
+	check_user(SECOND_MEMBER, notify=False)
+	profile = frappe.db.get_value("GP User Profile", {"user": MEMBER})
+	# An empty profile shows no cards, and favourites hang from the name card.
+	frappe.db.set_value("GP User Profile", profile, "bio", "Writes the release notes.")
+	return {**ids, "member_profile": profile}
+
+
 SCENARIOS = {
 	"onboarded": _onboarded,
 	"space_with_discussion": _space_with_discussion,
+	"joined_space_with_discussion": _joined_space_with_discussion,
 	"private_space_with_guest": _private_space_with_guest,
 	"search_page": _search_page,
 	"two_communities": _two_communities,
 	"unread_discussion": _unread_discussion,
+	"public_space": _public_space,
+	"badges": _badges,
 }
 
 

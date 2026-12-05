@@ -91,7 +91,7 @@ describe('Discussion actions', () => {
   })
 
   it('adds a comment to a discussion', () => {
-    cy.intercept('POST', '/api/v2/document/GP%20Comment').as('comment')
+    cy.intercept('POST', '/api/method/gameplan.approvals.submit').as('comment')
     visitSeededDiscussion()
 
     cy.button('Add a comment').click()
@@ -102,7 +102,7 @@ describe('Discussion actions', () => {
     cy.button('Submit').click()
 
     cy.wait('@comment')
-      .its('response.body.data')
+      .its('response.body.message')
       .then((comment: { name: string }) => {
         cy.get(`div[data-id="${comment.name}"]`).should('exist')
       })
@@ -235,7 +235,7 @@ describe('Discussion actions', () => {
   it('moves a discussion to another space', () => {
     visitSeededDiscussion()
 
-    cy.selectDropdownOption('Discussion options', 'Move to…')
+    cy.selectDropdownOption('Discussion options', 'Move to')
     // "General" is the only other space in the seeded community.
     cy.selectCombobox('Select a space', 'General')
     cy.button('Move to General').click()

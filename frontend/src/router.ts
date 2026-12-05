@@ -9,15 +9,17 @@ import {
 import { until } from '@vueuse/core'
 import { call } from 'frappe-ui'
 import { session } from './data/session'
-import { users, usersReady } from './data/users'
+import { isSessionUserSettled, useSessionUser, users, usersReady } from './data/users'
+import { isGlobalAdmin } from './utils/permissions'
 import { communities, getCommunity } from './data/communities'
-import { spaces, getSpace } from './data/spaces'
+import { spaces, getSpace, fetchSpace } from './data/spaces'
 import type { Space } from './data/spaces'
 import { communityState } from './data/communityState'
 import { isFeedType, type FeedType } from './data/discussionFeeds'
 import { currentShowAllDiscussions } from './data/sidebarPreferences'
 import { tasksAndPagesEnabled } from './data/tasksAndPages'
 import { settingsBackgroundPath } from './components/Settings'
+import { isAnonymousVisitor, loginUrl, publicAccessEnabled } from './utils/publicAccess'
 import {
   isLeavingOverlay,
   isSettingsRoute,
@@ -26,12 +28,18 @@ import {
   resolveOverlayBase,
 } from './components/Settings/overlayHistory'
 import { shellScrollContainer } from 'frappe-ui'
+import { isNetworkError } from './data/offline/requests'
+import { isOnline } from './data/online'
 import { navigationTarget } from './utils/navigationTarget'
+import { siteSettings } from './data/siteSettings'
 
 declare const __FRONTEND_ROUTE__: string
 
 type ResourceLike = {
   isFinished?: boolean
+  data?: unknown
+  error?: unknown
+  cacheLoaded?: Promise<unknown>
 }
 
 type RouteParamValue = string | string[]
@@ -47,7 +55,7 @@ type ProjectContentDoc = {
   slug?: string
 }
 
-const projectContentDocRequests = new Map<string, Promise<ProjectContentDoc | null>>()
+const projectContentDocRequests = new Map<string, Promise<ProjectContentDoc | null | undefined>>()
 
 // Redirect-style guards still need a component record so Vue Router matches them consistently.
 const RouteGuard = { render: () => null }
@@ -120,10 +128,11 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/',
     alias: '',
-    component: RouteGuard,
+    component: () => import('@/pages/Teams.vue'),
+    meta: { public: true },
     async beforeEnter() {
       await ensureCommunityDataLoaded()
-      return getHomeRoute()
+      if (!isAnonymousVisitor()) return getHomeRoute()
     },
   },
   {
@@ -150,6 +159,34 @@ const routes: RouteRecordRaw[] = [
     },
   },
   {
+    path: '/community/:communityId/moderation',
+    name: 'CommunityModeration',
+    redirect: (to) => ({
+      name: 'Moderation',
+      query: { ...to.query, community: routeParam(to.params.communityId) },
+    }),
+  },
+  {
+    path: '/moderation',
+    name: 'Moderation',
+    component: () => import('@/pages/Moderation.vue'),
+    beforeEnter: (to) =>
+      to.query.scope !== 'site' || {
+        name: 'AdminSettings',
+        query: {
+          tab:
+            { 'posting-limits': 'posting', 'trust-levels': 'trust-levels' }[String(to.query.tab)] ||
+            'account-restrictions',
+        },
+      },
+  },
+  {
+    path: '/admin-settings',
+    name: 'AdminSettings',
+    component: () => import('@/pages/AdminSettings.vue'),
+    beforeEnter: () => isGlobalAdmin(useSessionUser()) || { name: 'NotFound' },
+  },
+  {
     path: '/community/:communityId',
     redirect: (to) => ({
       name: 'Discussions',
@@ -169,7 +206,10 @@ const routes: RouteRecordRaw[] = [
     path: '/community/:communityId/discussions',
     component: () => import('@/pages/Discussions.vue'),
     props: true,
-    meta: { communityScope: true, prefetch: true },
+    // Signed-out visitors get a read-only community forum here. The resolver still
+    // requires the community to be in the public list, and its feed is restricted to
+    // Anonymous spaces by the server.
+    meta: { communityScope: true, public: true, prefetch: true },
   },
   {
     name: 'DiscussionsTab',
@@ -233,6 +273,24 @@ const routes: RouteRecordRaw[] = [
     meta: { prefetch: true },
   },
   {
+    name: 'Badges',
+    path: '/badges',
+    component: () => import('@/pages/Badges.vue'),
+  },
+  {
+    name: 'Badge',
+    path: '/badges/:badgeId',
+    component: () => import('@/pages/Badge.vue'),
+    props: true,
+    // Who holds a badge is for admins.
+    beforeEnter: () => isGlobalAdmin(useSessionUser()) || { name: 'Badges' },
+  },
+  {
+    name: 'MySubmissions',
+    path: '/submissions',
+    component: () => import('@/pages/MySubmissions.vue'),
+  },
+  {
     name: 'Drafts',
     path: '/drafts',
     component: () => import('@/pages/Drafts.vue'),
@@ -271,7 +329,8 @@ const routes: RouteRecordRaw[] = [
     path: '/search',
     name: 'Search',
     component: () => import('@/pages/Search.vue'),
-    meta: { prefetch: true },
+    meta: { public: true, prefetch: true },
+    beforeEnter: () => siteSettings.search_enabled || { name: 'NotFound' },
   },
   {
     path: '/onboarding',
@@ -304,6 +363,11 @@ const routes: RouteRecordRaw[] = [
     meta: { communitySidebar: true },
   },
   {
+    path: '/offline-unavailable',
+    name: 'OfflineUnavailable',
+    component: () => import('@/pages/OfflineUnavailable.vue'),
+  },
+  {
     path: '/list',
     name: 'Teams',
     component: () => import('@/pages/Teams.vue'),
@@ -318,14 +382,14 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/pages/Space.vue'),
     redirect: { name: 'SpaceDiscussions' },
     props: true,
-    meta: { communityScope: true, prefetch: true },
+    meta: { communityScope: true, public: true, prefetch: true },
     children: [
       {
         name: 'SpaceDiscussions',
         path: 'discussions',
         component: () => import('@/pages/SpaceDiscussions.vue'),
         props: true,
-        meta: { communityScope: true, prefetch: true },
+        meta: { communityScope: true, public: true, prefetch: true },
       },
       {
         name: 'SpaceDiscussionsTab',
@@ -379,7 +443,7 @@ const routes: RouteRecordRaw[] = [
     path: '/community/:communityId/space/:spaceId/discussion/:postId/:slug?',
     component: () => import('@/pages/SpaceDiscussion.vue'),
     props: true,
-    meta: { communityScope: true, hideMobileNav: true, prefetch: 'last' },
+    meta: { communityScope: true, hideMobileNav: true, public: true, prefetch: 'last' },
   },
   {
     name: 'NewDiscussion',
@@ -434,6 +498,11 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/pages/PersonProfileReplies.vue'),
       },
       {
+        name: 'PersonProfileBadges',
+        path: 'badges',
+        component: () => import('@/pages/PersonProfileBadges.vue'),
+      },
+      {
         name: 'PersonProfileBookmarks',
         path: 'bookmarks',
         redirect: { name: 'Bookmarks' },
@@ -472,6 +541,10 @@ const routes: RouteRecordRaw[] = [
         meta: { settingsOverlay: true },
       },
       {
+        path: 'users',
+        redirect: { name: 'AdminSettings', query: { tab: 'users' } },
+      },
+      {
         path: ':tab',
         name: 'SettingsTab',
         component: () => import('@/pages/SettingsPage.vue'),
@@ -485,10 +558,17 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/pages/MoreMenu.vue'),
     meta: { prefetch: true },
   },
+  {
+    // Mobile's way into the offline settings (desktop has them in Settings > Preferences).
+    path: '/offline',
+    name: 'OfflineSettings',
+    component: () => import('@/pages/OfflineSettingsPage.vue'),
+  },
   // Keep old shared space links working while moving canonical URLs under `/community/:communityId/...`.
   {
     path: '/space/:spaceId',
     component: RouteGuard,
+    meta: { public: true },
     async beforeEnter(to) {
       const space = await findSpace(routeParam(to.params.spaceId))
 
@@ -508,6 +588,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/space/:spaceId/discussions',
     component: RouteGuard,
+    meta: { public: true },
     async beforeEnter(to) {
       const space = await findSpace(routeParam(to.params.spaceId))
 
@@ -610,6 +691,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/space/:spaceId/discussion/:postId/:slug?',
     component: RouteGuard,
+    meta: { public: true },
     async beforeEnter(to) {
       const space = await findSpace(routeParam(to.params.spaceId))
 
@@ -796,16 +878,41 @@ function saveAndRestoreScrollPosition(to: RouteLocationNormalized, from: RouteLo
   }
 }
 
+// Browsers cache a failed dynamic import for the life of the page and never re-fetch it, so a
+// route or component chunk that failed to download while offline keeps failing after the network
+// returns. Only a real page load clears that, so once online, navigate for real instead.
+// `vite:preloadError` fires for every lazy chunk (routes and defineAsyncComponent alike).
+let chunkLoadFailed = false
+window.addEventListener('vite:preloadError', () => {
+  chunkLoadFailed = true
+})
+
+// Once per link: a chunk the server keeps refusing would otherwise reload the page forever.
+const RELOADED_KEY = 'gameplan:reloaded-for-chunk'
+
+/** Loads `to` for real; false when that was already tried for this link. */
+function loadPage(to: RouteLocationNormalized) {
+  const href = router.resolve(to.fullPath).href
+  if (sessionStorage.getItem(RELOADED_KEY) === href) return false
+  sessionStorage.setItem(RELOADED_KEY, href)
+  window.location.assign(href)
+  return true
+}
+
 router.afterEach((to, _from, failure) => {
   navigationTarget.value = null
+  if (!failure) sessionStorage.removeItem(RELOADED_KEY)
   if (!failure && isSettingsRoute(to)) recordOverlayBase()
 })
 
-router.onError(() => {
+router.onError((_error, to) => {
   navigationTarget.value = null
+  if (chunkLoadFailed && isOnline.value) loadPage(to)
 })
 
 router.beforeEach(async (to, from) => {
+  if (chunkLoadFailed && isOnline.value && loadPage(to)) return false
+
   // Set before anything below awaits, so navigation lights up the clicked item at once.
   // The settings dialog opens over the current page, which stays the active one.
   if (!isSettingsRoute(to)) navigationTarget.value = to
@@ -815,19 +922,66 @@ router.beforeEach(async (to, from) => {
   loadRouteLocation(to).catch(() => {})
   saveAndRestoreScrollPosition(to, from)
 
-  if (to.meta.public) return true
+  // `meta.public` marks a page anonymous visitors may read, which still needs the guards
+  // below. Only the invitation error page stands outside the app and skips them.
+  if (to.name === 'InvitationInvalid') return true
 
   if (to.name === 'Login' && session.isLoggedIn) {
     return { name: 'Home' }
   }
 
-  if (to.name !== 'Login' && !session.isLoggedIn) {
-    // `href` carries the router base (/g), so login returns the guest to this page.
-    window.location.href =
-      '/login?redirect-to=' + encodeURIComponent(router.resolve(to.fullPath).href)
-    return { name: 'Login' }
+  if (to.name !== 'Login' && !session.isLoggedIn && !isPublicRoute(to)) {
+    return sendToLogin(to)
   }
 
+  // The server resolves a linked reply's page before the public thread loads.
+  if (
+    !session.isLoggedIn &&
+    from.matched.length &&
+    to.name === 'Discussion' &&
+    !to.query.page &&
+    ((to.query.comment && to.query.comment !== 'first_post') || to.query.poll)
+  ) {
+    window.location.href = router.resolve(to).href
+    return false
+  }
+
+  if (!session.isLoggedIn && to.name !== 'Login') {
+    // Reading a public space without signing in. Whatever this visitor cannot see, they
+    // are asked to log in for, the way Discourse does it: the page may well exist for
+    // someone signed in, and "not found" would be the wrong answer.
+    const result = await resolveRoute(to, from)
+    return result && typeof result === 'object' && 'name' in result && result.name === 'NotFound'
+      ? sendToLogin(to)
+      : result
+  }
+
+  return resolveRoute(to, from)
+})
+
+/**
+ * A route someone who is not signed in may open: every record it matches says so with
+ * `meta.public`, and the site has public access switched on. An allowlist on purpose; a
+ * route nobody marked stays behind the login.
+ */
+function isPublicRoute(to: RouteLocationNormalized) {
+  return (
+    publicAccessEnabled() &&
+    to.matched.length > 0 &&
+    to.matched.every((record) => record.meta?.public === true)
+  )
+}
+
+function sendToLogin(to: RouteLocationNormalized) {
+  // `href` carries the router base (/g), so login returns the visitor to this page.
+  window.location.href = loginUrl(router.resolve(to.fullPath).href)
+  return { name: 'Login' }
+}
+
+async function resolveRoute(
+  to: RouteLocationNormalized,
+  from: RouteLocationNormalized,
+): Promise<RouteLocationRaw | false | undefined> {
   // Wait only for the first load. Gating on `users.isFinished` would also block every
   // navigation behind a background reload of the user list (see `usersReady`).
   if (!usersReady.value) {
@@ -837,7 +991,6 @@ router.beforeEach(async (to, from) => {
       console.error('Error loading users', error)
     }
   }
-
   await ensureCommunityDataLoaded()
 
   if (isLeavingOverlay(to, from)) {
@@ -863,14 +1016,13 @@ router.beforeEach(async (to, from) => {
     }
     return
   }
-  settingsBackgroundPath.value = null
-
   let isCommunityScopedRoute = to.matched.some((route) => route.meta?.communityScope)
   if (!isCommunityScopedRoute) {
     communityState.scope(null)
   }
 
   if (['/', '/community'].includes(to.path)) {
+    if (to.path === '/' && isAnonymousVisitor() && publicAccessEnabled()) return
     return getHomeRoute()
   }
 
@@ -887,7 +1039,7 @@ router.beforeEach(async (to, from) => {
 
   // A missing space is not redirected: Space.vue and SpaceDiscussion.vue show "Space not
   // found" in place, under the community's sidebar, once the community below checks out.
-  let space = to.params.spaceId ? getSpace(routeParam(to.params.spaceId)) : null
+  let space = to.params.spaceId ? await findSpace(routeParam(to.params.spaceId)) : null
 
   if (space?.team && space.team !== communityId) {
     return redirectCurrentRouteToCommunity(to, space.team)
@@ -899,7 +1051,7 @@ router.beforeEach(async (to, from) => {
   // Public communities are visible even when the user has not joined them, so route validity
   // cannot be tied to the active sidebar community list.
   if (!community) {
-    return { name: 'NotFound' }
+    return notFound(to, 'community')
   }
 
   if (community.archived_at) {
@@ -907,6 +1059,39 @@ router.beforeEach(async (to, from) => {
   }
 
   communityState.scope(communityId)
+}
+
+// Keep the settings background until navigation commits, including cancelled transitions.
+router.afterEach((to, _from, failure) => {
+  if (!failure && !to.matched.some((record) => record.meta?.settingsOverlay)) {
+    settingsBackgroundPath.value = null
+  }
+})
+
+// Discard metadata from the previous server-rendered page during app navigation.
+router.afterEach((to, from) => {
+  if (!from.matched.length) return
+  document.querySelectorAll('[data-public-seo]').forEach((element) => element.remove())
+  const indexable =
+    isAnonymousVisitor() &&
+    (to.path === '/' || ['Discussions', 'SpaceDiscussions', 'Discussion'].includes(String(to.name)))
+  const robots = document.createElement('meta')
+  robots.name = 'robots'
+  robots.content = indexable && publicAccessEnabled() ? 'index, follow' : 'noindex, follow'
+  robots.setAttribute('data-public-seo', '')
+  document.head.append(robots)
+  if (indexable && publicAccessEnabled()) {
+    const canonical = document.createElement('link')
+    canonical.rel = 'canonical'
+    const path = router.resolve({
+      ...to,
+      query: to.query.page ? { page: to.query.page } : {},
+      hash: '',
+    }).href
+    canonical.href = new URL(path, window.location.origin).href
+    canonical.setAttribute('data-public-seo', '')
+    document.head.append(canonical)
+  }
 })
 
 export default router
@@ -952,6 +1137,21 @@ export function prefetchPages() {
 
 async function ensureCommunityDataLoaded() {
   await Promise.all([waitForResource(communities), waitForResource(spaces)])
+  // The first user request can settle before its rows reach the user store. Until they do,
+  // the signed-in user is a placeholder with no role, so a guest would look like a member
+  // who joined nothing and be sent to NoCommunities. Stop at the reply, not the record:
+  // someone without a Gameplan role, like Administrator, is never in it.
+  if (session.isLoggedIn) {
+    await until(isSessionUserSettled).toBe(true, { timeout: 5000 })
+  }
+  if (isAnonymousVisitor()) {
+    await until(() => !communities.hasNextPage || Boolean(communities.error)).toBe(true)
+  }
+  // Offline, the home route is picked from the cached lists, so wait for any that are cached.
+  // A network error counts as offline too: navigator.onLine can lag after a reload.
+  if (isNetworkUnreliable()) {
+    await Promise.all([waitForCachedData(communities), waitForCachedData(spaces)])
+  }
 }
 
 async function waitForResource(resource: ResourceLike) {
@@ -960,6 +1160,31 @@ async function waitForResource(resource: ResourceLike) {
   }
 
   await until(() => resource?.isFinished).toBe(true)
+}
+
+async function waitForCachedData(resource: ResourceLike) {
+  if (!hasContent(await resource.cacheLoaded)) return
+  // Bounded: an answer that did get through may replace the cached rows with none.
+  await until(() => hasContent(resource.data)).toBe(true, { timeout: 3000 })
+}
+
+function hasContent(data: unknown) {
+  return Array.isArray(data) ? data.length > 0 : data != null
+}
+
+// Offline, an uncached space or community may still be real: say it isn't available
+// offline rather than that it doesn't exist, and keep the link so Retry can open it.
+function notFound(to: RouteLocationNormalized, what: 'space' | 'community'): RouteLocationRaw {
+  if (!isNetworkUnreliable()) return { name: 'NotFound' }
+  return { name: 'OfflineUnavailable', query: { redirect: to.fullPath, what } }
+}
+
+function isNetworkUnreliable() {
+  return !isOnline.value || hasNetworkError(communities) || hasNetworkError(spaces)
+}
+
+function hasNetworkError(resource: ResourceLike) {
+  return Boolean(resource?.error && isNetworkError(resource.error))
 }
 
 export function getHomeRoute(): RouteLocationRaw {
@@ -1017,7 +1242,7 @@ function redirectCurrentRouteToCommunity(to: RouteLocationNormalized, communityI
 async function getCanonicalContentRoute(
   to: RouteLocationNormalized,
   from: RouteLocationNormalized,
-): Promise<RouteLocationRaw | undefined> {
+): Promise<RouteLocationRaw | false | undefined> {
   const descriptor = getContentRouteDescriptor(to)
   if (!descriptor) return
 
@@ -1033,8 +1258,12 @@ async function getCanonicalContentRoute(
   // canonical and a deleted document shows as not found.
   const isInAppNavigation = from.matched.length > 0
   if (isInAppNavigation && hasCanonicalLocalParams(to, descriptor)) return
+  // The server can't confirm the URL; let the page show its cached copy or its own fallback.
+  if (isNetworkUnreliable()) return
 
   const doc = await getProjectContentDoc(descriptor.doctype, documentName)
+  // undefined: the server couldn't be reached (fetchProjectContentDoc).
+  if (doc === undefined) return
   // A discussion that is missing or out of reach renders its route anyway, and
   // DiscussionView shows "Discussion not found" in place.
   if (!doc?.project) return descriptor.routeName === 'Discussion' ? undefined : { name: 'NotFound' }
@@ -1123,8 +1352,17 @@ async function getProjectContentDoc(doctype: ContentRouteDescriptor['doctype'], 
 
 async function fetchProjectContentDoc(doctype: ContentRouteDescriptor['doctype'], name: string) {
   try {
+    if (isAnonymousVisitor()) {
+      // frappe.client.get needs a signed-in user. The document route is open to
+      // anonymous visitors for what they may read, cleaned on the way out.
+      const response = await fetch(
+        `/api/v2/document/${encodeURIComponent(doctype)}/${encodeURIComponent(name)}`,
+      )
+      return response.ok ? ((await response.json()).data as ProjectContentDoc) : null
+    }
     return await call<ProjectContentDoc>('frappe.client.get', { doctype, name })
-  } catch {
+  } catch (error) {
+    if (isNetworkError(error)) return undefined
     return null
   }
 }
@@ -1147,5 +1385,7 @@ function isCurrentContentRoute(
 
 async function findSpace(spaceId: string): Promise<Space | null> {
   await ensureCommunityDataLoaded()
-  return getSpace(spaceId)
+  const local = getSpace(spaceId)
+  if (local) return local
+  return await fetchSpace(spaceId)
 }

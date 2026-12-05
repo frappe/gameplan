@@ -43,7 +43,10 @@ export const QuoteBacklinkDecoration = Extension.create<QuoteBacklinkDecorationO
 
       // group by passage *and* occurrence: two comments quoting different
       // occurrences of the same text get badges on their respective passages
-      const groups = new Map<string, { quotedText: string; occurrence: number; items: QuoteBacklink[] }>()
+      const groups = new Map<
+        string,
+        { quotedText: string; occurrence: number; items: QuoteBacklink[] }
+      >()
       for (const backlink of backlinks) {
         const key = `${backlink.occurrence} ${backlink.quotedText}`
         let group = groups.get(key)

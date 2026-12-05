@@ -1,6 +1,6 @@
 <template>
   <PageHeaderMobile v-if="communityState.doc" class="sm:hidden" :title="feedTitle">
-    <template #prefix>
+    <template v-if="!publicVisitor" #prefix>
       <PageHeaderBackButton :fallback-route="{ name: 'Home' }" />
     </template>
     <button
@@ -12,7 +12,9 @@
       <span class="size-4 shrink-0 text-ink-gray-5 lucide-chevron-down" aria-hidden="true" />
     </button>
     <template #suffix>
+      <PublicLoginButtons v-if="publicVisitor" />
       <Button
+        v-else
         variant="solid"
         icon-left="lucide-plus"
         label="New"
@@ -35,6 +37,7 @@
     </div>
     <div class="flex items-center gap-2">
       <Button
+        v-if="!publicVisitor && !isCommunityBanned(communityId, useSessionUser())"
         variant="solid"
         icon-left="lucide-plus"
         label="New discussion"
@@ -43,9 +46,16 @@
     </div>
   </PageHeader>
   <div class="body-container pt-5 pb-40">
-    <LastPostReminder class="mb-3" />
+    <p
+      v-if="isCommunityBanned(communityId, useSessionUser())"
+      class="mb-4 text-base text-ink-gray-5"
+    >
+      You cannot participate in this Community. You can still read accessible content.
+    </p>
+    <LastPostReminder v-if="!publicVisitor" class="mb-3" />
 
     <DiscussionFeedBar
+      v-if="!publicVisitor"
       v-model="currentFeed"
       :counts="{ unread: communityUnreadCount, participating: participatingUnreadCount }"
       @mark-all-as-read="confirmMarkAllAsRead"
@@ -56,7 +66,7 @@
         class="-mx-3"
         :filters="filters"
         :orderBy="() => discussionOrderBy"
-        :cacheKey="`Discussions-${communityId}-${feedType}`"
+        :cacheKey="communityFeedKey(communityId, feedType)"
         :key="JSON.stringify(filters)"
         :empty-state="feedEmptyStates[feedType]"
       />
@@ -66,6 +76,8 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { isCommunityBanned } from '@/utils/permissions'
+import { useSessionUser } from '@/data/users'
 import {
   BottomSheet,
   PageHeader,
@@ -81,8 +93,9 @@ import CommunityMenu from '@/components/CommunityMenu.vue'
 import DiscussionFeedBar from '@/components/DiscussionFeedBar.vue'
 import DiscussionList from '@/components/DiscussionList.vue'
 import LastPostReminder from '@/components/LastPostReminder.vue'
+import PublicLoginButtons from '@/components/Public/PublicLoginButtons.vue'
+import { communityFeedKey, reloadDiscussionLists } from '@/data/discussions'
 import { communityState } from '@/data/communityState'
-import { reloadDiscussionLists } from '@/data/discussions'
 import { useCommunity } from '@/data/communities'
 import { feedEmptyStates, feedTitles, type FeedType } from '@/data/discussionFeeds'
 import { discussionOrderBy } from '@/data/discussionSort'
@@ -92,6 +105,7 @@ import {
   getParticipatingUnreadCount,
   markCommunityAsRead,
 } from '@/data/unreadCount'
+import { isPublicVisitor } from '@/utils/publicAccess'
 
 interface Props {
   communityId: string
@@ -104,6 +118,7 @@ const props = withDefaults(defineProps<Props>(), {
 
 const menuOpen = ref(false)
 const router = useRouter()
+const publicVisitor = computed(() => isPublicVisitor())
 
 const filters = computed(() => ({
   team: props.communityId,
@@ -133,7 +148,7 @@ const currentFeed = computed({
 watch(
   () => props.communityId,
   (communityId) => {
-    if (communityId) fetchParticipatingUnreadCount(communityId)
+    if (communityId && !publicVisitor.value) fetchParticipatingUnreadCount(communityId)
   },
   { immediate: true },
 )

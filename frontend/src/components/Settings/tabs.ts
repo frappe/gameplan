@@ -13,7 +13,6 @@ const PreferencesSettings = lazyTab(() => import('./PreferencesSettings.vue'))
 const NotificationsSettings = lazyTab(() => import('./NotificationsSettings.vue'))
 const CommunitiesSettings = lazyTab(() => import('./CommunitiesSettings.vue'))
 const CustomEmojiSettings = lazyTab(() => import('./CustomEmojiSettings.vue'))
-const MembersSettings = lazyTab(() => import('./MembersSettings.vue'))
 const GeneralSettings = lazyTab(() => import('./GeneralSettings.vue'))
 
 export interface SettingsTab extends Tab {
@@ -74,14 +73,6 @@ const allTabs: SettingsTab[] = [
     group: 'Administration',
     icon: 'lucide-settings-2',
     component: GeneralSettings,
-    adminOnly: true,
-  },
-  {
-    label: 'Users',
-    slug: 'users',
-    group: 'Administration',
-    icon: 'lucide-users',
-    component: MembersSettings,
     adminOnly: true,
   },
 ]

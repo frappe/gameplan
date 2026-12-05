@@ -11,6 +11,14 @@
               v-if="isAdmin"
               variant="ghost"
               size="md"
+              icon="lucide-user-cog"
+              label="Manage users"
+              :route="manageUsersRoute"
+            />
+            <Button
+              v-if="siteSettings.can_invite_people"
+              variant="ghost"
+              size="md"
               icon="lucide-user-plus"
               label="Invite"
               @click="showInviteDialog = true"
@@ -26,7 +34,7 @@
             <!-- The count waits for the list: "0 members" while loading reads as an empty site. -->
             <h2 class="text-2xl-semibold text-ink-gray-7">
               <template v-if="phase !== 'loading' && phase !== 'failed'">
-                {{ peopleList.length }} {{ peopleList.length === 1 ? 'member' : 'members' }}
+                {{ memberCount }} {{ memberCount === 1 ? 'member' : 'members' }}
               </template>
               <template v-else>Members</template>
             </h2>
@@ -51,6 +59,13 @@
               <Button
                 v-if="isAdmin"
                 class="hidden sm:inline-flex"
+                icon-left="lucide-user-cog"
+                label="Manage users"
+                :route="manageUsersRoute"
+              />
+              <Button
+                v-if="siteSettings.can_invite_people"
+                class="hidden sm:inline-flex"
                 variant="solid"
                 icon-left="lucide-user-plus"
                 label="Invite"
@@ -71,8 +86,14 @@
               </template>
             </TextInput>
           </div>
+          <OfflineContentFallback
+            v-if="listFailure"
+            class="mx-auto mt-6 max-w-2xl px-6"
+            v-bind="listFailure"
+            @retry="people.reload()"
+          />
           <LoadError
-            v-if="phase === 'failed'"
+            v-else-if="phase === 'failed'"
             class="mt-4"
             :message="errorText(people.error, 'Could not load people.')"
             @retry="people.reload()"
@@ -170,7 +191,6 @@
                       <div class="text-base-medium text-ink-gray-8">
                         {{ useUser(user.user).full_name }}
                       </div>
-                      <Badge v-if="useUser(user.user).isGuest">Guest</Badge>
                     </div>
                     <div
                       v-if="user.bio"
@@ -241,7 +261,6 @@
                       <div class="text-base-medium text-ink-gray-8">
                         {{ useUser(user.user).full_name }}
                       </div>
-                      <Badge v-if="useUser(user.user).isGuest">Guest</Badge>
                     </div>
                     <div
                       v-if="user.bio"
@@ -250,9 +269,15 @@
                       {{ user.bio }}
                     </div>
                     <div class="mt-1.5 flex items-center space-x-1 text-base text-ink-gray-5">
-                      <span>{{ user.discussions_count }} posts</span>
+                      <span>
+                        {{ user.discussions_count }}
+                        {{ user.discussions_count === 1 ? 'post' : 'posts' }}
+                      </span>
                       <span class="text-ink-gray-4">&middot;</span>
-                      <span>{{ user.comments_count }} replies</span>
+                      <span>
+                        {{ user.comments_count }}
+                        {{ user.comments_count === 1 ? 'reply' : 'replies' }}
+                      </span>
                     </div>
                   </div>
                 </ListCell>
@@ -266,7 +291,7 @@
         </div>
       </div>
     </div>
-    <InvitePeople v-if="isAdmin" v-model:open="showInviteDialog" />
+    <InvitePeople v-if="siteSettings.can_invite_people" v-model:open="showInviteDialog" />
   </div>
 </template>
 <script setup lang="ts">
@@ -276,7 +301,6 @@ import {
   PageHeaderMobile,
   PageHeader,
   Breadcrumbs,
-  Badge,
   Button,
   Select,
   TextInput,
@@ -284,45 +308,42 @@ import {
 } from 'frappe-ui'
 import { List, ListCell, ListHeader, ListHeaderCellSort, ListRow } from 'frappe-ui/list'
 import InvitePeople from '@/components/Settings/InvitePeople.vue'
-import { isGameplanAdmin, useSessionUser, useUser } from '@/data/users'
+import { loadMemberCount, memberCount, useSessionUser, useUser } from '@/data/users'
+import { siteSettings } from '@/data/siteSettings'
 import {
   people,
+  peopleSearch,
   peopleSortDirection,
   peopleSortField,
   peopleSortOptions,
   sortPeopleBy,
   type PeopleSortField,
 } from '@/data/people'
+import { revalidateOnReconnect } from '@/data/offline/resources'
+import OfflineContentFallback from '@/components/OfflineContentFallback.vue'
 import EmptyStateBox from '@/components/EmptyStateBox.vue'
 import ListRowSkeleton from '@/components/ListRowSkeleton.vue'
 import LoadError from '@/components/LoadError.vue'
 import UserAvatarWithHover from '@/components/UserAvatarWithHover.vue'
 import ReactionFaceIcon from '@/components/ReactionFaceIcon.vue'
+import { useLoadFailure } from '@/data/loadFailure'
 import { errorText } from '@/utils'
+import { isGlobalAdmin } from '@/utils/permissions'
 
 defineOptions({
   name: 'People',
 })
 
-const search = ref('')
-const isAdmin = computed(() => isGameplanAdmin())
+const search = peopleSearch
 const showInviteDialog = ref(false)
+const isAdmin = computed(() => isGlobalAdmin(useSessionUser()))
+const manageUsersRoute = { name: 'AdminSettings', query: { tab: 'users' } }
 const skeletonRowCount = 3
 
 // Counts change between visits, and a failed load should not stick, so fetch on each visit.
 people.reload()
-
-// Guests are left out. Name and email come from the users store, the copy the rest of the
-// app shows, so search matches it.
-const profiles = computed(() => {
-  return (people.data || [])
-    .filter((profile) => useUser(profile.user).isNotGuest)
-    .map((profile) => ({
-      ...profile,
-      email: useUser(profile.user).email,
-      full_name: useUser(profile.user).full_name,
-    }))
-})
+loadMemberCount()
+revalidateOnReconnect(people)
 
 const sortField = computed({
   get: () => peopleSortField.value,
@@ -335,34 +356,9 @@ function directionFor(field: PeopleSortField) {
   return peopleSortField.value === field ? peopleSortDirection.value : null
 }
 
-type Profile = (typeof profiles.value)[number]
+const peopleList = computed(() => people.data ?? [])
 
-function compareProfiles(a: Profile, b: Profile) {
-  const field = peopleSortField.value
-  let result = 0
-  if (field === 'full_name' || field === 'modified') {
-    result = a[field].localeCompare(b[field])
-  } else {
-    result = a[field] - b[field]
-  }
-  return peopleSortDirection.value === 'asc' ? result : -result
-}
-
-const peopleList = computed(() => {
-  let list = profiles.value
-  if (search.value) {
-    const term = search.value.toLowerCase()
-    list = list.filter(
-      (profile) =>
-        profile.full_name.toLowerCase().includes(term) ||
-        profile.email.toLowerCase().includes(term),
-    )
-  }
-
-  list = [...list].sort(compareProfiles)
-  const myProfile = list.find((profile) => profile.user === useSessionUser().name)
-  return myProfile ? [myProfile, ...list.filter((profile) => profile !== myProfile)] : list
-})
+const listFailure = useLoadFailure(people, 'people')
 
 /** What the list area shows. A cached list stays on screen while it refetches. */
 const phase = computed((): 'loading' | 'failed' | 'empty' | 'noMatch' | 'rows' => {

@@ -51,6 +51,14 @@
             :user="notification.from_user"
             v-else-if="notification.from_user && showAvatar(notification)"
           />
+          <BadgeMedallion
+            v-else-if="notification.type === 'Badge' && notification.badge_family"
+            size="md"
+            :tooltip="false"
+            :family="notification.badge_family"
+            :tier="notification.badge_tier || 'Bronze'"
+            :title="notification.badge_title || ''"
+          />
           <div
             class="grid size-10 place-items-center rounded-[8px] bg-surface-gray-2 group-hover:bg-surface-base"
             v-else
@@ -137,6 +145,13 @@
       </ListRow>
     </List>
 
+    <OfflineContentFallback
+      v-else-if="loadFailure"
+      class="mx-auto mt-6 max-w-2xl px-6"
+      v-bind="loadFailure"
+      @retry="activeList.reload()"
+    />
+
     <EmptyStateBox
       v-else
       class="mx-4 sm:mx-3"
@@ -158,28 +173,39 @@ import {
   Breadcrumbs,
   dayjs,
   dayjsLocal,
-  dialog,
+  usePageMeta,
   useCall,
   useList,
-  usePageMeta,
+  dialog,
 } from 'frappe-ui'
 import { List, ListRow, ListCell } from 'frappe-ui/list'
 import EmptyStateBox from '@/components/EmptyStateBox.vue'
 import LoadError from '@/components/LoadError.vue'
 import ListRowSkeleton from '@/components/ListRowSkeleton.vue'
+import OfflineContentFallback from '@/components/OfflineContentFallback.vue'
+import BadgeMedallion from '@/components/Badges/BadgeMedallion.vue'
 import ReactionFaceIcon from '@/components/ReactionFaceIcon.vue'
 import ReactorAvatars from '@/components/ReactorAvatars.vue'
 import UserAvatarWithHover from '@/components/UserAvatarWithHover.vue'
 import { getCommunity } from '@/data/communities'
 import { onRemoteNotificationChange, unreadNotifications } from '@/data/notifications'
 import { getSpace } from '@/data/spaces'
+import { useLoadFailure } from '@/data/loadFailure'
+import { isOnline } from '@/data/online'
+import { refuseOffline } from '@/data/offline/requests'
 import { useSessionUser } from '@/data/users'
+import type { BadgeTier } from '@/data/badges'
 import type { GPNotification } from '@/types/doctypes'
 import { errorText, fullTimestamp, plainInstant, relativeTimestamp } from '@/utils'
 
 type ActiveTab = 'Unread' | 'Read'
 
-type NotificationRow = GPNotification
+// get_notifications adds the badge's family, tier and title to Badge rows.
+type NotificationRow = GPNotification & {
+  badge_family?: string
+  badge_tier?: BadgeTier
+  badge_title?: string
+}
 
 const activeTab = ref<ActiveTab>('Unread')
 const sessionUser = useSessionUser()
@@ -199,6 +225,7 @@ const notificationFields: (keyof NotificationRow)[] = [
   'task',
   'project',
   'team',
+  'badge',
 ]
 
 const unreadNotificationList = useNotificationList(0, 'Unread Notifications')
@@ -264,6 +291,7 @@ const activeList = computed(() =>
   activeTab.value === 'Unread' ? unreadNotificationList : readNotificationList,
 )
 const isInitialLoading = computed(() => activeList.value.loading && !activeList.value.data?.length)
+const loadFailure = useLoadFailure(activeList, 'notifications')
 
 const emptyStateTitle = computed(() =>
   activeTab.value === 'Unread' ? "You're caught up" : 'No read notifications',
@@ -276,12 +304,14 @@ const emptyStateDescription = computed(() =>
 )
 
 function openNotification(notification: NotificationRow) {
-  if (!notification.read && notificationRoute(notification)) {
+  // Still navigate offline to whatever is cached; the read flag waits until the next visit.
+  if (!notification.read && isOnline.value && notificationRoute(notification)) {
     markAsRead(notification.name)
   }
 }
 
 function markAsRead(name: string) {
+  if (refuseOffline()) return
   // No `unreadNotificationList.reload()` here: `setValue` already re-runs its own list on
   // success. Asking for it twice aborted the first request, which left the abort error
   // parked in the list's `error` ref.
@@ -294,6 +324,8 @@ function markAsRead(name: string) {
 }
 
 function notificationRoute(notification: NotificationRow): RouteLocationRaw | null {
+  if (notification.type === 'Trust Level') return { name: 'MySubmissions' }
+  if (notification.type === 'Badge') return { name: 'Badges' }
   if (notification.discussion) {
     return {
       name: 'Discussion',
@@ -325,6 +357,9 @@ function notificationRoute(notification: NotificationRow): RouteLocationRaw | nu
 
 function notificationIcon(notification: NotificationRow) {
   if (notification.type === 'Rich Quote') return 'lucide-text-quote'
+  if (notification.type === 'Trust Level') return 'lucide-award'
+  if (notification.type === 'Moderation') return 'lucide-shield'
+  if (notification.type === 'Badge') return 'lucide-medal'
   return 'lucide-at-sign'
 }
 
@@ -405,7 +440,10 @@ function shortTimestamp(timestamp: string) {
 }
 
 function showAvatar(notification: NotificationRow) {
-  return Boolean(notification.from_user && notification.type !== 'Reaction')
+  return Boolean(
+    notification.from_user &&
+    !['Reaction', 'Trust Level', 'Moderation', 'Badge'].includes(notification.type),
+  )
 }
 
 /** The people who reacted, newest first. The list API returns the JSON field as text. */
@@ -434,6 +472,7 @@ function confirmMarkAllAsRead() {
 function useNotificationList(read: 0 | 1, cacheKey: string) {
   return useList<NotificationRow>({
     doctype: 'GP Notification',
+    url: '/api/v2/method/gameplan.api.get_notifications',
     filters: () => ({ to_user: sessionUser.name, read }),
     fields: notificationFields,
     // `modified desc`, not `creation desc`: a reaction notification is a single row that

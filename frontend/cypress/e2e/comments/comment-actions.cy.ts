@@ -24,7 +24,7 @@ describe('Comment actions', () => {
 
     cy.intercept({
       method: 'POST',
-      url: '/api/v2/document/GP%20Comment',
+      url: '/api/method/gameplan.approvals.submit',
       times: 1,
     }).as('comment')
     cy.button('Add a comment').click()
@@ -45,13 +45,11 @@ describe('Comment actions', () => {
     // submit of partial text.
     cy.get('[contenteditable=true]').should('be.visible').click().type('This is the first comment')
     cy.button('Submit').click()
-    cy.wait('@comment')
-      .its('response.body.data.content')
-      .should('contain', 'This is the first comment')
+    cy.wait('@comment').its('request.body.content').should('contain', 'This is the first comment')
     cy.button('Add a comment').should('be.visible')
 
     cy.get('@comment')
-      .its('response.body.data')
+      .its('response.body.message')
       .then((comment: { name: string }) => {
         const commentSelector = `div[data-id="${comment.name}"]`
 
@@ -72,14 +70,14 @@ describe('Comment actions', () => {
 
         // remove a reaction
         cy.get(`${commentSelector} button[aria-label="Add a reaction"]`).click()
-        cy.get('button:contains("💖"):visible').click()
+        cy.get('button:contains("🎉"):visible').click()
         cy.wait('@reactRequest')
         cy.dismissEmojiPicker()
-        cy.contains('button', /💖\s*1/)
+        cy.contains('button', /🎉\s*1/)
           .should('exist')
           .click()
         cy.wait('@reactRequest')
-        cy.contains('button', /💖\s*1/).should('not.exist')
+        cy.contains('button', /🎉\s*1/).should('not.exist')
 
         // edit the comment, mentioning the community's other member
         // Delay commit_draft to verify that comment options (including Delete) remain
@@ -96,7 +94,9 @@ describe('Comment actions', () => {
         cy.get('[contenteditable=true]')
           .clear()
           .type('This is an edited comment')
-          .type('{enter}@Second{enter}', { delay: 100 }) // mention Second Member
+          .type('{enter}@Second', { delay: 100 })
+        // Mentions search the server, so wait for Second Member before picking them.
+        cy.contains('[aria-label="Suggestions"] [role="option"] .truncate', 'Second Member').click()
 
         // Wait for draft auto-save to persist to server so a server-side GP Draft exists
         cy.wait('@createDraft').then(({ response }) => {

@@ -1,5 +1,11 @@
 <template>
-  <div v-if="pages.data?.length === 0">
+  <OfflineContentFallback
+    v-if="loadFailure"
+    class="mx-auto mt-6 max-w-2xl px-6"
+    v-bind="loadFailure"
+    @retry="pages.reload()"
+  />
+  <div v-else-if="pages.data?.length === 0">
     <div class="col-span-full">
       <EmptyStateBox class="body-container">
         <span class="lucide-coffee h-7 w-7 text-ink-gray-4" />
@@ -7,7 +13,7 @@
       </EmptyStateBox>
     </div>
   </div>
-  <div v-else>
+  <div v-else v-bind="$attrs">
     <div class="relative" v-for="d in pages.data" :key="d.name">
       <router-link
         :to="
@@ -40,14 +46,17 @@
               <h1 class="text-base-semibold truncate text-ink-gray-7">
                 {{ d.title }}
               </h1>
-              <div
-                class="mt-1.5 text-sm flex gap-1 text-ink-gray-6"
-                v-if="d.project"
-                :set="space = getSpace(d)"
-              >
-                <SpaceIcon :icon="space?.icon" class="size-4 text-ink-gray-6" />
-                <div>{{ space?.title }}</div>
-              </div>
+              <!-- One-item loop: names the page's Space once for the icon and the title. -->
+              <template v-if="d.project">
+                <div
+                  v-for="space in [getSpace(d)]"
+                  :key="d.project"
+                  class="mt-1.5 text-sm flex gap-1 text-ink-gray-6"
+                >
+                  <SpaceIcon :icon="space?.icon" class="size-4 text-ink-gray-6" />
+                  <div>{{ space?.title }}</div>
+                </div>
+              </template>
             </div>
             <div v-if="!readOnly" class="shrink-0 ms-1 invisible group-hover:visible">
               <Dropdown
@@ -68,13 +77,19 @@
 </template>
 
 <script setup lang="ts">
-import { Dropdown, useList, UseListOptions, dialog } from 'frappe-ui'
+import { toValue } from 'vue'
+import { Dropdown, UseListOptions, useList, dialog } from 'frappe-ui'
 import EmptyStateBox from '@/components/EmptyStateBox.vue'
+import OfflineContentFallback from '@/components/OfflineContentFallback.vue'
+import { useLoadFailure } from '@/data/loadFailure'
 import SpaceIcon from '@/components/SpaceIcon.vue'
 import { GPPage } from '@/types/doctypes'
 import { useSpace } from '@/data/spaces'
 import { useSessionUser } from '@/data/users'
 import { canDeleteContent } from '@/utils/permissions'
+
+// The grid classes callers pass are for the pages, not the empty or failed state.
+defineOptions({ inheritAttrs: false })
 
 const props = defineProps<{
   listOptions: {
@@ -96,8 +111,10 @@ const pages = useList<Page>({
   filters: props.listOptions.filters,
   orderBy: props.listOptions.orderBy,
   limit: props.listOptions.limit,
-  cacheKey: ['Pages', props.listOptions],
+  // Keyed on the resolved filters, like TaskList: a getter would stringify to `{}`.
+  cacheKey: ['Pages', toValue(props.listOptions.filters) ?? {}],
 })
+const loadFailure = useLoadFailure(pages, 'pages')
 
 function getSpace(page: Page) {
   return useSpace(() => page.project).value

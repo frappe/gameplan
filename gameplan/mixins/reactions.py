@@ -7,6 +7,7 @@ from frappe import _
 from frappe.query_builder import Criterion
 from frappe.utils import get_fullname
 
+from gameplan.activity_counts import queue_activity_counts
 from gameplan.utils.document import with_stored_document
 
 REACTION_FIELDS = ["name", "reference_doctype", "reference_name", "emoji", "user"]
@@ -39,11 +40,30 @@ class HasReactions:
 		if not operations:
 			return self.get_reactions()
 
+		from gameplan.community_bans import require_participation
+
+		require_participation(self)
+
 		# Lock the post's row so that two reactions on one post apply one after another.
 		# The reactions are then read with a locking read too, which returns the rows other
 		# requests committed after this one began. A unique index cannot do this job: under
 		# the site's collation, MariaDB compares every emoji outside the BMP as equal.
-		frappe.db.get_value(self.doctype, self.name, "name", for_update=True)
+		from gameplan.mixins.moderation import parent_discussion
+
+		parent = parent_discussion(self)
+		if parent and self.doctype != "GP Discussion":
+			require_participation(frappe.get_doc("GP Discussion", parent, for_update=True))
+		if self.doctype == "GP Poll" and self.comment:
+			comment = frappe.get_doc("GP Comment", self.comment, for_update=True)
+			require_participation(comment)
+			if comment.deleted_at:
+				frappe.throw("Restore this content before participating", frappe.PermissionError)
+		self = frappe.get_doc(self.doctype, self.name, for_update=True)
+		if self.get("deleted_at"):
+			frappe.throw("Restore this content before participating", frappe.PermissionError)
+		require_participation(self)
+		if not can_view_content(user, self):
+			frappe.throw(_("You do not have access to react to this"), frappe.PermissionError)
 		reactions = self.get_reactions(for_update=True)
 		mine = [row for row in reactions if row.user == user]
 		wanted = list(dict.fromkeys(row.emoji for row in mine))
@@ -70,6 +90,8 @@ class HasReactions:
 				user=user,
 			).insert(ignore_permissions=True)
 
+		if added or removed:
+			queue_activity_counts([user, self.owner])
 		reactions = self.get_reactions(for_update=True)
 		self.notify_reactions(reactions, added={(user, emoji) for emoji in added})
 		return reactions
@@ -90,7 +112,10 @@ class HasReactions:
 		delete, and only System Manager may delete GP Reaction rows. It runs in on_trash,
 		before frappe's dynamic link check would refuse the delete over these rows.
 		"""
-		frappe.db.delete("GP Reaction", {"reference_doctype": self.doctype, "reference_name": str(self.name)})
+		filters = {"reference_doctype": self.doctype, "reference_name": str(self.name)}
+		users = frappe.get_all("GP Reaction", filters=filters, pluck="user")
+		frappe.db.delete("GP Reaction", filters)
+		queue_activity_counts([*users, self.owner])
 
 	def notify_reactions(self, reactions, added):
 		"""Tell the post owner about the `added` (user, emoji) keys, given all `reactions`."""
@@ -108,10 +133,15 @@ class HasReactions:
 		# delta, so it stays true however many rows moved.
 		if not can_view_content(self.owner, self):
 			return
-
 		people = reactors_latest_first(reactions, exclude=self.owner)
 		if not people:
 			return
+		self._relight_reaction_row(people)
+
+	def _relight_reaction_row(self, people) -> None:
+		"""One row per piece of content, reused every time: a reaction that arrives after
+		the row was read has to surface as the news it is. The message
+		describes the post as it now stands, so it stays true however many reactions moved."""
 		message = reaction_message(people, REACTION_TARGET_NOUNS.get(self.doctype, "post"))
 		values = frappe._dict(
 			to_user=self.owner,

@@ -2,6 +2,7 @@
   <div>
     <div class="flex select-none gap-1.5 flex-wrap">
       <Motion
+        v-if="!readOnlyMode"
         as="button"
         aria-label="Add a reaction"
         @click="show = true"
@@ -20,7 +21,7 @@
               ? 'bg-surface-amber-2 text-amber-700 hover:bg-amber-200'
               : 'bg-surface-gray-2 text-ink-gray-6 hover:bg-surface-gray-3',
           ]"
-          @click="show = true"
+          @click="canOpenModal && (show = true)"
           :whileTap="{ scale: 0.96 }"
           :whileHover="{ scale: 1.03 }"
           :whilePress="{ scale: 1.1 }"
@@ -31,9 +32,9 @@
         </Motion>
       </div>
     </div>
-    <BottomSheet title="Reactions" v-model:open="show">
+    <BottomSheet v-if="canOpenModal" title="Reactions" v-model:open="show">
       <div class="border-b px-4 pb-4">
-        <div class="grid grid-cols-5 items-center justify-center gap-2">
+        <div class="grid items-center justify-center gap-2" :style="pickerGrid">
           <Motion
             as="button"
             v-for="emoji in standardEmojis"
@@ -87,7 +88,7 @@
   </div>
 </template>
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { AnimatePresence, Motion } from 'motion-v'
 import ReactionFaceIcon from './ReactionFaceIcon.vue'
 import { BottomSheet } from 'frappe-ui'
@@ -98,11 +99,17 @@ const props = defineProps<{
   toggleReaction: (emoji: string) => void
   toolTipText: (reactions: ReactionCount) => string
   standardEmojis: string[]
+  readOnlyMode?: boolean
 }>()
 
-let show = ref(false)
+const canOpenModal = computed(() => !props.readOnlyMode)
 
-function hasUserReacted(emoji) {
+let show = ref(false)
+const pickerGrid = computed(() => ({
+  gridTemplateColumns: `repeat(${Math.min(props.standardEmojis.length, 6)}, minmax(0, 1fr))`,
+}))
+
+function hasUserReacted(emoji: string) {
   return props.reactionsCount[emoji]?.userReacted
 }
 </script>

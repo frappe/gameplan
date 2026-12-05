@@ -46,7 +46,7 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Type",
-   "options": "Mention\nReaction\nRich Quote",
+   "options": "Mention\nReaction\nRich Quote\nTrust Level\nModeration\nBadge",
    "reqd": 1
   },
   {
@@ -97,11 +97,19 @@
    "fieldtype": "Link",
    "label": "Team",
    "options": "GP Team"
+  },
+  {
+   "description": "The badge earned. Only set on Badge notifications.",
+   "fieldname": "badge",
+   "fieldtype": "Link",
+   "label": "Badge",
+   "options": "GP Badge",
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-12 12:00:00.000000",
+ "modified": "2026-11-16 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Gameplan",
  "name": "GP Notification",

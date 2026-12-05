@@ -153,7 +153,7 @@ const actionOptions = computed<DropdownOptions>(() => [
         onClick: copyCommunityLink,
       },
       {
-        label: 'Mark all as read...',
+        label: 'Mark all as read',
         icon: 'lucide-check',
         onClick: openMarkAllAsReadDialog,
       },
@@ -164,7 +164,7 @@ const actionOptions = computed<DropdownOptions>(() => [
     hideLabel: true,
     options: [
       {
-        label: 'Merge into...',
+        label: 'Merge into',
         icon: 'lucide-merge',
         onClick: () => (showMergeDialog.value = true),
         condition: () => canManageCurrentCommunity.value,
@@ -182,7 +182,7 @@ const actionOptions = computed<DropdownOptions>(() => [
 // Flatten the groups: the palette has no notion of a section, and its own grouping
 // puts every one of these under "Community" anyway.
 const paletteActions = computed(() =>
-  actionOptions.value.flatMap((group) => ('options' in group ? group.options ?? [] : [group])),
+  actionOptions.value.flatMap((group) => ('options' in group ? (group.options ?? []) : [group])),
 )
 
 useCommandPaletteCommands(

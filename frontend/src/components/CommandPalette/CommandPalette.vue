@@ -112,7 +112,8 @@ import { h, ref, computed, onBeforeUnmount, watch, nextTick, markRaw, useTemplat
 import { useEventListener, useMediaQuery } from '@vueuse/core'
 import { useRouter } from 'vue-router'
 import { Dialog, ScrollArea, dayjs, debounce, useCall, useNewDoc } from 'frappe-ui'
-import { activeUsers, isGameplanAdmin, useSessionUser, useUser } from '@/data/users'
+import { siteSettings } from '@/data/siteSettings'
+import { isGameplanAdmin, useSessionUser, useUser, useUserSearch } from '@/data/users'
 import ItemProject from './ItemProject.vue'
 import Item from './Item.vue'
 import UserAvatar from '../UserAvatar.vue'
@@ -136,6 +137,7 @@ import {
   type SearchResultItem,
 } from './registry'
 import { useCommandPaletteSearch } from './useCommandPaletteSearch'
+import { adminSections } from '@/components/AdminSettings/sections'
 
 const query = ref('')
 const inputRef = useTemplateRef<HTMLInputElement>('inputRef')
@@ -161,6 +163,9 @@ const canCustomizeProfile = useMediaQuery('(min-width: 768px)')
 const normalizedQuery = computed(() => query.value.trim())
 const serverSearchQuery = ref('')
 const serverSearchResults = ref<SearchResult[]>([])
+const { results: people } = useUserSearch(() =>
+  normalizedQuery.value.length > 1 ? { query: normalizedQuery.value, limit: 5 } : null,
+)
 
 const titleSearch = useCall<SearchResult[], { query: string }>({
   url: '/api/v2/method/gameplan.command_palette.search_sqlite',
@@ -221,17 +226,55 @@ const transformedSearchResults = computed(() => {
     .filter((group) => group.items.length > 0)
 })
 
+const adminSettingItems: CommandPaletteItem[] = adminSections.flatMap((section) => [
+  {
+    title: section.label,
+    name: `admin-${section.id}`,
+    icon: section.icon,
+    search: [
+      'Admin settings',
+      section.label,
+      section.keywords,
+      ...section.groups.map((group) => group.heading),
+    ]
+      .filter(Boolean)
+      .join(' '),
+    suffix: 'Admin settings',
+    defaultScore: 0,
+    route: { name: 'AdminSettings', query: { tab: section.id } },
+  },
+  ...section.groups.flatMap((group) =>
+    group.settings
+      .filter((setting) => !setting.inline)
+      .map((setting) => ({
+        title: setting.label,
+        name: `admin-setting-${setting.key}`,
+        icon: section.icon,
+        suffix: section.label,
+        search: [setting.label, group.heading, group.title, setting.description]
+          .filter(Boolean)
+          .join(' '),
+        defaultScore: 0,
+        route: { name: 'AdminSettings', query: { tab: section.id, setting: setting.key } },
+      })),
+  ),
+])
+
 const shortcuts = computed((): CommandPaletteGroup[] => [
   {
     title: 'Jump to',
     items: [
-      {
-        title: 'Advanced Search',
-        name: 'search',
-        icon: 'lucide-search',
-        aliases: ['full text search', 'find'],
-        route: { name: 'Search' },
-      },
+      ...(siteSettings.search_enabled
+        ? [
+            {
+              title: 'Advanced Search',
+              name: 'search',
+              icon: 'lucide-search',
+              aliases: ['full text search', 'find'],
+              route: { name: 'Search' },
+            },
+          ]
+        : []),
       {
         title: 'Home',
         name: 'home',
@@ -350,16 +393,11 @@ const shortcuts = computed((): CommandPaletteGroup[] => [
         onClick: () => showSettingsDialog('General'),
         condition: () => isGameplanAdmin(sessionUser),
       },
-      {
-        title: 'Users',
-        name: 'settings-users',
-        icon: 'lucide-users',
-        search: 'Settings Users members invite users administration',
-        aliases: ['members', 'invite users', 'administration'],
-        onClick: () => showSettingsDialog('Users'),
-        condition: () => isGameplanAdmin(sessionUser),
-      },
     ].filter((item) => (item.condition ? item.condition() : true)),
+  },
+  {
+    title: 'Admin settings',
+    items: isGameplanAdmin(sessionUser) ? adminSettingItems : [],
   },
   {
     title: (() => {
@@ -525,7 +563,7 @@ const searchList = computed(() => {
     })
   }
 
-  for (const user of activeUsers.value) {
+  for (const user of people.value) {
     for (const tab of personTabs) {
       list.push({
         type: 'People',
@@ -578,6 +616,8 @@ const {
   localGroups: localResultGroups,
   serverGroups: transformedSearchResults,
 })
+
+watch(people, updateLocalResults)
 
 function switchCommunity(communityId: string) {
   communityState.change(communityId)

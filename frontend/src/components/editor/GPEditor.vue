@@ -12,6 +12,7 @@ import {
   type MenuItem,
 } from 'frappe-ui/editor'
 import { uploadFile } from './config'
+import { CensorDust } from './censorDust'
 
 // Shared gameplan editor layout, built on the v1 <Editor> via its #default
 // (L3) slot so gameplan keeps full control of editor-class, the scroll container,
@@ -42,6 +43,9 @@ const props = withDefaults(
     floatingMenu: false,
   },
 )
+
+// Every editor draws censored words as dust, whatever its own extensions.
+const allExtensions = computed(() => [...props.extensions, CensorDust])
 
 const emit = defineEmits<{
   change: [value: string]
@@ -85,7 +89,7 @@ function updateScrollFades() {
 <template>
   <FrappeEditor
     ref="ft"
-    :extensions="extensions"
+    :extensions="allExtensions"
     :model-value="content ?? ''"
     :editable="editable"
     :autofocus="autofocus"
@@ -98,7 +102,7 @@ function updateScrollFades() {
     <template #default="{ editor: e, isEmpty }">
       <slot name="top" :editor="e" />
       <EditorBubbleMenu v-if="bubbleMenu" :editor="e" :items="bubbleMenu" />
-      <EditorTableMenu :editor="e" />
+      <EditorTableMenu v-if="editable" :editor="e" />
       <EditorFloatingMenu v-if="floatingMenu" :editor="e" :items="floatingMenu" />
       <EditorFixedMenu
         v-if="fixedMenu && fixedMenuPosition === 'top'"
@@ -123,7 +127,10 @@ function updateScrollFades() {
           <EditorContent
             ref="editorContent"
             :editor="e"
-            :class="editorClass"
+            :class="[
+              editorClass,
+              editable && maxHeight && '[scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
+            ]"
             :style="scrollStyle"
             @scroll="updateScrollFades"
           />
