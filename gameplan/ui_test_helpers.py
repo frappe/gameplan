@@ -445,9 +445,11 @@ def rebuild_search_index():
 	`build_index` only clears `search_fts` when it is creating the index file, so each
 	scenario's rows would pile up on the last one's. See `rebuild_index`.
 	"""
+	from gameplan.public_search import PUBLIC_TAGS_CACHE_KEY
 	from gameplan.search_sqlite import rebuild_index
 
 	rebuild_index()
+	frappe.cache.delete_keys(PUBLIC_TAGS_CACHE_KEY)
 
 
 @whitelist
