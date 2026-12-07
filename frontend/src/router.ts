@@ -123,10 +123,6 @@ const routes: RouteRecordRaw[] = [
     alias: '',
     component: RouteGuard,
     meta: { public: true },
-    async beforeEnter() {
-      await ensureCommunityDataLoaded()
-      return isAnonymousVisitor() ? { name: 'AllDiscussions' } : getHomeRoute()
-    },
   },
   {
     path: '/home',
@@ -206,7 +202,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/pages/AllDiscussions.vue'),
     meta: { public: true, prefetch: true },
     async beforeEnter() {
-      if (isAnonymousVisitor()) return ensureCommunityDataLoaded()
+      if (isAnonymousVisitor()) return
       if (currentShowAllDiscussions.value) return
       return redirectToCommunityFeed('recent')
     },
@@ -925,7 +921,8 @@ async function resolveRoute(
   }
 
   if (['/', '/community'].includes(to.path)) {
-    if (to.path === '/' && isAnonymousVisitor() && publicAccessEnabled()) return
+    if (to.path === '/' && isAnonymousVisitor() && publicAccessEnabled())
+      return { name: 'AllDiscussions' }
     return getHomeRoute()
   }
 
