@@ -27,7 +27,6 @@ MAX_QUERY_LENGTH = 200
 MAX_QUERY_WORDS = 12
 MAX_FILTER_VALUES = 20
 MAX_PUBLIC_RESULTS = 50
-MAX_AUTHOR_CANDIDATES = 100
 MAX_AUTHOR_RESULTS = 20
 PUBLIC_TAGS_CACHE_KEY = "gameplan:public-search-tags"
 PUBLIC_TAGS_CACHE_SECONDS = 300
@@ -344,10 +343,10 @@ def authors(query: str = ""):
 		.where(Profile.enabled == 1)
 		.where(Profile.full_name.like(pattern) | Profile.name.like(pattern))
 		.where(public_author_criterion(Profile.user))
-		.limit(MAX_AUTHOR_CANDIDATES)
+		.limit(MAX_AUTHOR_RESULTS)
 		.run(pluck=True)
 	)
-	return public_profiles(handles)[:MAX_AUTHOR_RESULTS]
+	return public_profiles(handles)
 
 
 def validate_search_filters(filters, *, anonymous=False, bounded=False):

@@ -246,7 +246,7 @@ class TestPublicSearch(IsolatedSearchIndex, GameplanTestCase):
 				creation=newer,
 				modified=newer,
 			).db_insert()
-		with patch("gameplan.public_search.MAX_AUTHOR_CANDIDATES", 2), self.as_user("Guest"):
+		with patch("gameplan.public_search.MAX_AUTHOR_RESULTS", 2), self.as_user("Guest"):
 			found = public_authors(full_name)
 		self.assertIn(handle, [row["handle"] for row in found])
 		self.assertFalse([row for row in found if row["handle"].startswith("not-public-")])
