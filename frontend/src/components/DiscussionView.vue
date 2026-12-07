@@ -1163,7 +1163,7 @@ interface DiscussionAction {
   theme?: 'red'
 }
 
-// Grouped as everyday, management, then destructive. Items that open a dialog end in "…".
+// Grouped as everyday, management, then destructive.
 // Toggles (bookmark, pin, close) keep one slot and switch their label, so an item never
 // jumps to another place in the menu after it is used.
 const actionGroups = computed<DiscussionAction[][]>(() => [
@@ -1237,8 +1237,8 @@ const actionGroups = computed<DiscussionAction[][]>(() => [
     {
       label:
         discussion.doc?.hidden_at || discussion.doc?.spam_removed_at
-          ? 'Restore discussion…'
-          : 'Hide discussion…',
+          ? 'Restore discussion'
+          : 'Hide discussion',
       icon: 'lucide-eye-off',
       onClick: () => moderateDiscussion(),
       condition: () => canModerateSpace(space.value, useSessionUser()),
