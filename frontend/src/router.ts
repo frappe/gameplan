@@ -121,11 +121,11 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/',
     alias: '',
-    component: () => import('@/pages/Teams.vue'),
+    component: RouteGuard,
     meta: { public: true },
     async beforeEnter() {
       await ensureCommunityDataLoaded()
-      if (!isAnonymousVisitor()) return getHomeRoute()
+      return isAnonymousVisitor() ? { name: 'AllDiscussions' } : getHomeRoute()
     },
   },
   {
@@ -204,8 +204,9 @@ const routes: RouteRecordRaw[] = [
     name: 'AllDiscussions',
     path: '/discussions',
     component: () => import('@/pages/AllDiscussions.vue'),
-    meta: { prefetch: true },
+    meta: { public: true, prefetch: true },
     async beforeEnter() {
+      if (isAnonymousVisitor()) return ensureCommunityDataLoaded()
       if (currentShowAllDiscussions.value) return
       return redirectToCommunityFeed('recent')
     },

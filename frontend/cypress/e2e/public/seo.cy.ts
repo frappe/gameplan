@@ -43,10 +43,11 @@ describe('Public search indexing', () => {
     })
   })
 
-  it('keeps the community directory available after Vue starts', () => {
+  it('opens All discussions once Vue starts', () => {
     cy.visit('/g')
-    cy.contains('Open Source').should('be.visible')
-    cy.location('pathname').should('match', /^\/g\/?$/)
+    cy.location('pathname').should('eq', '/g/discussions')
+    cy.contains('Welcome to Open Source').should('be.visible')
+    cy.contains('Members-only thread').should('not.exist')
   })
 
   it('publishes only public URLs and redirects stale slugs', () => {

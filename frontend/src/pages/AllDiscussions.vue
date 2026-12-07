@@ -1,10 +1,12 @@
 <template>
   <PageHeaderMobile class="sm:hidden" :title="feedTitle">
-    <template #prefix>
+    <template v-if="!publicVisitor" #prefix>
       <PageHeaderBackButton :fallback-route="{ name: 'Home' }" />
     </template>
     <template #suffix>
+      <PublicLoginButtons v-if="publicVisitor" />
       <Button
+        v-else
         variant="solid"
         icon-left="lucide-plus"
         label="New"
@@ -15,6 +17,7 @@
   <PageHeader class="hidden sm:flex">
     <span class="min-w-0 truncate px-0.5 py-1 text-lg-medium text-ink-gray-9">All discussions</span>
     <Button
+      v-if="!publicVisitor"
       variant="solid"
       icon-left="lucide-plus"
       label="New discussion"
@@ -22,9 +25,10 @@
     />
   </PageHeader>
   <div class="body-container pt-5 pb-40">
-    <LastPostReminder class="mb-3" />
-
-    <DiscussionFeedBar v-model="currentFeed" :counts="{ unread: unreadCount }" />
+    <template v-if="!publicVisitor">
+      <LastPostReminder class="mb-3" />
+      <DiscussionFeedBar v-model="currentFeed" :counts="{ unread: unreadCount }" />
+    </template>
 
     <KeepAlive>
       <DiscussionList
@@ -48,16 +52,19 @@ import { useRouter } from 'vue-router'
 import DiscussionFeedBar from '@/components/DiscussionFeedBar.vue'
 import DiscussionList from '@/components/DiscussionList.vue'
 import LastPostReminder from '@/components/LastPostReminder.vue'
+import PublicLoginButtons from '@/components/Public/PublicLoginButtons.vue'
 import { activeCommunities } from '@/data/communities'
 import { feedEmptyStates, feedTitles, type FeedType } from '@/data/discussionFeeds'
 import { discussionOrderBy } from '@/data/discussionSort'
 import { getSpaceUnreadCount, spaces } from '@/data/spaces'
+import { isPublicVisitor } from '@/utils/publicAccess'
 
 const props = withDefaults(defineProps<{ feedType?: FeedType }>(), {
   feedType: 'recent',
 })
 
 const router = useRouter()
+const publicVisitor = isPublicVisitor()
 
 const feedTitle = computed(() => feedTitles[props.feedType])
 
