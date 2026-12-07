@@ -62,7 +62,6 @@ class TestPublicSearch(IsolatedSearchIndex, GameplanTestCase):
 			reference_name=self.task.name,
 			content="forumneedle task reply",
 		).insert(ignore_permissions=True)
-		frappe.cache.delete_value(PUBLIC_TAGS_CACHE_KEY)
 		self.search = PublicGameplanSearch()
 		self.search.drop_index()
 		# Index this test's corpus only, not unrelated records left on the disposable site.
@@ -189,7 +188,6 @@ class TestPublicSearch(IsolatedSearchIndex, GameplanTestCase):
 			owner=self.member,
 		)
 		self.search._index_documents([self.search.prepare_document(doc) for doc in (tagged, hidden)])
-		frappe.cache.delete_value(PUBLIC_TAGS_CACHE_KEY)
 		with self.as_user("Guest"):
 			options = get_search_filter_options()
 		self.assertIn("publictag", options["tags"])
@@ -197,6 +195,24 @@ class TestPublicSearch(IsolatedSearchIndex, GameplanTestCase):
 		response = self.anonymous_search(filters={"tags": ["publictag"]})
 		self.assertEqual(self.result_ids(response), {f"GP Discussion:{tagged.name}"})
 		self.assertEqual(self.anonymous_search(filters={"tags": ["privatetag"]})["results"], [])
+
+	def test_cached_public_tags_drop_a_space_turned_non_public_at_once(self):
+		create_discussion(
+			"forumneedle tagged",
+			self.public_space,
+			content='<p>forumneedle</p><span class="tag-item" data-tag-label="publictag">#publictag</span>',
+			owner=self.member,
+		)
+		frappe.cache.delete_keys(PUBLIC_TAGS_CACHE_KEY)
+		with patch.object(PublicGameplanSearch, "_facet_cache_enabled", lambda self: True):
+			with self.as_user("Guest"):
+				before = get_search_filter_options()["tags"]
+			self.public_space.reload()
+			self.public_space.set_visibility(VISIBILITY_GENERAL)
+			with self.as_user("Guest"):
+				after = get_search_filter_options()["tags"]
+		self.assertIn("publictag", before)
+		self.assertNotIn("publictag", after)
 
 	def test_author_search_finds_public_authors_only_by_handle(self):
 		private = self.spaces[(VISIBILITY_MEMBER_ACCESS, VISIBILITY_MEMBER_ACCESS)]

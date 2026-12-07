@@ -3,6 +3,7 @@
 
 """Public forum search over the existing FTS index, with live permission checks."""
 
+import hashlib
 from html import escape
 
 import frappe
@@ -98,13 +99,23 @@ class PublicGameplanSearch(GameplanSearch):
 		options["teams"] = {space.team: 0 for space in spaces}
 		options["doctypes"] = {doctype: 0 for doctype in self.SEARCH_DOCTYPES}
 		if gameplan.is_anonymous():
-			options["tags"] = self.public_tags()
+			options["tags"] = self.public_tags(options["projects"])
 		return options
 
-	def public_tags(self):
-		cached = frappe.cache.get_value(PUBLIC_TAGS_CACHE_KEY)
-		if cached is not None:
-			return cached
+	def public_tags(self, spaces):
+		if not spaces:
+			return {}
+		digest = hashlib.sha1(",".join(sorted(spaces)).encode()).hexdigest()
+		key = f"{PUBLIC_TAGS_CACHE_KEY}:{self.db_name}:{digest}"
+		if not self._facet_cache_enabled():
+			return self._count_public_tags()
+		tags = frappe.cache.get_value(key)
+		if tags is None:
+			tags = self._count_public_tags()
+			frappe.cache.set_value(key, tags, expires_in_sec=PUBLIC_TAGS_CACHE_SECONDS)
+		return tags
+
+	def _count_public_tags(self):
 		Tag = frappe.qb.DocType("GP Tag Link")
 		labels = set()
 		for doctype in self.SEARCH_DOCTYPES:
@@ -120,9 +131,7 @@ class PublicGameplanSearch(GameplanSearch):
 					.distinct()
 					.run(pluck=True)
 				)
-		tags = {label: 0 for label in sorted(labels) if label}
-		frappe.cache.set_value(PUBLIC_TAGS_CACHE_KEY, tags, expires_in_sec=PUBLIC_TAGS_CACHE_SECONDS)
-		return tags
+		return {label: 0 for label in sorted(labels) if label}
 
 	def _public_results(self, results):
 		live_rows = self._live_rows(results)
