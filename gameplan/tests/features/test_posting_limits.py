@@ -97,6 +97,7 @@ class TestPostingLimits(GameplanTestCase):
 		self.reply(self.admin)
 		self.reply(self.admin)
 		self.assertEqual(self.wait(user=self.admin), 0)
+		self.assertFalse(frappe.db.exists("GP Posting Event", {"user": self.admin.name}))
 
 	def test_held_submissions_deduplicate_and_publication_never_charges_twice(self):
 		self.configure(replies_hour=1)

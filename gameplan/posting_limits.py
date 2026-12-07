@@ -86,11 +86,12 @@ def status(kind: str):
 def record(doc, method=None):
 	kind = kind_for(doc)
 	publication = publishing_submission.get()
-	if not kind or (publication and publication[0] is doc):
+	if not kind or (publication and publication[0] is doc) or gameplan.is_admin():
 		return
 	user = frappe.session.user
-	# Share the account-first lock order with approvals and slow mode.
-	frappe.db.get_value("User", user, "name", for_update=True)
+	if policy()["enabled"]:
+		# Share the account-first lock order with approvals and slow mode.
+		frappe.db.get_value("User", user, "name", for_update=True)
 	wait = allowance(kind, for_update=True)
 	if wait["retry_after"]:
 		if kind == "reply":
