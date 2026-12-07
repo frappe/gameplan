@@ -184,9 +184,6 @@ override_doctype_class = {"File": "gameplan.moderated_file.ModeratedFile"}
 # Hook on document methods and events
 
 doc_events = {
-	"Personal Data Deletion Request": {
-		"on_update": "gameplan.account_deletion.anonymise_on_confirmation",
-	},
 	"GP Team": {
 		"on_trash": [
 			"gameplan.approval_policy.delete_counters",
@@ -288,6 +285,7 @@ doc_events = {
 			"gameplan.gameplan.doctype.gp_user_profile.gp_user_profile.on_user_update",
 			"gameplan.site_settings.join_default_communities",
 		],
+		"after_rename": "gameplan.account_deletion.clear_deleted_account",
 	},
 }
 

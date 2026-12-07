@@ -19,31 +19,14 @@ def request_account_deletion():
 	frappe.get_doc(doctype=REQUEST, email=user).insert(ignore_permissions=True)
 
 
-def anonymise_on_confirmation(doc, method=None):
-	if doc.status != "Pending Approval" or not doc.has_value_changed("status"):
+def clear_deleted_account(doc, method, old_name, new_name, merge=False):
+	if not frappe.flags.in_personal_data_deletion:
 		return
-	frappe.enqueue(
-		anonymise,
-		queue="long",
-		timeout=3000,
-		enqueue_after_commit=True,
-		now=frappe.in_test,
-		request=doc.name,
-		profile=frappe.db.get_value("GP User Profile", {"user": doc.email}),
-	)
-
-
-def anonymise(request, profile=None):
-	frappe.set_user("Administrator")
-	doc = frappe.get_doc(REQUEST, request)
-	doc.validate_data_anonymization()
-	doc.disable_user()
-	doc._anonymize_data()
 	label = _("Deleted user")
-	frappe.db.set_value("User", doc.name, {"first_name": label, "last_name": "", "full_name": label})
+	frappe.db.set_value("User", new_name, {"first_name": label, "last_name": "", "full_name": label})
+	profile = frappe.db.get_value("GP User Profile", {"user": new_name})
 	if profile:
 		clear_profile(profile, label)
-	doc.notify_user_after_deletion()
 
 
 def clear_profile(name, label):

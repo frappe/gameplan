@@ -353,7 +353,7 @@ function goToProfileCustomize() {
 function confirmAccountDeletion() {
   dialog.danger({
     title: 'Delete your account?',
-    message: `We'll email ${sessionUser.name} a link. Your account is deleted as soon as you open it, and this can't be undone.`,
+    message: `We'll email ${sessionUser.name} a link to confirm. Once a site admin approves the request, your account is deleted, and this can't be undone.`,
     confirmLabel: 'Send link',
     onConfirm: async () => {
       try {

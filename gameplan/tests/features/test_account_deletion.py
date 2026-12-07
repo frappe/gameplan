@@ -28,6 +28,11 @@ class TestAccountDeletion(GameplanTestCase):
 			request.save(ignore_permissions=True)
 		return request.reload()
 
+	def approve(self, request):
+		with self.as_user("Administrator"):
+			request.trigger_data_deletion()
+		return request.reload()
+
 	def test_member_gets_a_verification_request(self):
 		self.assertEqual(self.request(self.member).status, "Pending Verification")
 
@@ -44,11 +49,19 @@ class TestAccountDeletion(GameplanTestCase):
 		with self.as_user("Guest"):
 			self.assertRaises(frappe.PermissionError, request_account_deletion)
 
-	def test_confirming_deletes_and_anonymises_at_once(self):
+	def test_confirming_waits_for_an_admin(self):
+		email = self.member.name
+		profile = frappe.db.get_value("GP User Profile", {"user": email})
+		request = self.confirm(self.request(self.member))
+		self.assertEqual(request.status, "Pending Approval")
+		self.assertTrue(frappe.db.get_value("User", email, "enabled"))
+		self.assertEqual(frappe.db.get_value("GP User Profile", profile, "user"), email)
+
+	def test_approval_deletes_and_anonymises(self):
 		email = self.member.name
 		profile = frappe.db.get_value("GP User Profile", {"user": email})
 		frappe.db.set_value("GP User Profile", profile, "bio", "Something personal")
-		request = self.confirm(self.request(self.member))
+		request = self.approve(self.confirm(self.request(self.member)))
 		self.assertEqual(request.status, "Deleted")
 		self.assertFalse(frappe.db.exists("User", email))
 		self.assertFalse(frappe.db.exists("GP User Profile", profile))
@@ -61,7 +74,13 @@ class TestAccountDeletion(GameplanTestCase):
 		space = create_space("Deletion Space", community)
 		with self.as_user(self.member):
 			discussion = create_discussion("Still here", space, content="<p>Keep me</p>")
-		request = self.confirm(self.request(self.member))
+		request = self.approve(self.confirm(self.request(self.member)))
 		kept = frappe.get_doc("GP Discussion", discussion.name)
 		self.assertEqual((kept.owner, kept.title), (request.name, "Still here"))
 		self.assertIn("Keep me", kept.content)
+
+	def test_renaming_an_account_keeps_its_profile(self):
+		profile = frappe.db.get_value("GP User Profile", {"user": self.member.name})
+		frappe.rename_doc("User", self.member.name, "renamed@example.com", force=True, show_alert=False)
+		self.assertEqual(frappe.db.get_value("GP User Profile", profile, "user"), "renamed@example.com")
+		self.assertNotEqual(frappe.db.get_value("User", "renamed@example.com", "full_name"), "Deleted user")
