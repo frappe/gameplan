@@ -18,7 +18,12 @@ import { isFeedType, type FeedType } from './data/discussionFeeds'
 import { currentShowAllDiscussions } from './data/sidebarPreferences'
 import { tasksAndPagesEnabled } from './data/tasksAndPages'
 import { settingsBackgroundPath } from './components/Settings'
-import { isAnonymousVisitor, loginUrl, publicAccessEnabled } from './utils/publicAccess'
+import {
+  isAnonymousVisitor,
+  isPublicVisitor,
+  loginUrl,
+  publicAccessEnabled,
+} from './utils/publicAccess'
 import {
   isLeavingOverlay,
   isSettingsRoute,
@@ -921,8 +926,7 @@ async function resolveRoute(
   }
 
   if (['/', '/community'].includes(to.path)) {
-    if (to.path === '/' && isAnonymousVisitor() && publicAccessEnabled())
-      return { name: 'AllDiscussions' }
+    if (to.path === '/' && isPublicVisitor()) return { name: 'AllDiscussions' }
     return getHomeRoute()
   }
 
