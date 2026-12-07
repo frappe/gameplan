@@ -57,7 +57,10 @@
                 Clear All
               </Button>
               <Button
-                v-if="(activeFilters[type]?.length ?? 0) < selectAllValues[type].length"
+                v-if="
+                  (activeFilters[type]?.length ?? 0) < selectAllValues[type].length &&
+                  selectAllValues[type].length <= maxFilterValues
+                "
                 variant="ghost"
                 size="sm"
                 class="ms-auto"
@@ -560,6 +563,9 @@ const searchInput = useTemplateRef<typeof TextInput>('searchInput')
 // Composables and External Data
 const router = useRouter()
 const publicVisitor = computed(() => isPublicVisitor())
+const maxFilterValues = computed(() =>
+  publicVisitor.value || useSessionUser().isGuest ? 20 : Infinity,
+)
 const route = useRoute()
 const groupedSpaces = useGroupedSpaceOptions()
 const visibleSearchResults = computed(() => {
