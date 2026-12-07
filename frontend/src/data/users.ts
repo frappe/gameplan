@@ -1,5 +1,5 @@
 import { computed, reactive, readonly, ref, watch } from 'vue'
-import { call, useCall } from 'frappe-ui'
+import { call, frappeRequest, useCall } from 'frappe-ui'
 import { del, get, update } from 'idb-keyval'
 import { cacheFor } from './offline/cache'
 import { isNetworkError, onReconnect } from './online'
@@ -413,7 +413,11 @@ function applyPublicProfiles(profiles: PublicProfile[]) {
 }
 
 async function searchPublicAuthors(query: string) {
-  const profiles = await call<PublicProfile[]>('gameplan.public_search.authors', { query })
+  const profiles = await frappeRequest<PublicProfile[]>({
+    url: 'gameplan.public_search.authors',
+    method: 'GET',
+    params: { query },
+  })
   return applyPublicProfiles(profiles)
 }
 
