@@ -41,6 +41,13 @@ class TestAccountDeletion(GameplanTestCase):
 		self.request(self.member)
 		self.assertEqual(frappe.db.count(REQUEST, {"email": self.member.name}), 1)
 
+	def test_asking_again_while_waiting_for_approval_says_so(self):
+		self.confirm(self.request(self.member))
+		frappe.sendmail.reset_mock()
+		with self.as_user(self.member):
+			self.assertRaises(frappe.ValidationError, request_account_deletion)
+		frappe.sendmail.assert_not_called()
+
 	def test_busy_accounts_can_delete_too(self):
 		frappe.db.set_value("GP User Profile", {"user": self.member.name}, "discussions_count", 500)
 		self.assertEqual(self.request(self.member).status, "Pending Verification")

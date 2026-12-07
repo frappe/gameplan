@@ -13,9 +13,13 @@ def request_account_deletion():
 	user = frappe.session.user
 	if user in ("Guest", "Administrator"):
 		frappe.throw(_("This account can't be deleted"), frappe.PermissionError)
-	existing = frappe.db.get_value(REQUEST, {"email": user, "status": ("in", OPEN_STATUSES)})
+	existing = frappe.db.get_value(
+		REQUEST, {"email": user, "status": ("in", OPEN_STATUSES)}, ["name", "status"], as_dict=True
+	)
+	if existing and existing.status == "Pending Approval":
+		frappe.throw(_("You already confirmed. A site admin will review your request soon."))
 	if existing:
-		frappe.get_doc(REQUEST, existing).send_verification_mail()
+		frappe.get_doc(REQUEST, existing.name).send_verification_mail()
 		return
 	frappe.get_doc(doctype=REQUEST, email=user).insert(ignore_permissions=True)
 
