@@ -1,6 +1,7 @@
 import frappe
 from frappe import _
 from frappe.model.naming import append_number_if_name_exists
+from frappe.model.rename_doc import rename_doc
 
 REQUEST = "Personal Data Deletion Request"
 OPEN_STATUSES = ("Pending Verification", "Pending Approval")
@@ -45,4 +46,4 @@ def clear_profile(name, label):
 	profile.flags.ignore_profile_ownership = True
 	profile.save(ignore_permissions=True)
 	new_name = append_number_if_name_exists("GP User Profile", "deleted-user")
-	frappe.rename_doc("GP User Profile", name, new_name, force=True, show_alert=False)
+	rename_doc("GP User Profile", name, new_name, force=True, show_alert=False, ignore_permissions=True)

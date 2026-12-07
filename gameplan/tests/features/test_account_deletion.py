@@ -9,7 +9,7 @@ import frappe
 
 from gameplan.account_deletion import REQUEST, request_account_deletion
 from gameplan.tests.base import GameplanTestCase
-from gameplan.tests.fixtures import create_community, create_discussion, create_space
+from gameplan.tests.fixtures import create_community, create_discussion, create_space, create_user
 
 
 class TestAccountDeletion(GameplanTestCase):
@@ -28,8 +28,8 @@ class TestAccountDeletion(GameplanTestCase):
 			request.save(ignore_permissions=True)
 		return request.reload()
 
-	def approve(self, request):
-		with self.as_user("Administrator"):
+	def approve(self, request, approver="Administrator"):
+		with self.as_user(approver):
 			request.trigger_data_deletion()
 		return request.reload()
 
@@ -68,6 +68,15 @@ class TestAccountDeletion(GameplanTestCase):
 		cleared = frappe.get_doc("GP User Profile", {"user": request.name})
 		self.assertEqual((cleared.full_name, cleared.bio, cleared.enabled), ("Deleted user", "", 0))
 		self.assertEqual(frappe.db.get_value("User", request.name, "full_name"), "Deleted user")
+
+	def test_any_system_manager_can_approve(self):
+		email = self.member.name
+		approver = create_user("deletion-approver@example.com", "Approver", "System Manager")
+		request = self.approve(self.confirm(self.request(self.member)), approver)
+		self.assertEqual(request.status, "Deleted")
+		self.assertFalse(frappe.db.exists("User", email))
+		cleared = frappe.db.get_value("GP User Profile", {"user": request.name}, "full_name")
+		self.assertEqual(cleared, "Deleted user")
 
 	def test_posts_stay_under_the_deleted_account(self):
 		community = create_community("Deletion Community", members=[self.member])
