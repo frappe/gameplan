@@ -22,8 +22,7 @@ from gameplan.search_sqlite import GameplanSearch, content_fingerprint
 from gameplan.visibility import anonymous_readable_criterion
 
 PUBLIC_SEARCH_DOCTYPES = ("GP Discussion", "GP Comment")
-PUBLIC_SEARCH_FILTERS = frozenset({"project", "team", "doctype", "owner", "tags"})
-SEARCH_FILTERS = PUBLIC_SEARCH_FILTERS
+SEARCH_FILTERS = frozenset({"project", "team", "doctype", "owner", "tags"})
 MAX_QUERY_LENGTH = 200
 MAX_QUERY_WORDS = 12
 MAX_FILTER_VALUES = 20
@@ -364,8 +363,7 @@ def validate_search_filters(filters, *, anonymous=False, bounded=False):
 			frappe.throw("Search filters must be a JSON object.")
 	if not isinstance(filters, dict):
 		frappe.throw("Search filters must be an object.")
-	allowed = PUBLIC_SEARCH_FILTERS if anonymous else SEARCH_FILTERS
-	if set(filters) - allowed:
+	if set(filters) - SEARCH_FILTERS:
 		frappe.throw(
 			"Search contains an unsupported filter.",
 			frappe.PermissionError if anonymous or bounded else frappe.ValidationError,
