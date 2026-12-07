@@ -139,6 +139,19 @@ class TestInviting(SiteSettingsTestCase):
 			self.assertEqual(self.invite("by-member@invite.test")["invited"], ["by-member@invite.test"])
 			self.assertRaises(frappe.PermissionError, self.invite, "as-admin@invite.test", "Gameplan Admin")
 
+	def test_only_an_admins_invite_gives_an_existing_account_access_at_once(self):
+		self.configure(invite_role="All members")
+		account = create_user("existing@invite.test", "Existing Account")
+		with self.as_user(self.member):
+			result = self.invite(account.name)
+		self.assertEqual((result["invited"], result["granted"]), ([account.name], []))
+		self.assertNotIn("Gameplan Member", frappe.get_roles(account.name))
+
+		other = create_user("other-existing@invite.test", "Other Account")
+		with self.as_user(self.admin):
+			self.assertEqual(self.invite(other.name)["granted"], [other.name])
+		self.assertIn("Gameplan Member", frappe.get_roles(other.name))
+
 	def test_community_admins_invite_when_allowed(self):
 		self.configure(invite_role="Community and site admins")
 		create_community("Inviting Community", admins=[self.second_member])

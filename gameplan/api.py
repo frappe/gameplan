@@ -447,7 +447,7 @@ def invite_by_email(emails: str, role: str, projects: list = None):
 		frappe.throw(_("Invalid role: {0}").format(role), frappe.ValidationError)
 	if role != "Gameplan Member" and not gameplan.is_admin():
 		frappe.throw(_("Only admins can invite with this role"), frappe.PermissionError)
-	return _invite_by_email(emails, role, projects)
+	return _invite_by_email(emails, role, projects, grant_existing=gameplan.is_admin())
 
 
 @frappe.whitelist(methods=["POST"])
@@ -485,7 +485,7 @@ def disable_user(user: str):
 	return user
 
 
-def _invite_by_email(emails: str, role: str, projects: list = None) -> dict:
+def _invite_by_email(emails: str, role: str, projects: list = None, grant_existing: bool = True) -> dict:
 	"""Core invite logic, callable from trusted server code (e.g. onboarding).
 
 	The public invite_by_email wrapper adds the permission gate + role allowlist; this
@@ -497,7 +497,8 @@ def _invite_by_email(emails: str, role: str, projects: list = None) -> dict:
 
 	An enabled account with no Gameplan role: grant the role now. The email link would
 	create nothing and set no password, and an OAuth account (which is how people reach
-	this state) would be sent to /update-password for no reason.
+	this state) would be sent to /update-password for no reason. With `grant_existing`
+	off, as for a non-admin's invite, they get the invitation email and accept it.
 
 	Returns the three buckets so the caller can tell the admin what happened.
 	"""
@@ -524,11 +525,12 @@ def _invite_by_email(emails: str, role: str, projects: list = None) -> dict:
 		to_invite = set(email_list) - set(already_in_gameplan) - set(existing_invites)
 
 	accounts = existing_accounts(to_invite)
-	grantable = {email for email, enabled in accounts.items() if enabled}
+	enabled_accounts = {email for email, enabled in accounts.items() if enabled}
 	# A disabled account is neither granted nor invited. The role would change nothing
 	# while the account cannot sign in, and mailing it an invite link is worse: accept()
 	# would hand the role to an account someone deliberately switched off.
-	to_invite -= set(accounts) - grantable
+	to_invite -= set(accounts) - enabled_accounts
+	grantable = enabled_accounts if grant_existing else set()
 
 	result["skipped"] = sorted(set(email_list) - to_invite)
 	if projects:
