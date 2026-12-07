@@ -2,6 +2,7 @@
 # For license information, please see license.txt
 
 import frappe
+from frappe import _
 from frappe.model.document import Document
 from frappe.utils import get_user_by_email, sha256_hash
 
@@ -12,6 +13,10 @@ from gameplan.gameplan.doctype.gp_team.gp_team import get_public_team_names
 class GPInvitation(Document):
 	def before_insert(self):
 		frappe.utils.validate_email_address(self.email, True)
+		if frappe.db.exists(
+			"User", {"email": self.email.strip().lower(), "name": ("in", frappe.STANDARD_USERS)}
+		):
+			frappe.throw(_("Standard users can't be invited: {0}").format(self.email))
 		if self.role == "Gameplan Guest" and not (self.teams or self.projects):
 			frappe.throw("Project is required to invite as Guest")
 
