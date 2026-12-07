@@ -415,10 +415,8 @@ def public_profiles(handles) -> list[dict]:
 	]
 
 
-def public_authors(users) -> set:
-	"""Find accounts credited on public discussions, comments or polls in three queries."""
-	if not users:
-		return set()
+def public_post_credits():
+	"""The discussion credit columns, and the comment and poll tables, of public posts."""
 	Project = frappe.qb.DocType("GP Project")
 	Discussion = frappe.qb.DocType("GP Discussion")
 	Comment = frappe.qb.DocType("GP Comment")
@@ -428,24 +426,45 @@ def public_authors(users) -> set:
 	public_discussions = (
 		frappe.qb.from_(Discussion).select(Discussion.name).where(Discussion.project.isin(public_spaces))
 	)
-
-	found = set()
-	columns = (Discussion.owner, Discussion.last_post_by, Discussion.closed_by, Discussion.pinned_by)
-	rows = (
-		frappe.qb.from_(Discussion)
-		.select(*columns)
-		.distinct()
-		.where(Discussion.project.isin(public_spaces))
-		.where(Criterion.any(column.isin(users) for column in columns))
-	).run()
-	found.update(user for row in rows for user in row if user in users)
-	for table, parent in (
+	discussions = (
+		Discussion,
+		(Discussion.owner, Discussion.last_post_by, Discussion.closed_by, Discussion.pinned_by),
+		Discussion.project.isin(public_spaces),
+	)
+	others = (
 		(
 			Comment,
 			(Comment.reference_doctype == "GP Discussion") & Comment.reference_name.isin(public_discussions),
 		),
 		(Poll, Poll.discussion.isin(public_discussions)),
-	):
+	)
+	return discussions, others
+
+
+def public_author_criterion(user):
+	"""Match `user` against accounts credited on public discussions, comments or polls."""
+	(Discussion, columns, public), others = public_post_credits()
+	credited = [frappe.qb.from_(Discussion).select(column).where(public) for column in columns]
+	credited += [frappe.qb.from_(table).select(table.owner).where(parent) for table, parent in others]
+	return Criterion.any(user.isin(query) for query in credited)
+
+
+def public_authors(users) -> set:
+	"""Find accounts credited on public discussions, comments or polls in three queries."""
+	if not users:
+		return set()
+	(Discussion, columns, public), others = public_post_credits()
+
+	found = set()
+	rows = (
+		frappe.qb.from_(Discussion)
+		.select(*columns)
+		.distinct()
+		.where(public)
+		.where(Criterion.any(column.isin(users) for column in columns))
+	).run()
+	found.update(user for row in rows for user in row if user in users)
+	for table, parent in others:
 		found.update(
 			frappe.qb.from_(table)
 			.select(table.owner)

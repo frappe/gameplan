@@ -12,7 +12,12 @@ from frappe.search.sqlite_search import MAX_SEARCH_RESULTS
 
 import gameplan
 from gameplan.public_access import public_access_enabled
-from gameplan.public_payload import handles_for, looks_like_user_id, public_profiles
+from gameplan.public_payload import (
+	handles_for,
+	looks_like_user_id,
+	public_author_criterion,
+	public_profiles,
+)
 from gameplan.search_sqlite import GameplanSearch, content_fingerprint
 from gameplan.visibility import anonymous_readable_criterion
 
@@ -333,12 +338,15 @@ def authors(query: str = ""):
 	if len(query) < 2 or len(query) > 140:
 		return []
 	pattern = "%{}%".format(query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_"))
-	handles = frappe.get_all(
-		"GP User Profile",
-		filters={"enabled": 1},
-		or_filters={"full_name": ["like", pattern], "name": ["like", pattern]},
-		pluck="name",
-		limit=MAX_AUTHOR_CANDIDATES,
+	Profile = frappe.qb.DocType("GP User Profile")
+	handles = (
+		frappe.qb.from_(Profile)
+		.select(Profile.name)
+		.where(Profile.enabled == 1)
+		.where(Profile.full_name.like(pattern) | Profile.name.like(pattern))
+		.where(public_author_criterion(Profile.user))
+		.limit(MAX_AUTHOR_CANDIDATES)
+		.run(pluck=True)
 	)
 	return public_profiles(handles)[:MAX_AUTHOR_RESULTS]
 

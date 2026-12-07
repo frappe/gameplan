@@ -231,6 +231,26 @@ class TestPublicSearch(IsolatedSearchIndex, GameplanTestCase):
 		self.assertNotIn(self.member.name, json.dumps(found))
 		self.assertNotIn("user", found[0])
 
+	def test_author_search_finds_a_public_author_behind_more_non_public_matches_than_the_limit(self):
+		handle, full_name = frappe.db.get_value(
+			"GP User Profile", {"user": self.member.name}, ["name", "full_name"]
+		)
+		newer = frappe.utils.add_days(frappe.utils.now(), 1)
+		for index in range(3):
+			frappe.get_doc(
+				doctype="GP User Profile",
+				name=f"not-public-{index}-{handle}",
+				user=f"not-public-{index}@example.com",
+				full_name=f"{full_name} {index}",
+				enabled=1,
+				creation=newer,
+				modified=newer,
+			).db_insert()
+		with patch("gameplan.public_search.MAX_AUTHOR_CANDIDATES", 2), self.as_user("Guest"):
+			found = public_authors(full_name)
+		self.assertIn(handle, [row["handle"] for row in found])
+		self.assertFalse([row for row in found if row["handle"].startswith("not-public-")])
+
 	def test_malformed_and_large_filters_are_refused(self):
 		for filters in (
 			"not json",
