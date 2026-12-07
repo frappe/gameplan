@@ -415,37 +415,36 @@ def public_profiles(handles) -> list[dict]:
 	]
 
 
-def public_post_credits():
-	"""The discussion credit columns, and the comment and poll tables, of public posts."""
+def public_spaces_and_discussions():
+	"""Subqueries naming the public Spaces and the discussions in them."""
 	Project = frappe.qb.DocType("GP Project")
 	Discussion = frappe.qb.DocType("GP Discussion")
-	Comment = frappe.qb.DocType("GP Comment")
-	Poll = frappe.qb.DocType("GP Poll")
-
 	public_spaces = frappe.qb.from_(Project).select(Project.name).where(Project.is_anonymous_readable == 1)
 	public_discussions = (
 		frappe.qb.from_(Discussion).select(Discussion.name).where(Discussion.project.isin(public_spaces))
 	)
-	discussions = (
-		Discussion,
-		(Discussion.owner, Discussion.last_post_by, Discussion.closed_by, Discussion.pinned_by),
-		Discussion.project.isin(public_spaces),
-	)
-	others = (
-		(
-			Comment,
-			(Comment.reference_doctype == "GP Discussion") & Comment.reference_name.isin(public_discussions),
-		),
-		(Poll, Poll.discussion.isin(public_discussions)),
-	)
-	return discussions, others
+	return public_spaces, public_discussions
 
 
 def public_author_criterion(user):
 	"""Match `user` against accounts credited on public discussions, comments or polls."""
-	(Discussion, columns, public), others = public_post_credits()
-	credited = [frappe.qb.from_(Discussion).select(column).where(public) for column in columns]
-	credited += [frappe.qb.from_(table).select(table.owner).where(parent) for table, parent in others]
+	Discussion = frappe.qb.DocType("GP Discussion")
+	Comment = frappe.qb.DocType("GP Comment")
+	Poll = frappe.qb.DocType("GP Poll")
+	public_spaces, public_discussions = public_spaces_and_discussions()
+
+	credited = [
+		frappe.qb.from_(Discussion).select(column).where(Discussion.project.isin(public_spaces))
+		for column in (Discussion.owner, Discussion.last_post_by, Discussion.closed_by, Discussion.pinned_by)
+	]
+	credited += [
+		frappe.qb.from_(Comment)
+		.select(Comment.owner)
+		.where(
+			(Comment.reference_doctype == "GP Discussion") & Comment.reference_name.isin(public_discussions)
+		),
+		frappe.qb.from_(Poll).select(Poll.owner).where(Poll.discussion.isin(public_discussions)),
+	]
 	return Criterion.any(user.isin(query) for query in credited)
 
 
@@ -453,18 +452,28 @@ def public_authors(users) -> set:
 	"""Find accounts credited on public discussions, comments or polls in three queries."""
 	if not users:
 		return set()
-	(Discussion, columns, public), others = public_post_credits()
+	Discussion = frappe.qb.DocType("GP Discussion")
+	Comment = frappe.qb.DocType("GP Comment")
+	Poll = frappe.qb.DocType("GP Poll")
+	public_spaces, public_discussions = public_spaces_and_discussions()
 
 	found = set()
+	columns = (Discussion.owner, Discussion.last_post_by, Discussion.closed_by, Discussion.pinned_by)
 	rows = (
 		frappe.qb.from_(Discussion)
 		.select(*columns)
 		.distinct()
-		.where(public)
+		.where(Discussion.project.isin(public_spaces))
 		.where(Criterion.any(column.isin(users) for column in columns))
 	).run()
 	found.update(user for row in rows for user in row if user in users)
-	for table, parent in others:
+	for table, parent in (
+		(
+			Comment,
+			(Comment.reference_doctype == "GP Discussion") & Comment.reference_name.isin(public_discussions),
+		),
+		(Poll, Poll.discussion.isin(public_discussions)),
+	):
 		found.update(
 			frappe.qb.from_(table)
 			.select(table.owner)
