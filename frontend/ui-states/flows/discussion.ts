@@ -287,7 +287,7 @@ export const discussion = defineFlow<Event>({
       await expect(scene.page.getByRole('button', { name: 'Re-open' })).toBeVisible()
     },
     async DELETE(scene) {
-      await scene.page.getByRole('menuitem', { name: 'Delete' }).click()
+      await scene.page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
       await expect(
         scene.page.getByRole('dialog').getByText('Delete this discussion?'),
       ).toBeVisible()

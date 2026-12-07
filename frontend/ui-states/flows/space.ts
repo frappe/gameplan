@@ -143,7 +143,7 @@ async function openMenu(scene: Scene) {
 }
 
 async function pick(scene: Scene, label: string) {
-  await scene.page.getByRole('menuitem', { name: label }).click()
+  await scene.page.getByRole('menuitem', { name: label, exact: true }).click()
 }
 
 function dialog(scene: Scene) {
@@ -182,7 +182,7 @@ export const space = defineFlow<Event>({
     },
     async OPEN_MENU(scene) {
       await openMenu(scene)
-      await expect(scene.page.getByRole('menuitem', { name: 'Archive' })).toBeVisible()
+      await expect(scene.page.getByRole('menuitem', { name: 'Archive', exact: true })).toBeVisible()
       await expect(
         scene.page.getByRole('menuitem', { name: /Join space|Leave space/ }),
       ).toHaveCount(0)
