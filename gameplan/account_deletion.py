@@ -9,7 +9,10 @@ OPEN_STATUSES = ("Pending Verification", "Pending Approval")
 
 @frappe.whitelist(methods=["POST"])
 def request_account_deletion():
-	"""Email the signed-in member a link that deletes and anonymises their account."""
+	"""Email the signed-in member a link to confirm deleting their account.
+
+	Once they confirm, a site admin approves, then the account is deleted and anonymised.
+	"""
 	user = frappe.session.user
 	if user in ("Guest", "Administrator"):
 		frappe.throw(_("This account can't be deleted"), frappe.PermissionError)
