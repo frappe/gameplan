@@ -6,7 +6,7 @@
 from contextlib import contextmanager
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from gameplan.tests.fixtures import _name, create_admin, create_guest, create_member
 from gameplan.tests.search_isolation import guard_real_index
@@ -17,7 +17,7 @@ def _restore_session_and_rollback():
 	frappe.db.rollback()
 
 
-class GameplanTestCase(FrappeTestCase):
+class GameplanTestCase(IntegrationTestCase):
 	"""Base test case wiring up the standard persona cast and permission helpers.
 
 	Personas (created fresh in every test, rolled back after it):
