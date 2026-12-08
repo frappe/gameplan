@@ -10,6 +10,7 @@ import {
 import { collapsibleExtensions } from './collapsible'
 import { footnoteExtensions } from './footnotes'
 import { gameplanSlashCommands } from './slashCommands'
+import { LinkEditingExtension } from './linkEditing'
 import { DiscussionCardExtension } from '@/components/DiscussionCard/discussion-card-extension'
 import { LinkCardExtension } from '@/components/LinkCard/link-card-extension'
 
@@ -42,6 +43,7 @@ export function richTextExtensions(opts: { suggestions?: boolean } = {}) {
     DiscussionCardExtension,
     LinkCardExtension,
     DiscussionLinkPasteExtension,
+    LinkEditingExtension,
     ...((opts.suggestions ?? true) ? [discussionLinkExtension(), mentionExtension()] : []),
   ]
 }
