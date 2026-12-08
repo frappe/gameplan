@@ -22,8 +22,8 @@ import pathlib
 
 import frappe
 from frappe.auth import CookieManager, LoginManager
-from frappe.tests.test_api import FrappeAPITestCase
 from frappe.tests import UnitTestCase
+from frappe.tests.test_api import FrappeAPITestCase
 from frappe.utils import get_test_client, set_request, sha256_hash, today
 
 import gameplan
