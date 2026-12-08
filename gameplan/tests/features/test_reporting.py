@@ -128,6 +128,41 @@ class TestReporting(GameplanTestCase):
 			self.decide(review, "Hide", expected_version=old)
 		self.assertEqual(frappe.db.get_value("GP Review", review, "status"), "Pending")
 
+	def test_edited_poll_blocks_a_stale_decision(self):
+		with self.as_user(self.member):
+			self.reply.content = (
+				'<div data-type="poll" data-poll-draft=\''
+				'{"title":"Question","options":[{"title":"Yes"},{"title":"No"}]}'
+				"'></div>"
+			)
+			self.reply.save()
+		review = self.review(self.report(self.reply))
+		with self.as_user(self.outsider):
+			old = detail(self.community.name, review)["current"]["version"]
+		with self.as_user(self.member):
+			poll = frappe.get_doc("GP Poll", {"comment": self.reply.name})
+			poll.options[0].title = "Changed choice"
+			poll.save()
+		with self.assertRaises(frappe.TimestampMismatchError):
+			self.decide(review, "Hide", expected_version=old)
+
+	def test_access_is_rechecked_when_the_decision_is_made(self):
+		review = self.review()
+		with self.as_user(self.outsider):
+			old = detail(self.community.name, review)["current"]["version"]
+
+		def decide_with_old_version():
+			with self.as_user(self.outsider), self.assertRaises(frappe.PermissionError):
+				resolve(self.community.name, review, "Hide", "", old)
+
+		self.community.set_member_moderator(self.outsider.name, 0)
+		decide_with_old_version()
+		self.community.set_member_moderator(self.outsider.name, 1)
+		self.discussion.reload()
+		self.discussion.move_to_project(create_space("Elsewhere", create_community("Elsewhere")).name)
+		decide_with_old_version()
+		self.assertEqual(frappe.db.get_value("GP Review", review, "status"), "Pending")
+
 	def test_private_space_and_community_moves_change_queue_and_detail_access(self):
 		review = self.review(self.report(self.reply))
 		private = create_space(
@@ -200,11 +235,16 @@ class TestReporting(GameplanTestCase):
 			with self.assertRaises(frappe.PermissionError):
 				doc.delete(ignore_permissions=True)
 		with self.assertRaises(frappe.ValidationError):
-			self.decide(review, note="")
+			self.decide(review, note="x" * 501)
 		with self.assertRaises(frappe.ValidationError):
 			self.decide(review, "Ban")
 		with self.as_user(self.second_member), self.assertRaises(frappe.ValidationError):
 			submit("User", self.member.name, "Spam")
+
+	def test_note_is_optional_even_when_the_post_is_hidden(self):
+		review = self.review(self.report())
+		self.decide(review, "Hide", note="")
+		self.assertEqual(frappe.db.get_value("GP Review", review, "decision_note"), "")
 
 	def test_quota_expires_and_queue_pages_omit_inaccessible_targets(self):
 		for index in range(42):

@@ -30,8 +30,7 @@ describe('Weighted auto-hide', () => {
       })
 
       // While auto-hide is off, the Reports page shows nothing about it.
-      cy.visit(`/g/community/${ids.community}/moderation`)
-      cy.contains('button', /^Reports$/).click()
+      cy.visit(`/g/moderation?community=${ids.community}&tab=review&queue=reports`)
       cy.contains('No pending reports').should('be.visible')
       cy.get('[data-testid="auto-hide-status"]').should('not.exist')
 
@@ -48,22 +47,22 @@ describe('Weighted auto-hide', () => {
       cy.visit(thread(ids))
       cy.contains('hidden after member reports and is waiting for review').should('be.visible')
 
-      cy.visit(`/g/community/${ids.community}/moderation`)
-      cy.contains('button', /^Reports$/).click()
+      cy.visit(`/g/moderation?community=${ids.community}&tab=review&queue=reports`)
       cy.get('[data-testid="auto-hide-status"]').should('contain.text', 'reports add up to 6')
       cy.get('[data-testid="moderation-row"]')
         .first()
         .should('contain.text', 'Welcome thread')
         .and('contain.text', 'Hidden automatically')
-        .contains('button', /^Review$/)
         .click()
       cy.get('[data-testid="report-weight"]')
         .should('contain.text', 'Report weight 6 of 6')
+        .and('contain.text', 'this report adds 3')
         .and('contain.text', 'hidden automatically')
       cy.get('[data-testid="review-content"]').should('contain.text', 'Welcome thread')
-      cy.get('[role="dialog"]').should('contain.text', 'Restore the post and close the review')
+      cy.get('[role="dialog"]').should('contain.text', 'Show the post again')
+      cy.get('[role="dialog"]').contains('button', 'Add note').click()
       cy.get('[role="dialog"] textarea').type('Not spam')
-      cy.get('[role="dialog"]').contains('button', 'Resolve review').click()
+      cy.get('[role="dialog"]').contains('button', 'Confirm').click()
       cy.contains('No pending reports').should('be.visible')
 
       cy.visit(`/g/community/${ids.community}/moderation?tab=history`)
@@ -96,11 +95,8 @@ describe('Weighted auto-hide', () => {
         threshold: 30,
       })
 
-      cy.visit(`/g/community/${ids.community}/moderation`)
-      cy.contains('button', /^Reports$/).click()
-      cy.get('[data-testid="moderation-row"]')
-        .contains('button', /^Review$/)
-        .click()
+      cy.visit(`/g/moderation?community=${ids.community}&tab=review&queue=reports`)
+      cy.get('[data-testid="moderation-row"]').first().click()
       cy.get('[aria-label="Reporter feedback"]').should('be.visible')
       cy.get('[data-testid="report-weight"]').should('not.exist')
       cy.get('[role="dialog"]').should('not.contain.text', 'auto-hide')

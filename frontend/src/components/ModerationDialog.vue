@@ -1,5 +1,5 @@
 <template>
-  <Dialog v-model:open="open" :title="title" size="6xl" bare :dismissible="!busy">
+  <Dialog v-model:open="open" :title="title" :size="size || '6xl'" bare :dismissible="!busy">
     <div
       class="moderation-review-dialog flex h-[48rem] max-h-[calc(100dvh-2rem)] flex-col text-ink-gray-9"
     >
@@ -7,9 +7,12 @@
         class="flex shrink-0 items-center justify-between gap-4 border-b border-outline-gray-2 px-5 py-4"
       >
         <DialogTitle as="h2" class="text-xl-semibold">{{ title }}</DialogTitle>
-        <Button variant="ghost" aria-label="Close review" :disabled="busy" @click="open = false"
-          ><span class="lucide-x size-4 text-ink-gray-9" aria-hidden="true"
-        /></Button>
+        <div class="flex items-center gap-3">
+          <slot name="header" />
+          <Button variant="ghost" aria-label="Close review" :disabled="busy" @click="open = false"
+            ><span class="lucide-x size-4 text-ink-gray-9" aria-hidden="true"
+          /></Button>
+        </div>
       </header>
       <div class="flex min-h-0 flex-1 flex-col md:flex-row">
         <aside
@@ -47,7 +50,12 @@
 import { nextTick, ref, watch } from 'vue'
 import { Button, Dialog, ScrollArea } from 'frappe-ui'
 import { DialogTitle } from 'reka-ui'
-const props = defineProps<{ title: string; busy?: boolean; contentKey?: string }>()
+const props = defineProps<{
+  title: string
+  busy?: boolean
+  contentKey?: string
+  size?: '5xl'
+}>()
 const open = defineModel<boolean>('open', { default: false })
 const content = ref<{ viewportElement: HTMLElement | null } | null>(null)
 watch([open, () => props.contentKey], async () => {

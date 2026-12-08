@@ -9,7 +9,7 @@
     <!-- Nothing about auto-hide shows while a Community has it off. -->
     <p
       v-if="autoHide?.enabled"
-      class="pb-3 text-p-sm text-ink-gray-6"
+      class="border-b border-outline-gray-1 p-3 text-p-sm text-ink-gray-6"
       data-testid="auto-hide-status"
     >
       <template v-if="autoHide.enabled && autoHide.levels_enabled">
@@ -19,7 +19,10 @@
       <template v-else>Auto-hide is paused while trust levels are off.</template>
       <template v-if="!autoHide.can_edit"> Community admins change it.</template>
     </p>
-    <div v-if="status === 'Pending' && items.length" class="flex h-11 items-center gap-3 px-3">
+    <div
+      v-if="status === 'Pending' && items.length"
+      class="flex h-13 items-center gap-3 border-b border-outline-gray-1 px-3"
+    >
       <div class="flex w-5 shrink-0 justify-center">
         <Checkbox
           size="sm"
@@ -35,7 +38,7 @@
       }}</span>
       <template v-if="selected.size">
         <Button variant="ghost" @click="selected.clear()">Clear selection</Button>
-        <Button variant="solid" @click="showBulk = true">Review selected</Button>
+        <Button variant="solid" @click="reviewSelected">Review selected</Button>
       </template>
     </div>
     <ErrorMessage
@@ -43,8 +46,8 @@
       class="py-3"
       :message="extractServerMessage(error) || 'Could not load reports'"
     />
-    <p v-if="loading" role="status" class="py-6 text-base text-ink-gray-5">Loading reports…</p>
-    <div v-else-if="items.length" class="border-t border-outline-gray-1">
+    <p v-if="loading" role="status" class="p-3 text-base text-ink-gray-5">Loading reports…</p>
+    <div v-else-if="items.length">
       <ModerationRow
         v-for="item in items"
         :key="item.name"
@@ -60,10 +63,10 @@
               size="sm"
               :model-value="selected.has(item.name)"
               :disabled="selected.size >= 50 && !selected.has(item.name)"
-              :aria-label="`Select ${item.reference_doctype === 'GP Comment' ? 'reply' : 'discussion'} #${
-                item.reference_name
-              }`"
-              @update:model-value="toggleSelection(item.name, $event)"
+              :aria-label="`Select ${
+                item.reference_doctype === 'GP Comment' ? 'reply' : 'discussion'
+              } #${item.reference_name}`"
+              @update:model-value="toggleSelection(item, $event)"
             />
           </span>
         </template>
@@ -112,7 +115,8 @@
         </template>
       </ModerationRow>
     </div>
-    <ModerationEmpty
+    <EmptyStateBox
+      class="mt-3"
       v-else-if="!error"
       icon="lucide-flag"
       :title="`No ${status.toLowerCase()} reports`"
@@ -124,121 +128,97 @@
       @previous="changePage(-40)"
       @next="changePage(40)"
     />
-    <BulkReportReview
-      :key="communityId"
-      v-model:open="showBulk"
-      :community-id="communityId"
-      :reviews="[...selected]"
-      @inspect="openReview"
-      @complete="bulkComplete"
-    />
   </template>
   <ModerationDialog
     v-model:open="showReview"
-    title="Review reports"
+    title="Review report"
+    size="5xl"
     :busy="resolving"
-    :content-key="`${view}-${selectedReport}-${details?.current.version}`"
+    :content-key="`${active}-${view}-${selectedReport}-${details?.current.version}`"
   >
-    <template v-if="details" #sidebar>
-      <div class="flex flex-col gap-5">
-        <section
-          v-if="showWeights"
-          class="space-y-1"
-          aria-label="Report weight"
-          data-testid="report-weight"
-        >
-          <p class="text-base-semibold">
-            Report weight {{ details.review.report_weight || 0 }} of
-            {{ details.auto_hide.threshold }}
-          </p>
-          <p class="text-p-sm text-ink-gray-6">
-            <template v-if="details.review.auto_hidden && details.current.auto_hidden">
-              The post was hidden automatically and is waiting for your decision.
-            </template>
-            <template v-else-if="details.review.auto_hidden">
-              The post was hidden automatically.
-            </template>
-            <template v-else>Spam and Abuse reports add their reporter's weight.</template>
-          </p>
-        </section>
-        <Select
-          v-if="details.reports.length > 1"
-          v-model="selectedReport"
-          label="Report"
-          :options="reportOptions"
-          @update:model-value="view = 'current'"
+    <template v-if="queue.length > 1" #header>
+      <div class="flex items-center gap-1">
+        <Button
+          variant="ghost"
+          icon="lucide-chevron-left"
+          label="Previous selected review"
+          :disabled="resolving || queuePosition === 0"
+          @click="stepQueue(-1)"
         />
-        <section
-          v-if="activeReport"
-          class="rounded-5 border border-outline-gray-3 bg-surface-gray-2 p-4"
-          aria-label="Reporter feedback"
-        >
-          <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-            <p class="text-base-semibold">{{ activeReport.reason }}</p>
-            <p class="text-p-sm text-ink-gray-6">
-              {{
-                activeReport.automatic_rule ? 'Watched word' : useUser(activeReport.owner).full_name
-              }}
-              ·
-              <time :title="dayjsLocal(activeReport.creation).format('D MMM YYYY [at] h:mm A')">{{
-                dayjsLocal(activeReport.creation).format('D MMM YYYY')
-              }}</time>
-              <span
-                v-if="showWeights"
-                :title="activeReport.weight ? undefined : 'Does not count toward auto-hide'"
-              >
-                · {{ activeReport.weight ? `Weight ${activeReport.weight}` : 'No weight' }}</span
-              >
-            </p>
-          </div>
-          <p class="mt-3 whitespace-pre-wrap break-words text-base text-ink-gray-9">
-            {{ activeReport.note || 'No additional note.' }}
-          </p>
-        </section>
-        <div v-if="reportStart || details.has_more" class="flex gap-2">
-          <Button v-if="reportStart" @click="reportPage(-40)">Previous reports</Button>
-          <Button v-if="details.has_more" @click="reportPage(40)">More reports</Button>
-        </div>
-      </div>
-    </template>
-    <template v-if="details" #decision>
-      <div class="flex flex-col gap-5">
-        <template v-if="details.review.status === 'Pending'">
-          <Select
-            v-model="decision"
-            label="Decision"
-            :disabled="resolving || evidenceLoading"
-            :options="decisionOptions"
-            :description="decisionText[decision]?.[1]"
-          />
-          <Textarea
-            v-model="note"
-            label="Decision note"
-            :maxlength="500"
-            required
-            :disabled="resolving"
-          />
-        </template>
-        <div v-else class="space-y-2 text-base">
-          <p class="text-base-medium">
-            {{ details.review.decision }} by {{ useUser(details.review.decided_by).full_name }}
-          </p>
-          <p class="whitespace-pre-wrap text-ink-gray-7">{{ details.review.decision_note }}</p>
-        </div>
+        <span class="text-p-sm text-ink-gray-6">{{ queuePosition + 1 }} of {{ queue.length }}</span>
+        <Button
+          variant="ghost"
+          icon="lucide-chevron-right"
+          label="Next selected review"
+          :disabled="resolving || queuePosition === queue.length - 1"
+          @click="stepQueue(1)"
+        />
       </div>
     </template>
     <template v-if="details">
-      <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
+      <div
+        v-if="activeReport"
+        class="-mx-5 mb-5 border-b border-outline-gray-2 px-5 pb-5 sm:-mx-6 sm:px-6"
+      >
         <p class="text-base text-ink-gray-6">
-          {{
-            view === 'reported'
-              ? 'Reported version'
-              : details.current.auto_hidden
-                ? 'Hidden post'
-                : 'Current post'
-          }}
+          <span class="text-base-medium text-ink-gray-9">{{
+            activeReport.automatic_rule ? 'A watched word' : useUser(activeReport.owner).full_name
+          }}</span>
+          {{ activeReport.automatic_rule ? 'flagged' : 'reported' }} a {{ contentKind }} by
+          <span class="text-base-medium text-ink-gray-9">{{
+            useUser(details.current.owner).full_name
+          }}</span>
           ·
-          {{ useUser(details.current.owner).full_name }}
+          <time :title="dayjsLocal(activeReport.creation).format('D MMM YYYY [at] h:mm A')">{{
+            dayjsLocal(activeReport.creation).format('D MMM YYYY')
+          }}</time>
+        </p>
+        <section class="mt-3 rounded-5 bg-surface-gray-2 px-4 py-3" aria-label="Reporter feedback">
+          <div class="flex min-h-7 items-center justify-between gap-3">
+            <p class="text-base-semibold">{{ activeReport.reason }}</p>
+            <div v-if="details.review.report_count > 1" class="flex items-center gap-1">
+              <Button
+                variant="ghost"
+                icon="lucide-chevron-left"
+                label="Previous report"
+                :disabled="resolving || evidenceLoading || reportPosition === 1"
+                @click="stepReport(-1)"
+              />
+              <span class="text-p-sm text-ink-gray-6"
+                >{{ reportPosition }} of {{ details.review.report_count }}</span
+              >
+              <Button
+                variant="ghost"
+                icon="lucide-chevron-right"
+                label="Next report"
+                :disabled="
+                  resolving || evidenceLoading || reportPosition === details.review.report_count
+                "
+                @click="stepReport(1)"
+              />
+            </div>
+          </div>
+          <p
+            v-if="activeReport.note"
+            class="mt-1 whitespace-pre-wrap break-words text-p-base text-ink-gray-8"
+          >
+            {{ activeReport.note }}
+          </p>
+          <p v-if="showWeights" class="mt-2 text-p-sm text-ink-gray-5" data-testid="report-weight">
+            Report weight {{ details.review.report_weight || 0 }} of
+            {{ details.auto_hide.threshold }} · this report adds
+            {{ activeReport.weight || 'nothing' }}
+            <template v-if="details.review.auto_hidden"> · hidden automatically</template>
+          </p>
+        </section>
+      </div>
+      <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <p class="w-full min-w-0 truncate text-base text-ink-gray-6 sm:w-auto sm:flex-1">
+          <template v-if="contentKind === 'reply'">In </template>
+          <CensoredText :text="shownTitle" />
+          <template v-if="view === 'current' && details.current.auto_hidden">
+            · Hidden post
+          </template>
         </p>
         <div class="flex gap-2">
           <Button
@@ -262,9 +242,6 @@
           >
         </div>
       </div>
-      <h3 class="mb-5 text-xl-semibold">
-        {{ view === 'reported' ? details.evidence?.reported_title : details.current.title }}
-      </h3>
       <p v-if="details.polls.length" class="mb-4 text-p-sm text-ink-gray-6">
         Poll previews show the current question and results.
       </p>
@@ -283,15 +260,51 @@
       :message="extractServerMessage(reviewError) || 'Could not review reports'"
     />
     <template #actions>
-      <Button v-if="reviewError" @click="loadReview()">Refresh review</Button>
-      <Button
-        v-if="details?.review.status === 'Pending'"
-        variant="solid"
-        :loading="resolving"
-        :disabled="!note.trim() || !decision || evidenceLoading"
-        @click="resolve"
-        >{{ decisionText[decision]?.[0] || 'Resolve review' }}</Button
-      >
+      <div v-if="details?.review.status === 'Pending'" class="flex w-full flex-col gap-3">
+        <Textarea
+          v-if="noteOpen"
+          v-model="note"
+          label="Note (optional)"
+          :maxlength="500"
+          :disabled="resolving"
+        />
+        <div class="flex items-center gap-2">
+          <Button
+            variant="ghost"
+            :icon-left="noteOpen ? 'lucide-x' : 'lucide-plus'"
+            :disabled="resolving"
+            @click="toggleNote"
+            >{{ noteOpen ? 'Remove note' : 'Add note' }}</Button
+          >
+          <span class="ms-auto hidden text-p-sm text-ink-gray-6 sm:inline">{{
+            decisionText[decision]?.[1]
+          }}</span>
+          <Button v-if="reviewError" @click="loadReview()">Refresh review</Button>
+          <Select
+            v-model="decision"
+            class="min-w-0 flex-1 sm:w-44 sm:flex-none"
+            aria-label="Decision"
+            :disabled="resolving || evidenceLoading"
+            :options="decisionOptions"
+          />
+          <Button
+            variant="solid"
+            :loading="resolving"
+            :disabled="!decision || evidenceLoading"
+            @click="resolve"
+            >Confirm</Button
+          >
+        </div>
+      </div>
+      <div v-else-if="details" class="w-full text-base">
+        <p class="text-base-medium">
+          {{ details.review.decision }} by {{ useUser(details.review.decided_by).full_name }}
+        </p>
+        <p v-if="details.review.decision_note" class="mt-1 whitespace-pre-wrap text-ink-gray-7">
+          {{ details.review.decision_note }}
+        </p>
+      </div>
+      <Button v-else-if="reviewError" @click="loadReview()">Refresh review</Button>
     </template>
   </ModerationDialog>
 </template>
@@ -310,7 +323,7 @@ import {
   call,
   dayjsLocal,
 } from 'frappe-ui'
-import ModerationEmpty from './moderation/ModerationEmpty.vue'
+import EmptyStateBox from './EmptyStateBox.vue'
 import ModerationPager from './moderation/ModerationPager.vue'
 import ModerationRow from './moderation/ModerationRow.vue'
 import ModerationDialog from './ModerationDialog.vue'
@@ -321,34 +334,35 @@ import { getCommunity } from '@/data/communities'
 import { ALL_COMMUNITIES, communityScope } from '@/data/moderationActivity'
 import { reloadDiscussionLists } from '@/data/discussions'
 import { extractServerMessage } from '@/utils'
-import BulkReportReview from './BulkReportReview.vue'
 import type { Review, ReviewDetails as Details } from '@/data/reporting'
 const props = defineProps<{ communityId: string; dialogOnly?: boolean }>()
 const emit = defineEmits<{ changed: [] }>()
 const showReview = ref(false)
 const isAll = computed(() => props.communityId === ALL_COMMUNITIES)
 const reviewCommunity = ref('')
-const selected = ref(new Set<string>())
-const showBulk = ref(false)
+const selected = ref(new Map<string, string>())
 const unselected = computed(() => items.value.filter((item) => !selected.value.has(item.name)))
 const pageHasSelection = computed(() => items.value.some((item) => selected.value.has(item.name)))
 const pageSelected = computed(() => items.value.length > 0 && unselected.value.length === 0)
 // The checkbox reports its value as a boolean, a number or nothing.
-function toggleSelection(name: string, checked: boolean | number | undefined) {
-  if (!checked) selected.value.delete(name)
-  else if (selected.value.size < 50) selected.value.add(name)
+function toggleSelection(item: Review, checked: boolean | number | undefined) {
+  if (!checked) selected.value.delete(item.name)
+  else if (selected.value.size < 50) select(item)
+}
+function select(item: Review) {
+  selected.value.set(item.name, item.community || props.communityId)
 }
 function rowClick(item: Review, event: MouseEvent) {
   const inSelectZone = (event.target as HTMLElement).closest('[data-select-zone]')
   if (status.value === 'Pending' && (selected.value.size || inSelectZone)) {
-    toggleSelection(item.name, !selected.value.has(item.name))
+    toggleSelection(item, !selected.value.has(item.name))
   } else {
     openReview(item)
   }
 }
 function selectPage() {
   if (selected.value.size + unselected.value.length > 50) return
-  for (const item of items.value) selected.value.add(item.name)
+  for (const item of items.value) select(item)
 }
 function togglePageSelection() {
   if (pageSelected.value) {
@@ -356,12 +370,6 @@ function togglePageSelection() {
   } else {
     selectPage()
   }
-}
-function bulkComplete() {
-  selected.value.clear()
-  reloadDiscussionLists()
-  emit('changed')
-  load()
 }
 const status = ref('Pending'),
   sortBy = ref('recent'),
@@ -388,18 +396,38 @@ const sortOptions = [
 const selectedReport = ref('')
 const view = ref('current')
 const evidenceLoading = ref(false)
-const activeReport = computed(() =>
-  details.value?.reports.find((report) => report.name === selectedReport.value),
+const activeReport = computed(
+  () => details.value?.reports.find((report) => report.name === selectedReport.value),
 )
-const reportOptions = computed(
-  () =>
-    details.value?.reports.map((report) => ({
-      label: `${report.reason} · ${
-        report.automatic_rule ? 'Watched word' : useUser(report.owner).full_name
-      }${showWeights.value && report.weight ? ` · weight ${report.weight}` : ''}`,
-      value: report.name,
-    })) || [],
+const reportIndex = computed(
+  () => details.value?.reports.findIndex((report) => report.name === selectedReport.value) ?? 0,
 )
+const reportPosition = computed(() => reportStart.value + reportIndex.value + 1)
+async function stepReport(delta: number) {
+  const next = details.value?.reports[reportIndex.value + delta]
+  if (next) {
+    selectedReport.value = next.name
+    view.value = 'current'
+    return
+  }
+  reportStart.value += delta * 40
+  await loadReview()
+  if (delta < 0) selectedReport.value = details.value?.reports.at(-1)?.name || ''
+}
+const contentKind = computed(() =>
+  details.value?.current.doctype === 'GP Comment' ? 'reply' : 'discussion',
+)
+const shownTitle = computed(() => {
+  if (view.value === 'reported' && details.value?.evidence?.reported_title) {
+    return details.value.evidence.reported_title
+  }
+  return details.value?.current.discussion_title || ''
+})
+const noteOpen = ref(false)
+function toggleNote() {
+  noteOpen.value = !noteOpen.value
+  if (!noteOpen.value) note.value = ''
+}
 const visibleText: Record<string, [string, string]> = {
   Dismiss: ['Dismiss', 'No action, the post stays'],
   Uphold: ['Uphold', 'Accept, keep the post visible'],
@@ -496,7 +524,6 @@ watch(
   () => {
     start.value = 0
     selected.value.clear()
-    showBulk.value = false
     showReview.value = false
     if (!props.dialogOnly) load()
   },
@@ -510,10 +537,51 @@ function changePage(delta: number) {
   start.value += delta
   load()
 }
-function openReview(item: Pick<Review, 'name'> & { community?: string | null }) {
+type ReviewRef = Pick<Review, 'name'> & { community?: string | null }
+type Draft = { decision: string; note: string; noteOpen: boolean }
+const queue = ref<ReviewRef[]>([])
+const queuePosition = ref(0)
+const drafts = new Map<string, Draft>()
+const decided = new Set<string>()
+function reviewSelected() {
+  queue.value = [...selected.value].map(([name, community]) => ({ name, community }))
+  drafts.clear()
+  decided.clear()
+  showQueued(0)
+}
+function showQueued(position: number) {
+  queuePosition.value = position
+  const item = queue.value[position]
+  showItem(item)
+  const draft = drafts.get(item.name)
+  if (!draft) return
+  decision.value = draft.decision
+  note.value = draft.note
+  noteOpen.value = draft.noteOpen
+}
+function stepQueue(delta: number) {
+  drafts.set(active.value, {
+    decision: decision.value,
+    note: note.value,
+    noteOpen: noteOpen.value,
+  })
+  showQueued(queuePosition.value + delta)
+}
+function nextUndecided() {
+  const after = queue.value.findIndex(
+    (item, position) => position > queuePosition.value && !decided.has(item.name),
+  )
+  return after >= 0 ? after : queue.value.findIndex((item) => !decided.has(item.name))
+}
+function openReview(item: ReviewRef) {
+  queue.value = []
+  showItem(item)
+}
+function showItem(item: ReviewRef) {
   active.value = item.name
   reviewCommunity.value = item.community || props.communityId
   note.value = ''
+  noteOpen.value = false
   decision.value = 'Dismiss'
   reportStart.value = 0
   details.value = null
@@ -546,10 +614,6 @@ async function loadReview(report = '') {
     if (current === detailRequest) evidenceLoading.value = false
   }
 }
-function reportPage(delta: number) {
-  reportStart.value += delta
-  loadReview()
-}
 async function resolve() {
   if (!details.value) return
   resolving.value = true
@@ -567,6 +631,13 @@ async function resolve() {
     reloadDiscussionLists()
     emit('changed')
     await load()
+    if (queue.value.length) {
+      decided.add(active.value)
+      const position = nextUndecided()
+      if (position >= 0) showQueued(position)
+      else showReview.value = false
+      return
+    }
     const next = index < 0 ? undefined : items.value[index] || items.value.at(-1)
     if (next) openReview(next)
     else showReview.value = false

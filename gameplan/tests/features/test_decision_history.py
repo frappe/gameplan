@@ -12,7 +12,6 @@ from gameplan.moderation_history import history
 from gameplan.reporting import detail, resolve
 from gameplan.reporting import queue as report_queue
 from gameplan.reporting import submit as submit_report
-from gameplan.reporting_bulk import preview as bulk_preview
 from gameplan.tests.base import GameplanTestCase
 from gameplan.tests.fixtures import create_comment, create_community, create_discussion, create_space
 from gameplan.watched_words import add as add_word
@@ -161,7 +160,8 @@ class TestDecisionHistory(GameplanTestCase):
 		unseen = create_discussion(
 			"Unmoderated removed topic", create_space("Removed three Space", unmoderated), owner=self.member
 		)
-		reviews = [self.review(post) for post in (self.discussion, other_post)]
+		for post in (self.discussion, other_post):
+			self.review(post)
 		for post in (self.discussion, other_post, unseen):
 			post.hide("Off topic")
 		for community in (self.community, other, unmoderated):
@@ -183,12 +183,6 @@ class TestDecisionHistory(GameplanTestCase):
 		with self.as_user(self.outsider):
 			words = word_rules(all_communities=1)["items"]
 		self.assertEqual([row.community for row in words], [self.community.name])
-		for post in (self.discussion, other_post):
-			post.reload()
-			post.restore("Back")
-		with self.as_user(self.outsider):
-			items = bulk_preview(reviews=reviews, all_communities=1)
-		self.assertEqual({item.get("community") for item in items}, {self.community.name, other.name})
 		with self.as_user(self.member):
 			for call in (removed_content, community_bans, word_rules):
 				with self.subTest(call=call.__name__), self.assertRaises(frappe.PermissionError):

@@ -19,14 +19,14 @@ export function canReport(
   const user = useSessionUser()
   return Boolean(
     content &&
-    space &&
-    !isAnonymousVisitor() &&
-    user.name !== content.owner &&
-    !content.hidden_at &&
-    !content.spam_removed_at &&
-    !content.deleted_at &&
-    !isCommunityBanned(space.team, user) &&
-    (!isGuest(user) || joinedSpaces.data?.includes(String(space.name))),
+      space &&
+      !isAnonymousVisitor() &&
+      user.name !== content.owner &&
+      !content.hidden_at &&
+      !content.spam_removed_at &&
+      !content.deleted_at &&
+      !isCommunityBanned(space.team, user) &&
+      (!isGuest(user) || joinedSpaces.data?.includes(String(space.name))),
   )
 }
 
@@ -53,9 +53,12 @@ export type ReviewDetails = {
     decided_at?: string
     report_weight?: number
     auto_hidden?: 0 | 1
+    report_count: number
   }
   auto_hide: { active: boolean; threshold: number }
   current: {
+    doctype: string
+    discussion_title: string
     title?: string
     content: string
     version: string

@@ -296,28 +296,36 @@ def detail(community: str, review: str, start: int = 0, report: str = ""):
 	shown = doc._original_content() if doc.get("auto_hidden") else doc
 	from gameplan.auto_hide import is_active, settings
 
+	discussion = str(parent_discussion(doc))
+
 	return {
 		"review": {
-			field: review.get(field)
-			for field in (
-				"name",
-				"status",
-				"decision",
-				"decision_note",
-				"decided_by",
-				"decided_at",
-				"report_weight",
-				"auto_hidden",
-			)
+			**{
+				field: review.get(field)
+				for field in (
+					"name",
+					"status",
+					"decision",
+					"decision_note",
+					"decided_by",
+					"decided_at",
+					"report_weight",
+					"auto_hidden",
+				)
+			},
+			"report_count": frappe.db.count("GP Report", {"review": review.name}),
 		},
 		"auto_hide": {"active": is_active(community), "threshold": settings(community).threshold},
 		"current": {
+			"doctype": doc.doctype,
+			"discussion_title": shown.get("title")
+			or frappe.db.get_value("GP Discussion", discussion, "title"),
 			"title": shown.get("title"),
 			"content": shown.content,
 			"auto_hidden": doc.get("auto_hidden"),
 			"version": version(doc, polls),
 			"owner": doc.owner,
-			"discussion": str(parent_discussion(doc)),
+			"discussion": discussion,
 			"project": str(get_content_project(doc)),
 		},
 		"reports": reports[:40],
@@ -334,27 +342,25 @@ def resolve(
 	decision: str,
 	note: str,
 	expected_version: str,
-	require_visible: bool = False,
 ):
 	review, doc = review_target(community, review)
 	if review.status != "Pending":
 		frappe.throw("This review was already resolved. Refresh the queue.", frappe.TimestampMismatchError)
-	if require_visible:
-		check_visible(doc)
 	if expected_version != version(doc):
 		frappe.throw(
 			"This post changed. Refresh and review its current content.", frappe.TimestampMismatchError
 		)
 	if decision not in DECISIONS:
 		frappe.throw("Choose a review decision")
-	note = checked_note(note, required=True)
+	note = checked_note(note, required=False)
+	removal_reason = note or "Reported"
 	last_log = latest_log(doc)
 	if doc.get("auto_hidden"):
 		from gameplan.auto_hide import resolve as resolve_auto_hidden
 
-		resolve_auto_hidden(doc, decision, note)
+		resolve_auto_hidden(doc, decision, note if decision == "Dismiss" else removal_reason)
 	elif decision in ("Hide", "Delete Spam"):
-		getattr(doc, "hide" if decision == "Hide" else "delete_spam")(note)
+		getattr(doc, "hide" if decision == "Hide" else "delete_spam")(removal_reason)
 	log_decision(doc, review.name, decision, note, last_log, community)
 	review.db_set(
 		{
@@ -523,10 +529,3 @@ def checked_note(note, required):
 	if not isinstance(note, str) or len(note) > 500 or (required and not note.strip()):
 		frappe.throw("Enter a note of at most 500 characters")
 	return note.strip()
-
-
-def check_visible(doc):
-	from gameplan.mixins.moderation import discussion_is_removed, is_removed
-
-	if doc.get("deleted_at") or is_removed(doc) or discussion_is_removed(parent_discussion(doc)):
-		frappe.throw("This content was removed. Review it individually.", frappe.TimestampMismatchError)

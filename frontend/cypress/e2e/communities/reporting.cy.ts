@@ -2,8 +2,7 @@ import { resetData, type SeedIds } from '../../support/seed'
 const thread = (ids: SeedIds) =>
   `/g/community/${ids.community}/space/${ids.space}/discussion/${ids.discussion}/${ids.discussion_slug}`
 function reports(ids: SeedIds) {
-  cy.visit(`/g/community/${ids.community}/moderation`)
-  cy.contains('button', /^Reports$/).click()
+  cy.visit(`/g/moderation?community=${ids.community}&tab=review&queue=reports`)
 }
 function submitReport(reason = 'Spam', note = '') {
   cy.get('[role="dialog"] [role="combobox"]').click()
@@ -16,12 +15,17 @@ function submitReport(reason = 'Spam', note = '') {
 function decision(value: string, note = 'Moderator reviewed the reports') {
   cy.get('[role="dialog"] [role="combobox"]').click()
   cy.contains('[role="option"]', value).click()
+  cy.get('[role="dialog"]').contains('button', 'Add note').click()
   cy.get('[role="dialog"] textarea').type(note)
-  cy.get('[role="dialog"]').contains('button', 'Resolve review').click()
+  cy.get('[role="dialog"]').contains('button', 'Confirm').click()
+}
+function openFromHistory(ids: SeedIds) {
+  cy.visit(`/g/moderation?community=${ids.community}&tab=history`)
+  cy.contains('[data-testid="history-row"]', 'Hide').click()
 }
 
 describe('Content reports', () => {
-  it('keeps reporter feedback visible while scrolling and loads evidence only on request', () => {
+  it('shows reporter feedback and loads evidence only on request', () => {
     resetData('space_with_discussion').then((ids) => {
       cy.request('PUT', `/api/v2/document/GP Discussion/${ids.discussion}`, {
         content: Array.from(
@@ -39,22 +43,15 @@ describe('Content reports', () => {
       cy.switchUser('admin')
       reports(ids)
       cy.intercept('POST', '**/gameplan.reporting.detail').as('detail')
-      cy.contains('button', /^Review$/).click()
+      cy.get('[data-testid="moderation-row"]').first().click()
       cy.wait('@detail').its('response.body.message.evidence').should('eq', null)
-      cy.get('[aria-label="Reporter feedback"]')
-        .should('contain.text', 'Keep this reporter note in view')
-        .then(($feedback) => {
-          const top = $feedback[0].getBoundingClientRect().top
-          cy.get('[data-testid="review-content"] [data-slot="scroll-area-viewport"]').scrollTo(
-            'bottom',
-          )
-          cy.get('[aria-label="Reporter feedback"]').should(($fixed) => {
-            expect($fixed[0].getBoundingClientRect().top).to.equal(top)
-          })
-        })
+      cy.get('[aria-label="Reporter feedback"]').should(
+        'contain.text',
+        'Keep this reporter note in view',
+      )
       cy.contains('button', 'View reported version').click()
       cy.wait('@detail').its('request.body.report').should('not.eq', '')
-      cy.contains('Reported version ·').should('be.visible')
+      cy.contains('button', 'View current version').should('be.visible')
       cy.get('[aria-label="Reporter feedback"]')
         .should('have.css', 'color')
         .then((lightColor) => {
@@ -80,7 +77,7 @@ describe('Content reports', () => {
       })
       cy.switchUser('admin')
       reports(ids)
-      cy.contains('button', /^Review$/).click()
+      cy.get('[data-testid="moderation-row"]').first().click()
       cy.get('[role="dialog"] [data-node-view-wrapper]')
         .should('have.length', 1)
         .each(($preview) => {
@@ -93,13 +90,12 @@ describe('Content reports', () => {
             })
         })
       cy.contains('button', 'View reported version').click()
-      cy.contains('Reported version ·').should('be.visible')
+      cy.contains('button', 'View current version').should('be.visible')
       cy.get('[role="dialog"] button[aria-label="Poll Options"]').should('not.exist')
       decision('Hide')
       cy.contains('No pending reports').should('be.visible')
       cy.get('[role="dialog"]').should('not.exist')
-      cy.contains('[role="radio"]', 'Resolved').click()
-      cy.contains('button', /^Review$/).click()
+      openFromHistory(ids)
       cy.contains('button', 'View reported version').click()
       cy.get('[role="dialog"] [data-node-view-wrapper]')
         .should('have.length', 1)
@@ -138,16 +134,14 @@ describe('Content reports', () => {
       cy.contains('Only Community moderators can open this page.').should('be.visible')
       cy.switchUser('admin')
       reports(ids)
-      cy.contains('button', /^Review$/).click()
+      cy.get('[data-testid="moderation-row"]').first().click()
       cy.contains('Needs moderator review').should('be.visible')
-      cy.get('[aria-label="Reporter feedback"]')
-        .should('contain.text', 'Other')
-        .and('contain.text', 'Second Member')
+      cy.get('[aria-label="Reporter feedback"]').should('contain.text', 'Other')
+      cy.get('[role="dialog"]').should('contain.text', 'Second Member reported a discussion')
       decision('Hide')
       cy.contains('No pending reports').should('be.visible')
       cy.get('[role="dialog"]').should('not.exist')
-      cy.contains('[role="radio"]', 'Resolved').click()
-      cy.contains('button', /^Review$/).click()
+      openFromHistory(ids)
       cy.contains('Hide by').should('be.visible')
       cy.contains('Moderator reviewed the reports').should('be.visible')
     })
@@ -171,7 +165,7 @@ describe('Content reports', () => {
           content: '<p>Edited reply context</p>',
         })
         reports(ids)
-        cy.contains('button', /^Review$/).click()
+        cy.get('[data-testid="moderation-row"]').first().click()
         cy.contains('Original reply evidence').should('not.exist')
         cy.contains('Edited reply context').should('be.visible')
         cy.contains('button', 'View reported version').click()
@@ -195,7 +189,7 @@ describe('Content reports', () => {
       })
       cy.switchUser('admin')
       reports(ids)
-      cy.contains('button', /^Review$/).click()
+      cy.get('[data-testid="moderation-row"]').first().click()
       cy.task('requestAsUser', {
         user: 'member@example.com',
         method: 'PUT',
@@ -206,7 +200,7 @@ describe('Content reports', () => {
       cy.contains('This post changed.').should('be.visible')
       cy.contains('button', 'Refresh review').click()
       cy.contains('Changed while reviewing').should('be.visible')
-      cy.get('[role="dialog"]').contains('button', 'Resolve review').click()
+      cy.get('[role="dialog"]').contains('button', 'Confirm').click()
       cy.contains('No pending reports').should('be.visible')
     })
   })
