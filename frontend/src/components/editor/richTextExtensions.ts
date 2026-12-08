@@ -1,8 +1,18 @@
 import { RichTextKit } from 'frappe-ui/editor'
-import { gameplanHeadingLevels, suggestionConfig, richQuoteExtensions } from './config'
+import {
+  gameplanHeadingLevels,
+  suggestionConfig,
+  richQuoteExtensions,
+  DiscussionLinkPasteExtension,
+  discussionLinkExtension,
+  mentionExtension,
+} from './config'
 import { collapsibleExtensions } from './collapsible'
 import { footnoteExtensions } from './footnotes'
 import { gameplanSlashCommands } from './slashCommands'
+import { LinkEditingExtension } from './linkEditing'
+import { DiscussionCardExtension } from '@/components/DiscussionCard/discussion-card-extension'
+import { LinkCardExtension } from '@/components/LinkCard/link-card-extension'
 
 /**
  * The rich extension stack (articles, pages, discussion bodies, task descriptions):
@@ -30,5 +40,10 @@ export function richTextExtensions(opts: { suggestions?: boolean } = {}) {
     ...collapsibleExtensions(),
     ...footnoteExtensions(),
     ...richQuoteExtensions(),
+    DiscussionCardExtension,
+    LinkCardExtension,
+    DiscussionLinkPasteExtension,
+    LinkEditingExtension,
+    ...((opts.suggestions ?? true) ? [discussionLinkExtension(), mentionExtension()] : []),
   ]
 }

@@ -10,7 +10,7 @@
             type="text"
             placeholder="Title"
             class="-ms-0.5 w-full rounded-1 border-none p-0.5 text-3xl-semibold bg-surface-base text-ink-gray-8 focus:outline-none focus:ring-2 focus:ring-outline-gray-3"
-            :readonly="!canEditTask"
+            :readonly="!canWriteTask"
             @blur="
               canEditTask
                 ? setTaskValue({ title: ($event.target as HTMLInputElement).value })
@@ -36,7 +36,7 @@
           editor-class="prose-v3 max-w-none focus-within:ring-2 focus-within:ring-outline-gray-3 rounded-1 p-0.5 -ms-0.5 min-h-[4rem]"
           placeholder="Description"
           :content="task.doc.description"
-          :editable="canEditTask"
+          :editable="canWriteTask"
           @blur="
             canEditTask && !$refs.description.editor.isEmpty
               ? setTaskValue({ description: $refs.description.editor.getHTML() })
@@ -44,9 +44,9 @@
           "
         />
         <div class="mt-8 flex flex-wrap items-center gap-2 sm:hidden">
-          <Combobox
+          <UserCombobox
             placeholder="Assign a user"
-            :options="assignableUsers"
+            :extra-options="noAssignee"
             :modelValue="task.doc.assigned_to"
             :disabled="!canEditTask"
             @update:modelValue="changeAssignee"
@@ -96,10 +96,10 @@
       <div class="grid grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-4 gap-y-6 p-6 text-base text-ink-gray-6">
         <div>Assignee</div>
         <div>
-          <Combobox
+          <UserCombobox
             class="w-full"
             placeholder="Assign a user"
-            :options="assignableUsers"
+            :extra-options="noAssignee"
             :modelValue="task.doc.assigned_to"
             :disabled="!canEditTask"
             @update:modelValue="changeAssignee"
@@ -108,7 +108,7 @@
             <template #item-prefix="{ item }">
               <UserAvatar :user="item.value" size="xs" />
             </template>
-          </Combobox>
+          </UserCombobox>
         </div>
         <div>Due Date</div>
         <div>
@@ -167,6 +167,12 @@
       </div>
     </div>
   </div>
+  <OfflineContentFallback
+    v-else-if="loadFailure"
+    class="mx-auto mt-14 max-w-2xl px-6"
+    v-bind="loadFailure"
+    @retry="task.reload()"
+  />
 </template>
 
 <script setup lang="ts">
@@ -177,6 +183,7 @@ import CommentsList from '@/components/CommentsList.vue'
 import TaskStatusIcon from '@/components/NewTaskDialog/TaskStatusIcon.vue'
 import TaskPriorityIcon from '@/components/icons/TaskPriorityIcon.vue'
 import DropdownMoreOptions from './DropdownMoreOptions.vue'
+import OfflineContentFallback from './OfflineContentFallback.vue'
 import {
   LoadingText,
   DatePicker,
@@ -189,7 +196,7 @@ import {
 } from 'frappe-ui'
 import UserAvatar from '@/components/UserAvatar.vue'
 import { vFocus } from '@/directives'
-import { activeUsers } from '@/data/users'
+import UserCombobox from '@/components/UserCombobox.vue'
 import { useGroupedSpaceOptions } from '@/data/groupedSpaces'
 import { getSpace, useSpace } from '@/data/spaces'
 import { provideThreadReactions } from '@/data/reactions'
@@ -199,6 +206,8 @@ import { useSessionUser } from '@/data/users'
 import { canDeleteContent, canEditContent } from '@/utils/permissions'
 import { spaces } from '@/data/spaces'
 import { useCommandPaletteCommands } from './CommandPalette/registry'
+import { isOnline } from '@/data/online'
+import { useLoadFailure } from '@/data/loadFailure'
 
 const props = defineProps<{
   taskId: string
@@ -210,12 +219,14 @@ const route = useRoute()
 
 const task = useTask(() => props.taskId)
 provideThreadReactions('GP Task', props.taskId)
+const loadFailure = useLoadFailure(task, 'this task')
 // `useSpace` rather than a bare `getSpace`, which throws on an undefined id. `canEditTask`
 // reads this while a task that is not loaded yet still has no document.
 const space = useSpace(() => task.doc?.project)
 const canEditTask = computed(
   () => !props.readOnlyMode && canEditContent(task.doc, space.value, useSessionUser()),
 )
+const canWriteTask = computed(() => canEditTask.value && isOnline.value)
 
 function setTaskValue(values: Parameters<typeof task.setValue.submit>[0]) {
   task.setValue.submit(values).catch(showSaveError)
@@ -247,19 +258,7 @@ onUnmounted(
   }),
 )
 
-const assignableUsers = computed<{ label: string; value: string }[]>(() => {
-  return [
-    {
-      label: 'No Assignee',
-      value: '<no_assignee>',
-    },
-  ].concat(
-    ...activeUsers.value.map((user) => ({
-      label: user.full_name,
-      value: user.name,
-    })),
-  )
-})
+const noAssignee = [{ label: 'No Assignee', value: '<no_assignee>' }]
 
 const statusOptions = computed(() =>
   (['Backlog', 'Todo', 'In Progress', 'Done', 'Canceled'] as Array<GPTask['status']>).map(
@@ -306,15 +305,15 @@ useCommandPaletteCommands(
         onClick: priority.onClick,
         defaultScore: task.doc?.priority === priority.value ? 0 : 2,
       })),
-      ...assignableUsers.value.map((user) => ({
-        title: user.value === '<no_assignee>' ? 'Clear assignee' : `Assign to ${user.label}`,
-        name: `task-assignee-${user.value}`,
+      {
+        title: 'Clear assignee',
+        name: 'task-assignee-<no_assignee>',
         group: 'Task',
         icon: 'lucide-user-round',
-        aliases: ['assignee', 'assign', user.label],
-        onClick: () => changeAssignee(user.value),
-        defaultScore: task.doc?.assigned_to === user.value ? 0 : 1,
-      })),
+        aliases: ['assignee', 'assign', 'No Assignee'],
+        onClick: () => changeAssignee('<no_assignee>'),
+        defaultScore: 1,
+      },
       ...spaces.data
         .filter((space) => !space.archived_at && space.name !== spaceMove.shown(task.doc?.project))
         .map((space) => ({

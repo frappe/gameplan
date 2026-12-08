@@ -2,6 +2,7 @@
 # For license information, please see license.txt
 
 from datetime import date, datetime, time, timedelta
+from time import monotonic
 from urllib.parse import quote
 
 import frappe
@@ -11,8 +12,9 @@ from frappe.query_builder.functions import Count
 from frappe.utils import add_to_date, get_datetime, get_url, getdate, now_datetime, nowdate
 from frappe.utils.verified_command import get_signed_params, verify_request
 
-from gameplan.permissions import apply_accessible_project_filter
+from gameplan.permissions import apply_accessible_project_filter, visible_discussion_criterion
 from gameplan.utils import html_to_text_preview
+from gameplan.watched_word_matching import censor
 
 # The digest is weekly only while we tune what it shows. It covers the 7 days before the send
 # day, so a reader catches up on that week and nothing older.
@@ -40,30 +42,89 @@ DIGEST_PREFERENCES_REDIRECT = "/g/notifications?settings=notifications"
 GAMEPLAN_LOGO_PATH = "/assets/gameplan/gameplan_logo_256.png"
 
 
-def send_due_email_digests():
-	today = getdate(nowdate())
-	for profile in get_due_profiles(today):
+# The daily scheduler job stops after 300 s. Sending to 95,000 profiles takes about an hour, so
+# the job works in slices and continues in a job on the long queue (1,500 s).
+DIGEST_TIME_BUDGET = 240
+CONTINUATION_TIME_BUDGET = 1_200
+PROFILE_BATCH = 2_000
+COMMIT_EVERY = 50
+
+
+def clock():
+	return monotonic()
+
+
+def send_due_email_digests(today: str | None = None, after: str = "", budget: int = DIGEST_TIME_BUDGET):
+	"""Send the digests due today. Progress is saved as it goes, so a stopped job loses little and
+	the continuation resumes `after` the last profile it handled."""
+	today = getdate(today) if today else getdate(nowdate())
+	deadline = clock() + budget
+	last, sent = after, 0
+	for profile in due_profiles(today, after):
+		if clock() > deadline:
+			frappe.db.commit()
+			frappe.enqueue(
+				send_due_email_digests,
+				queue="long",
+				today=str(today),
+				after=last,
+				budget=CONTINUATION_TIME_BUDGET,
+			)
+			return
 		send_digest_for_profile(profile, today)
+		last, sent = profile.name, sent + 1
+		if sent % COMMIT_EVERY == 0:
+			frappe.db.commit()
 
 
 def get_due_profiles(today: date | None = None):
-	today = today or getdate(nowdate())
-	profiles = frappe.qb.get_query(
-		"GP User Profile",
-		fields=[
-			"name",
-			"user",
-			"full_name",
-			"email_digest_frequency",
-			"email_digest_day_of_week",
-			"email_digest_last_sent_on",
-		],
-		filters=[
-			["enabled", "=", 1],
-			["email_digest_frequency", "=", EMAIL_DIGEST_FREQUENCY],
-		],
-	).run(as_dict=True)
-	return [profile for profile in profiles if is_digest_due(profile, today)]
+	return list(due_profiles(today or getdate(nowdate())))
+
+
+def due_profiles(today: date, after: str = ""):
+	"""The profiles due a digest on `today`, in name order, scanned in batches."""
+	suspended = suspended_users()
+	while True:
+		batch = frappe.qb.get_query(
+			"GP User Profile",
+			fields=[
+				"name",
+				"user",
+				"full_name",
+				"email_digest_frequency",
+				"email_digest_day_of_week",
+				"email_digest_last_sent_on",
+			],
+			filters=[
+				["enabled", "=", 1],
+				["email_digest_frequency", "=", EMAIL_DIGEST_FREQUENCY],
+				["name", ">", after],
+			],
+			order_by="name asc",
+			limit=PROFILE_BATCH,
+		).run(as_dict=True)
+		if not batch:
+			return
+		for profile in batch:
+			if is_digest_due(profile, today) and profile.user not in suspended:
+				yield profile
+		after = batch[-1].name
+
+
+def suspended_users() -> set:
+	"""A suspended account has no access to the site, so it gets no content by email either.
+	Read once: asking about each of 100,000 profiles took most of the time."""
+	from gameplan.restrictions import active_condition
+
+	Restriction = frappe.qb.DocType("GP User Restriction")
+	rows = (
+		frappe.qb.from_(Restriction)
+		.select(Restriction.user, Restriction.kind)
+		.where((Restriction.community == "") & active_condition(Restriction))
+		.run(as_dict=True)
+	)
+	# A silenced account keeps reading access, and its digest.
+	return {row.user for row in rows if row.kind != "Silence"}
 
 
 def is_digest_due(profile, today: date | None = None):
@@ -186,7 +247,7 @@ def open_digest_preferences(
 
 
 def get_unread_mentions(user: str, since: datetime):
-	return frappe.qb.get_query(
+	rows = frappe.qb.get_query(
 		"GP Notification",
 		fields=[
 			"name",
@@ -196,6 +257,7 @@ def get_unread_mentions(user: str, since: datetime):
 			"from_user",
 			"from_user.full_name as from_user_full_name",
 			"discussion",
+			"comment",
 			"discussion.title as discussion_title",
 			"discussion.slug as discussion_slug",
 			"task",
@@ -214,6 +276,10 @@ def get_unread_mentions(user: str, since: datetime):
 		order_by="creation desc",
 		limit=MAX_DIGEST_ITEMS,
 	).run(as_dict=True)
+
+	from gameplan.mixins.moderation import notification_is_removed
+
+	return [row for row in rows if not notification_is_removed(row)]
 
 
 def get_active_discussions(user: str, since: datetime):
@@ -257,6 +323,7 @@ def get_active_discussions(user: str, since: datetime):
 		)
 		.groupby(Discussion.name)
 	)
+	query = query.where(visible_discussion_criterion(Discussion))
 	query = apply_accessible_project_filter(query, Discussion.project, user)
 	discussions = query.run(as_dict=True)
 
@@ -454,8 +521,14 @@ def format_notification_group(notifications, avatar_map, user: str):
 
 
 def format_notification_item(notification, avatar_map, user: str):
-	title = notification.discussion_title or notification.task_title or notification.type
-	description = html_to_text_preview(notification.message, 160) or notification.type
+	title = (
+		censor(notification.team, notification.discussion_title)
+		if notification.discussion_title
+		else notification.task_title or notification.type
+	)
+	description = (
+		censor(notification.team, html_to_text_preview(notification.message, 160)) or notification.type
+	)
 	metadata = location_text(notification.team_title, notification.project_title)
 	return {
 		"title": title or "Untitled",
@@ -468,7 +541,7 @@ def format_notification_item(notification, avatar_map, user: str):
 
 def format_discussion_item(discussion, avatar_map, user: str):
 	return {
-		"title": discussion.title or "Untitled",
+		"title": censor(discussion.team, discussion.title) or "Untitled",
 		"description": "",
 		"metadata": activity_text(
 			location_text(discussion.team_title, discussion.project_title),

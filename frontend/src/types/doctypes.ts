@@ -124,6 +124,8 @@ export interface GPMember extends ChildDocType {
   user?: string
   /** Community Admin: Check */
   is_admin?: 0 | 1
+  /** Community Moderator: Check */
+  is_moderator?: 0 | 1
 }
 
 // Last updated: 2026-11-12 12:00:00.000000
@@ -132,10 +134,12 @@ export interface GPNotification extends DocType {
   from_user?: string
   /** Reacted By: JSON */
   reacted_by?: any
+  /** Badge: Link (GP Badge) */
+  badge?: string
   /** To User: Link (User) */
   to_user: string
   /** Type: Select */
-  type: 'Mention' | 'Reaction' | 'Rich Quote'
+  type: 'Mention' | 'Reaction' | 'Rich Quote' | 'Trust Level' | 'Badge'
   /** Message: Text Editor */
   message?: string
   /** Read: Check */
@@ -156,6 +160,8 @@ export interface GPNotification extends DocType {
 
 // Last updated: 2026-10-16 20:00:00.000000
 export interface GPDiscussion extends DocType {
+  hidden_at?: string
+  spam_removed_at?: string
   /** Project: Link (GP Project) */
   project: string
   /** Content: Text Editor */
@@ -190,6 +196,8 @@ export interface GPDiscussion extends DocType {
   last_post?: string
   /** Tags: Table (GP Tag Link) */
   tags: GPTagLink[]
+  /** Backlinks: Table (GP Backlink) */
+  backlinks: GPBacklink[]
   /** Pin Scope: Select */
   pin_scope?: 'Category' | 'Space'
 }
@@ -212,10 +220,16 @@ export interface GPTeam extends DocType {
   archived_at?: string
   /** Archived By: Link (User) */
   archived_by?: string
-  /** Is Private: Check */
+  /** Is Private (Legacy): Check */
   is_private: 0 | 1
   /** Image: Attach Image */
   image?: string
+  /** Visibility: Select */
+  visibility?: 'General' | 'Member Access' | 'Anonymous'
+  /** Visibility Set By: Link (User) */
+  visibility_set_by?: string
+  /** Visibility Set At: Datetime */
+  visibility_set_at?: string
 }
 
 // Last updated: 2026-10-19 12:00:00.000000
@@ -274,8 +288,14 @@ export interface GPProject extends DocType {
   archived_at?: string
   /** Archived By: Link (User) */
   archived_by?: string
-  /** Is Private: Check */
+  /** Is Private (Legacy): Check */
   is_private: 0 | 1
+  /** Visibility: Select */
+  visibility?: 'General' | 'Member Access' | 'Anonymous'
+  /** Visibility Set By: Link (User) */
+  visibility_set_by?: string
+  /** Visibility Set At: Datetime */
+  visibility_set_at?: string
 }
 
 // Last updated: 2026-10-16 20:00:00.000000
@@ -302,12 +322,17 @@ export interface GPComment extends DocType {
   edited_at?: string
   /** Deleted At: Datetime */
   deleted_at?: string
+  /** Hidden At: Datetime */
+  hidden_at?: string
+  spam_removed_at?: string
   /** Highlighted By: Link (User) */
   highlighted_by?: string
   /** Highlighted At: Datetime */
   highlighted_at?: string
   /** Tags: Table (GP Tag Link) */
   tags: GPTagLink[]
+  /** Backlinks: Table (GP Backlink) */
+  backlinks: GPBacklink[]
 }
 
 // Last updated: 2023-05-05 17:19:19.900086
@@ -388,6 +413,10 @@ export interface GPDraft extends DocType {
   project?: string
   /** Team: Link (GP Team) */
   team?: string
+  /** Scheduled At: Datetime */
+  scheduled_at?: string
+  /** Publication error: Small Text */
+  publication_error?: string
 }
 
 // Last updated: 2025-05-22 13:12:57.407226
@@ -460,4 +489,10 @@ export interface GPBookmark extends DocType {
   discussion?: string
   /** Comment: Link (GP Comment) */
   comment?: string
+}
+
+// Last updated: 2026-10-03 12:00:00.000000
+export interface GPBacklink extends ChildDocType {
+  /** Discussion: Link (GP Discussion) */
+  discussion?: string
 }

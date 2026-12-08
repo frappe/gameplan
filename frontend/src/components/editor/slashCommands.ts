@@ -19,7 +19,22 @@ export type SlashItem = {
   command: (props: { editor: Editor; range: Range }) => void
 }
 
-const gameplanSlashItems: SlashItem[] = [collapsibleSlashItem, footnoteSlashItem]
+const referenceSlashItem: SlashItem = {
+  title: 'Reference',
+  icon: 'lucide-corner-down-right',
+  group: 'Insert',
+  isAvailable: (editor) =>
+    editor.extensionManager.extensions.some((extension) => extension.name === 'discussionLink'),
+  command: ({ editor, range }) => {
+    editor.chain().focus().deleteRange(range).openSuggestionMenu('discussionLink').run()
+  },
+}
+
+const gameplanSlashItems: SlashItem[] = [
+  collapsibleSlashItem,
+  footnoteSlashItem,
+  referenceSlashItem,
+]
 
 /**
  * frappe-ui's slash-command registry is a closed list built inside the

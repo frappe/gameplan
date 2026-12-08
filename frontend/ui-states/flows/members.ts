@@ -144,8 +144,7 @@ const holds = new WeakMap<Scene, Hold>()
 /** A browser with no session, for what an invitee sees before they have an account. */
 const visitors = new WeakMap<Scene, Page>()
 
-const PEOPLE_URL =
-  '**/api/v2/method/gameplan.gameplan.doctype.gp_user_profile.gp_user_profile.get_list*'
+const PEOPLE_URL = '**/api/v2/method/gameplan.api.get_people*'
 const INVITE_URL = '**/api/v2/method/gameplan.api.invite_by_email*'
 const INVITEES = ['nadia@moonhollow.studio', 'omar@moonhollow.studio']
 

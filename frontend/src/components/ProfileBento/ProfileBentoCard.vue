@@ -24,7 +24,7 @@
          a coarse pointer keeps the enlarged tap areas below from meeting. -->
     <div
       v-if="interactive || canEdit"
-      class="absolute right-3 top-3 z-20 flex items-center gap-2 [@media(pointer:coarse)]:gap-5"
+      class="absolute end-3 top-3 z-20 flex items-center gap-2 [@media(pointer:coarse)]:gap-5"
     >
       <Button
         v-if="interactive"
@@ -110,8 +110,15 @@
       :class="flow ? 'min-h-[6.5rem]' : 'h-full'"
     >
       <div class="flex items-center gap-1.5 pb-2 text-xs font-medium text-ink-gray-5 sm:text-sm">
-        {{ card.title }}
+        <!-- Wraps rather than truncates when the coins leave it little room. -->
+        <span class="min-w-0">{{ card.title }}</span>
         <span v-if="card.url" class="lucide-arrow-up-right size-3.5" aria-hidden="true" />
+        <!-- Favourite badges sit at the top right, clear of the owner's edit button. -->
+        <ProfileBadgeCoins
+          v-if="showBadgeCoins"
+          class="-my-1 ms-auto shrink-0"
+          :class="{ 'me-8': canEdit }"
+        />
       </div>
       <p :class="textClass">{{ textCardBody }}</p>
     </div>
@@ -243,6 +250,7 @@ import {
 } from './profileBentoLayout'
 import { Button, Spinner } from 'frappe-ui'
 import ImageUploader from '@/components/ImageUploader.vue'
+import ProfileBadgeCoins from '@/components/Badges/ProfileBadgeCoins.vue'
 import { useProfileImageReposition } from './useProfileImageReposition'
 
 const props = defineProps<{
@@ -307,6 +315,11 @@ const overlayButtonClass =
   'relative transition-opacity [@media(hover:hover)]:opacity-0 focus:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-2.5'
 
 const cardElement = useTemplateRef<HTMLElement>('cardElement')
+
+/** Only on the profile page itself: the customize page edits the layout, not the badges. */
+const showBadgeCoins = computed(
+  () => props.card.field === 'full_name' && !props.editor && !props.interactive,
+)
 const htmlStack = ref<HTMLElement | null>(null)
 
 /**

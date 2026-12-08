@@ -96,6 +96,8 @@ jobs:
           BEFORE: ${{ env.GITHUB_EVENT_PATH.before }}
           AFTER: ${{ env.GITHUB_EVENT_PATH.after }}
           GAMEPLAN_COVERAGE: "1"
+          # Public spaces are readable without signing in (cypress/e2e/public).
+          GAMEPLAN_PUBLIC_ACCESS: "1"
 
       - name: Site Setup
         run: |
@@ -103,12 +105,17 @@ jobs:
           bench --site gameplan.test execute frappe.utils.install.complete_setup_wizard
 
 
+      - name: Offline worker tests
+        run: node --test frontend/tests/offline-worker.test.mjs
+
       - name: UI Tests
         uses: cypress-io/github-action@v6
         with:
           working-directory: frontend
         env:
-          CYPRESS_BASE_URL: http://gameplan.test:8000
+          # Web Locks need a secure origin; install.sh makes gameplan.test the default site.
+          CYPRESS_BASE_URL: http://localhost:8000
+          GAMEPLAN_SITE: gameplan.test
           # No SKIP_REALTIME_E2E: `bench start` runs the Procfile's socketio process, so the
           # realtime service is listening on 9000 and the spec's preflight can reach it. The
           # skip predated that being checked and made the suite's realtime coverage dead.

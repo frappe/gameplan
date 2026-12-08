@@ -1,5 +1,5 @@
 <template>
-  <slot v-if="userData.name == '_everyone_'" />
+  <slot v-if="userData.name == '_everyone_' || isAnonymous" />
   <HoverCard v-else v-model:open="userCardOpen" side="top" align="center" arrow>
     <template #trigger>
       <slot />
@@ -15,6 +15,18 @@
           </div>
         </div>
         <div class="mt-0.5 text-p-sm text-ink-gray-6">{{ userData.bio }}</div>
+        <!-- Only the coins: the tooltip on each names the badge. -->
+        <div v-if="userData.favorite_badges?.length" class="mt-2 flex items-center gap-1.5">
+          <BadgeMedallion
+            v-for="badge in userData.favorite_badges"
+            :key="badge.name"
+            size="sm"
+            :family="badge.family"
+            :tier="badge.tier"
+            :title="badge.title"
+            :description="badge.description"
+          />
+        </div>
         <div class="text-p-xs text-ink-gray-6 mt-2">
           {{ userData.discussions_count_3m }}
           {{ pluralize(userData.discussions_count_3m, 'post', 'posts') }},
@@ -28,8 +40,10 @@
 
 <script setup lang="ts">
 import { useUser } from '@/data/users'
+import BadgeMedallion from './Badges/BadgeMedallion.vue'
 import { HoverCard } from 'frappe-ui'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import { isAnonymousVisitor } from '@/utils/publicAccess'
 
 defineOptions({
   inheritAttrs: false,
@@ -42,6 +56,7 @@ const props = defineProps({
   },
 })
 
+const isAnonymous = computed(() => isAnonymousVisitor())
 const userData = useUser(props.user)
 
 function pluralize(count: number, singular: string, plural: string) {

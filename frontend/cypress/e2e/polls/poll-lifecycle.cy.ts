@@ -34,7 +34,7 @@ describe('Poll lifecycle', () => {
     cy.visit(`/g/community/${community}/space/${space}/discussion/${discussion}`)
     cy.wait('@getDiscussion')
 
-    cy.intercept({ method: 'POST', url: '/api/v2/document/GP%20Comment', times: 1 }).as(
+    cy.intercept({ method: 'POST', url: '/api/method/gameplan.approvals.submit', times: 1 }).as(
       'createComment',
     )
     cy.button('Add a comment').click()
@@ -50,9 +50,9 @@ describe('Poll lifecycle', () => {
     cy.get('[contenteditable=true] > p').last().click().type('After the poll')
     cy.button('Submit').click()
     cy.wait('@createComment').then(({ response }) => {
-      expect(response?.body.data.content).to.match(
-        /Before the poll.*data-poll="\d+".*After the poll/s,
-      )
+      cy.request(`/api/v2/document/GP%20Comment/${response?.body.message.name}`)
+        .its('body.data.content')
+        .should('match', /Before the poll.*data-poll="\d+".*After the poll/s)
     })
 
     cy.contains('Ship on Friday?').should('be.visible')
@@ -126,7 +126,9 @@ describe('Poll lifecycle', () => {
   })
 
   it('keeps a poll-only comment draft across a reload', () => {
-    cy.intercept('POST', '/api/v2/document/GP%20Draft').as('draftInsert')
+    cy.intercept(/\/api\/v2\/document\/GP%20Draft/, (request) => {
+      if (request.body?.content?.includes('&quot;No&quot;')) request.alias = 'savedPollDraft'
+    })
     cy.visit(`/g/community/${community}/space/${space}/discussion/${discussion}`)
 
     cy.button('Add a comment').click()
@@ -135,7 +137,7 @@ describe('Poll lifecycle', () => {
     labelledInput('Question').type('Ship on Friday?')
     cy.get('input[placeholder="Option 1"]').type('Yes')
     cy.get('input[placeholder="Option 2"]').type('No')
-    cy.wait('@draftInsert').its('request.body.content').should('contain', 'data-type="poll"')
+    cy.wait('@savedPollDraft').its('request.body.content').should('contain', 'data-type="poll"')
 
     cy.reload()
     labelledInput('Question').should('have.value', 'Ship on Friday?')

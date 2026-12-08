@@ -1,9 +1,18 @@
 <template>
   <div>
     <div>
-      <PageHeaderMobile class="sm:hidden" title="Search" />
+      <PageHeaderMobile class="sm:hidden" title="Search">
+        <template v-if="publicVisitor" #prefix>
+          <PageHeaderBackButton
+            v-if="communityState.id"
+            :to="{ name: 'Discussions', params: { communityId: communityState.id } }"
+          />
+        </template>
+        <template v-if="publicVisitor" #suffix><PublicLoginButtons /></template>
+      </PageHeaderMobile>
       <PageHeader class="hidden sm:flex">
         <Breadcrumbs :items="[{ label: 'Search', route: { name: 'Search' } }]" />
+        <PublicLoginButtons v-if="publicVisitor" />
       </PageHeader>
       <div class="body-container">
         <!-- Sticky search + filter toolbar; results scroll beneath it. Bled out
@@ -15,6 +24,7 @@
               class="flex-1"
               placeholder="Search discussions and comments"
               aria-label="Search"
+              :maxlength="publicVisitor ? 200 : undefined"
               v-focus
               :model-value="query"
               @update:model-value="updateQuery"
@@ -63,6 +73,7 @@
             <div class="flex w-max gap-2 items-center *:shrink-0">
               <!-- Authors Filter -->
               <MultiSelect
+                v-if="!publicVisitor"
                 :options="authorOptions"
                 v-model:query="filterQueries.owner"
                 :filterable="false"
@@ -170,6 +181,7 @@
 
               <!-- Tags Filter -->
               <MultiSelect
+                v-if="!publicVisitor"
                 variant="outline"
                 :options="tagOptions"
                 v-model:query="filterQueries.tags"
@@ -251,7 +263,7 @@
 
             <!-- Inline Feedback Section -->
             <div
-              v-if="visibleSearchResults.length && !feedbackGiven"
+              v-if="!publicVisitor && visibleSearchResults.length && !feedbackGiven"
               class="flex items-center gap-2"
             >
               <span class="text-ink-gray-6">Helpful?</span>
@@ -282,7 +294,18 @@
           />
         </div>
 
-        <LoadError v-if="search.error" class="mt-5" :message="searchErrorText" @retry="submit()" />
+        <OfflineContentFallback
+          v-if="offlineFailure"
+          class="mt-6"
+          v-bind="offlineFailure"
+          @retry="submit()"
+        />
+        <LoadError
+          v-else-if="search.error"
+          class="mt-5"
+          :message="searchErrorText"
+          @retry="submit()"
+        />
         <EmptyStateBox
           v-else-if="hasNoResults"
           class="mt-5"
@@ -338,12 +361,13 @@
   </div>
 </template>
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed, useTemplateRef } from 'vue'
+import { computed, onMounted, onScopeDispose, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { createReusableTemplate } from '@vueuse/core'
 import {
   PageHeader,
   PageHeaderMobile,
+  PageHeaderBackButton,
   Avatar,
   Breadcrumbs,
   Button,
@@ -357,11 +381,12 @@ import {
   debounce,
   getConfig,
   usePageMeta,
+  useCall,
 } from 'frappe-ui'
-import { useCall, useNewDoc } from 'frappe-ui'
+import { useNewDoc } from 'frappe-ui'
 import { List, ListCell, ListRow } from 'frappe-ui/list'
 import { GPSearchFeedback } from '@/types/doctypes'
-import { useSessionUser, useUser } from '@/data/users'
+import { useSessionUser, useUser, useUserSearch } from '@/data/users'
 import EmptyStateBox from '@/components/EmptyStateBox.vue'
 import LoadError from '@/components/LoadError.vue'
 import { errorText, fullTimestamp, relativeTimestamp } from '@/utils'
@@ -370,8 +395,13 @@ import { discussionSortChoices } from '@/data/discussionSort'
 import { useGroupedSpaceOptions } from '@/data/groupedSpaces'
 import { getSpace } from '@/data/spaces'
 import { activeCommunities } from '@/data/communities'
-import { users } from '@/data/users'
 import { vFocus } from '@/directives'
+import PublicLoginButtons from '@/components/Public/PublicLoginButtons.vue'
+import { communityState } from '@/data/communityState'
+import { isPublicVisitor } from '@/utils/publicAccess'
+import { onReconnect } from '@/data/online'
+import { isOfflineError } from '@/data/loadFailure'
+import OfflineContentFallback from '@/components/OfflineContentFallback.vue'
 
 // Type Definitions
 interface SearchSummary {
@@ -531,6 +561,7 @@ const searchInput = useTemplateRef<typeof TextInput>('searchInput')
 
 // Composables and External Data
 const router = useRouter()
+const publicVisitor = computed(() => isPublicVisitor())
 const route = useRoute()
 const groupedSpaces = useGroupedSpaceOptions()
 const visibleSearchResults = computed(() => {
@@ -568,6 +599,16 @@ const search = useCall<SearchResponse, SearchParams>({
     }
   },
 })
+
+// Searching needs the server, so offline it gets the same fallback as the other pages.
+const offlineFailure = computed(() =>
+  search.error && isOfflineError(search.error)
+    ? {
+        title: 'Search needs a connection',
+        message: "You're offline. Reconnect and retry to search.",
+      }
+    : null,
+)
 
 const filterOptions = useCall<FilterOptions>({
   url: '/api/v2/method/gameplan.api.get_search_filter_options',
@@ -642,19 +683,60 @@ const teamsFilterOptions = computed(() => {
   }))
 })
 
+const authorQuery = computed(() => filterQueries.value.owner.trim())
+const { results: matchingAuthors } = useUserSearch(() =>
+  authorQuery.value ? { query: authorQuery.value, include_disabled: true, limit: 50 } : null,
+)
+
+const lookedUpAuthorCounts = ref<Record<string, number>>({})
+const lookedUpAuthors = new Set<string>()
+const authorCountsCall = useCall<Record<string, number>, { authors: string }>({
+  url: '/api/v2/method/gameplan.api.get_search_author_counts',
+  immediate: false,
+})
+
+watch(
+  () => [
+    ...matchingAuthors.value.map((user) => user.name),
+    ...((activeFilters.value.owner || []) as string[]),
+  ],
+  async (names) => {
+    if (publicVisitor.value || useSessionUser().isGuest) return
+    const listed = filterOptions.data?.authors ?? {}
+    const missing = [...new Set(names)].filter(
+      (name) => !(name in listed) && !lookedUpAuthors.has(name),
+    )
+    if (!missing.length) return
+    missing.forEach((name) => lookedUpAuthors.add(name))
+    try {
+      const counts = await authorCountsCall.submit({ authors: JSON.stringify(missing) })
+      lookedUpAuthorCounts.value = { ...lookedUpAuthorCounts.value, ...counts }
+    } catch {
+      missing.forEach((name) => lookedUpAuthors.delete(name))
+    }
+  },
+)
+
 const authorsFilterOptions = computed(() => {
-  // Convert the authors dict from API to a Map for lookups
-  const authorCounts = new Map()
-  if (filterOptions.data?.authors) {
-    Object.entries(filterOptions.data.authors).forEach(([authorName, count]) => {
-      authorCounts.set(authorName, count)
-    })
-  }
+  const authorCounts = new Map<string, number>(
+    Object.entries({ ...lookedUpAuthorCounts.value, ...filterOptions.data?.authors }),
+  )
 
   // Disabled users stay in the list while they have indexed posts, so older posts
   // by people who have left can still be found by author.
-  return (users.data || [])
-    .filter((user) => user.enabled || authorCounts.get(user.name))
+  const candidates = authorQuery.value
+    ? matchingAuthors.value.filter((user) => user.enabled || authorCounts.get(user.name))
+    : [
+        ...new Set([
+          ...((activeFilters.value.owner || []) as string[]),
+          ...[...authorCounts.entries()]
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, OPTION_LIMIT)
+            .map(([name]) => name),
+        ]),
+      ].map((name) => useUser(name))
+
+  return candidates
     .map((user) => ({
       value: user.name,
       label: user.full_name,
@@ -779,6 +861,15 @@ const submit = debounce(function (text?: string) {
   search.submit(params).catch(() => {})
 }, 300)
 
+// A search is something you asked for, so it is not revalidated with the lists
+// (data/offline/resources.ts). One that failed for want of a connection is worth running
+// again by itself: the page is showing a dead end the connection has just cleared.
+onScopeDispose(
+  onReconnect(() => {
+    if (offlineFailure.value && query.value) submit(query.value)
+  }),
+)
+
 function clearSearch() {
   query.value = ''
   newSearch.value = true
@@ -855,6 +946,8 @@ function getStorageKey(query: string) {
 }
 
 function loadSearchState(searchQuery: string) {
+  // Public results must be checked again after a tier change, move, or archive.
+  if (publicVisitor.value) return false
   const saved = localStorage.getItem(getStorageKey(searchQuery))
   if (saved) {
     const state = JSON.parse(saved)
@@ -878,6 +971,7 @@ function loadSearchState(searchQuery: string) {
 }
 
 function saveSearchState(searchQuery: string, results: SearchResponse) {
+  if (publicVisitor.value) return
   const state = {
     results,
     filters: activeFilters.value,
