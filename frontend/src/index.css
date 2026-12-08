@@ -85,6 +85,10 @@ html[data-offline] [data-slot='desktop-shell'] {
     @apply max-w-[940px] w-full px-3 sm:px-5 mx-auto;
   }
 
+  [role='dialog'][aria-label='Suggestions'] {
+    @apply [scrollbar-width:none] [&::-webkit-scrollbar]:hidden;
+  }
+
   .discussion-container {
     max-width: calc(720px + var(--discussion-padding));
     @apply w-full px-3 sm:px-5 mx-auto;
