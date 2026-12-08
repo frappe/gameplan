@@ -1,5 +1,5 @@
 <template>
-  <Dialog v-model:open="open" :title="title" :size="size || '6xl'" bare :dismissible="!busy">
+  <Dialog v-model:open="open" :title="title" :size="size" bare :dismissible="!busy">
     <div
       class="moderation-review-dialog flex h-[48rem] max-h-[calc(100dvh-2rem)] flex-col text-ink-gray-9"
     >
@@ -50,12 +50,15 @@
 import { nextTick, ref, watch } from 'vue'
 import { Button, Dialog, ScrollArea } from 'frappe-ui'
 import { DialogTitle } from 'reka-ui'
-const props = defineProps<{
-  title: string
-  busy?: boolean
-  contentKey?: string
-  size?: '5xl'
-}>()
+const props = withDefaults(
+  defineProps<{
+    title: string
+    busy?: boolean
+    contentKey?: string
+    size?: '5xl' | '6xl'
+  }>(),
+  { size: '6xl' },
+)
 const open = defineModel<boolean>('open', { default: false })
 const content = ref<{ viewportElement: HTMLElement | null } | null>(null)
 watch([open, () => props.contentKey], async () => {

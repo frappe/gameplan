@@ -78,5 +78,4 @@ export type ReviewDetails = {
   }[]
   evidence: { name: string; reported_title?: string; reported_content: string } | null
   polls: GPPoll[]
-  has_more: boolean
 }

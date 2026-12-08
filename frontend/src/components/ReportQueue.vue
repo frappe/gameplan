@@ -137,23 +137,14 @@
     :content-key="`${active}-${view}-${selectedReport}-${details?.current.version}`"
   >
     <template v-if="queue.length > 1" #header>
-      <div class="flex items-center gap-1">
-        <Button
-          variant="ghost"
-          icon="lucide-chevron-left"
-          label="Previous selected review"
-          :disabled="resolving || queuePosition === 0"
-          @click="stepQueue(-1)"
-        />
-        <span class="text-p-sm text-ink-gray-6">{{ queuePosition + 1 }} of {{ queue.length }}</span>
-        <Button
-          variant="ghost"
-          icon="lucide-chevron-right"
-          label="Next selected review"
-          :disabled="resolving || queuePosition === queue.length - 1"
-          @click="stepQueue(1)"
-        />
-      </div>
+      <ModerationStepper
+        :position="queuePosition + 1"
+        :total="queue.length"
+        previous-label="Previous selected review"
+        next-label="Next selected review"
+        :disabled="resolving"
+        @step="stepQueue"
+      />
     </template>
     <template v-if="details">
       <div
@@ -176,27 +167,15 @@
         <section class="mt-3 rounded-5 bg-surface-gray-2 px-4 py-3" aria-label="Reporter feedback">
           <div class="flex min-h-7 items-center justify-between gap-3">
             <p class="text-base-semibold">{{ activeReport.reason }}</p>
-            <div v-if="details.review.report_count > 1" class="flex items-center gap-1">
-              <Button
-                variant="ghost"
-                icon="lucide-chevron-left"
-                label="Previous report"
-                :disabled="resolving || evidenceLoading || reportPosition === 1"
-                @click="stepReport(-1)"
-              />
-              <span class="text-p-sm text-ink-gray-6"
-                >{{ reportPosition }} of {{ details.review.report_count }}</span
-              >
-              <Button
-                variant="ghost"
-                icon="lucide-chevron-right"
-                label="Next report"
-                :disabled="
-                  resolving || evidenceLoading || reportPosition === details.review.report_count
-                "
-                @click="stepReport(1)"
-              />
-            </div>
+            <ModerationStepper
+              v-if="details.review.report_count > 1"
+              :position="reportPosition"
+              :total="details.review.report_count"
+              previous-label="Previous report"
+              next-label="Next report"
+              :disabled="resolving || evidenceLoading"
+              @step="stepReport"
+            />
           </div>
           <p
             v-if="activeReport.note"
@@ -260,51 +239,56 @@
       :message="extractServerMessage(reviewError) || 'Could not review reports'"
     />
     <template #actions>
-      <div v-if="details?.review.status === 'Pending'" class="flex w-full flex-col gap-3">
+      <div v-if="details || reviewError" class="flex w-full flex-col gap-3">
         <Textarea
-          v-if="noteOpen"
+          v-if="isPending && noteOpen"
           v-model="note"
           label="Note (optional)"
           :maxlength="500"
           :disabled="resolving"
         />
         <div class="flex items-center gap-2">
-          <Button
-            variant="ghost"
-            :icon-left="noteOpen ? 'lucide-x' : 'lucide-plus'"
-            :disabled="resolving"
-            @click="toggleNote"
-            >{{ noteOpen ? 'Remove note' : 'Add note' }}</Button
+          <template v-if="isPending">
+            <Button
+              variant="ghost"
+              :icon-left="noteOpen ? 'lucide-x' : 'lucide-plus'"
+              :disabled="resolving"
+              @click="toggleNote"
+              >{{ noteOpen ? 'Remove note' : 'Add note' }}</Button
+            >
+            <span class="ms-auto hidden text-p-sm text-ink-gray-6 sm:inline">{{
+              decisionText[decision]?.[1]
+            }}</span>
+          </template>
+          <div v-else-if="details" class="min-w-0 flex-1 text-base">
+            <p class="text-base-medium">
+              {{ details.review.decision }} by {{ useUser(details.review.decided_by).full_name }}
+            </p>
+            <p v-if="details.review.decision_note" class="mt-1 whitespace-pre-wrap text-ink-gray-7">
+              {{ details.review.decision_note }}
+            </p>
+          </div>
+          <Button v-if="reviewError" :class="{ 'ms-auto': !details }" @click="loadReview()"
+            >Refresh review</Button
           >
-          <span class="ms-auto hidden text-p-sm text-ink-gray-6 sm:inline">{{
-            decisionText[decision]?.[1]
-          }}</span>
-          <Button v-if="reviewError" @click="loadReview()">Refresh review</Button>
-          <Select
-            v-model="decision"
-            class="min-w-0 flex-1 sm:w-44 sm:flex-none"
-            aria-label="Decision"
-            :disabled="resolving || evidenceLoading"
-            :options="decisionOptions"
-          />
-          <Button
-            variant="solid"
-            :loading="resolving"
-            :disabled="!decision || evidenceLoading"
-            @click="resolve"
-            >Confirm</Button
-          >
+          <template v-if="isPending">
+            <Select
+              v-model="decision"
+              class="min-w-0 flex-1 sm:w-44 sm:flex-none"
+              aria-label="Decision"
+              :disabled="resolving || evidenceLoading"
+              :options="decisionOptions"
+            />
+            <Button
+              variant="solid"
+              :loading="resolving"
+              :disabled="!decision || evidenceLoading"
+              @click="resolve"
+              >Confirm</Button
+            >
+          </template>
         </div>
       </div>
-      <div v-else-if="details" class="w-full text-base">
-        <p class="text-base-medium">
-          {{ details.review.decision }} by {{ useUser(details.review.decided_by).full_name }}
-        </p>
-        <p v-if="details.review.decision_note" class="mt-1 whitespace-pre-wrap text-ink-gray-7">
-          {{ details.review.decision_note }}
-        </p>
-      </div>
-      <Button v-else-if="reviewError" @click="loadReview()">Refresh review</Button>
     </template>
   </ModerationDialog>
 </template>
@@ -326,6 +310,7 @@ import {
 import EmptyStateBox from './EmptyStateBox.vue'
 import ModerationPager from './moderation/ModerationPager.vue'
 import ModerationRow from './moderation/ModerationRow.vue'
+import ModerationStepper from './moderation/ModerationStepper.vue'
 import ModerationDialog from './ModerationDialog.vue'
 import CommentEditor from '@/components/editor/CommentEditor.vue'
 import { threadPollsKey } from '@/components/PollBlock/poll-draft'
@@ -479,6 +464,7 @@ watch(
 )
 const details = ref<Details | null>(null),
   reviewError = ref<unknown>(null)
+const isPending = computed(() => details.value?.review.status === 'Pending')
 const active = ref(''),
   reportStart = ref(0),
   decision = ref('Dismiss'),

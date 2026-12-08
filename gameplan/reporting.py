@@ -329,7 +329,6 @@ def detail(community: str, review: str, start: int = 0, report: str = ""):
 		"reports": reports[:40],
 		"evidence": evidence,
 		"polls": [poll.as_dict() for poll in polls],
-		"has_more": len(reports) > 40,
 	}
 
 
