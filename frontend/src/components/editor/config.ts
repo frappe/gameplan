@@ -1,5 +1,5 @@
 import type { Component } from 'vue'
-import { Extension, type AnyExtension } from '@tiptap/core'
+import { Extension, type AnyExtension, type Editor, type Range } from '@tiptap/core'
 import { Plugin, PluginKey, type Transaction } from '@tiptap/pm/state'
 import { call, useFileUpload, type UploadedFile } from 'frappe-ui'
 import { SuggestionExtension } from 'frappe-ui/editor'
@@ -98,25 +98,53 @@ function tagItems() {
 }
 
 function discussionLinkItems(query: string): Promise<DiscussionLinkItem[]> {
-  if (!/^[\p{L}\p{N}]/u.test(query) || !/\p{L}/u.test(query)) return Promise.resolve([])
   const pattern = /^\p{N}/u.test(query) ? `${query}%` : `%${query}%`
   return call('frappe.client.get_list', {
     doctype: 'GP Discussion',
     fields: ['name', 'title', 'project'],
-    filters: { title: ['like', pattern] },
+    filters: query ? { title: ['like', pattern] } : {},
     order_by: 'last_post_at desc',
     limit_page_length: 10,
   })
 }
 
+function liveSuggestionRange(editor: Editor, range: Range): Range {
+  const { $to } = editor.state.selection
+  const sameBlock = $to.start() === editor.state.doc.resolve(range.from).start()
+  return { from: range.from, to: sameBlock ? Math.max(range.to, $to.pos) : range.to }
+}
+
+const DISCUSSION_LINK_TRIGGER = '\u2063'
+
+function removeStrayTrigger(pluginKey: PluginKey) {
+  return new Plugin({
+    key: new PluginKey('discussionLinkCleanup'),
+    appendTransaction: (_transactions, _oldState, newState) => {
+      if (pluginKey.getState(newState)?.active) return null
+      const positions: number[] = []
+      newState.doc.descendants((node, pos) => {
+        if (!node.isText) return
+        for (const match of node.text!.matchAll(new RegExp(DISCUSSION_LINK_TRIGGER, 'g'))) {
+          positions.push(pos + match.index)
+        }
+      })
+      if (!positions.length) return null
+      const tr = newState.tr
+      positions.reverse().forEach((pos) => tr.delete(pos, pos + 1))
+      return tr
+    },
+  })
+}
+
 export function discussionLinkExtension() {
-  return SuggestionExtension.configure<DiscussionLinkItem>({
+  const search = SuggestionExtension.configure<DiscussionLinkItem>({
     name: 'discussionLink',
-    trigger: '+',
+    trigger: DISCUSSION_LINK_TRIGGER,
     items: discussionLinkItems,
     listComponent: DiscussionLinkList as Component,
     allowSpaces: true,
-    command: ({ editor, item, range }) => {
+    command: ({ editor, item, range: staleRange }) => {
+      const range = liveSuggestionRange(editor, staleRange)
       const href = discussionHref(item.project, item.name)
       if (item.preview) {
         editor
@@ -135,6 +163,11 @@ export function discussionLinkExtension() {
           { type: 'text', text: ' ' },
         ])
         .run()
+    },
+  })
+  return search.extend({
+    addProseMirrorPlugins() {
+      return [...(this.parent?.() ?? []), removeStrayTrigger(this.options.suggestion.pluginKey)]
     },
   })
 }

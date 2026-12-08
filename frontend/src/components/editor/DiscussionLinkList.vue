@@ -9,24 +9,14 @@
       role="option"
       :aria-selected="index === selectedIndex"
       :class="[
-        'group flex w-full cursor-pointer items-center gap-3 whitespace-nowrap rounded-4 px-2 py-1.5 text-sm text-ink-gray-9',
+        'flex w-full cursor-pointer items-center gap-3 whitespace-nowrap rounded-4 px-2 py-1.5 text-sm text-ink-gray-9',
         index === selectedIndex ? 'bg-surface-gray-2' : '',
       ]"
       @click="command(item)"
       @mouseover="selectedIndex = index"
     >
       <span class="truncate">{{ item.title }}</span>
-      <span class="relative ms-auto flex shrink-0 items-center justify-end">
-        <span class="text-ink-gray-5 transition-opacity group-hover:opacity-0">
-          {{ spacePath(item.project) }}
-        </span>
-        <Button
-          size="xs"
-          label="Preview"
-          class="absolute end-0 opacity-0 group-hover:opacity-100"
-          @click.stop="command({ ...item, preview: true })"
-        />
-      </span>
+      <span class="ms-auto shrink-0 text-ink-gray-5">{{ spacePath(item.project) }}</span>
     </div>
     <div class="mt-1 border-t border-outline-gray-1 px-2 pb-0.5 pt-1.5 text-xs text-ink-gray-5">
       ↵ link · ⇧↵ preview
@@ -36,7 +26,6 @@
 
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { Button } from 'frappe-ui'
 import { spacePath } from '@/utils/discussionLinks'
 
 export interface DiscussionLinkItem {
@@ -62,7 +51,7 @@ watch(
 
 function onKeyDown({ event }: { event: KeyboardEvent }) {
   const count = props.items.length
-  if (!count) return false
+  if (!count) return event.key === 'Enter'
 
   if (event.key === 'ArrowUp') {
     selectedIndex.value = (selectedIndex.value + count - 1) % count
