@@ -607,6 +607,10 @@ async function loadReview(report = '') {
       details.value = result
       selectedReport.value = report || result.reports[0]?.name || ''
       view.value = report ? 'reported' : 'current'
+      if (queue.value.length && result.review.status !== 'Pending') {
+        decided.add(active.value)
+        selected.value.delete(active.value)
+      }
     }
   } catch (e) {
     if (current === detailRequest) reviewError.value = e

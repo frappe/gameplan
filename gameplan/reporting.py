@@ -300,20 +300,18 @@ def detail(community: str, review: str, start: int = 0, report: str = ""):
 
 	return {
 		"review": {
-			**{
-				field: review.get(field)
-				for field in (
-					"name",
-					"status",
-					"decision",
-					"decision_note",
-					"decided_by",
-					"decided_at",
-					"report_weight",
-					"auto_hidden",
-				)
-			},
-			"report_count": frappe.db.count("GP Report", {"review": review.name}),
+			field: review.get(field)
+			for field in (
+				"name",
+				"status",
+				"decision",
+				"decision_note",
+				"decided_by",
+				"decided_at",
+				"report_count",
+				"report_weight",
+				"auto_hidden",
+			)
 		},
 		"auto_hide": {"active": is_active(community), "threshold": settings(community).threshold},
 		"current": {
