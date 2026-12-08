@@ -66,7 +66,7 @@ describe('Weighted auto-hide', () => {
       cy.contains('No pending reports').should('be.visible')
 
       cy.visit(`/g/community/${ids.community}/moderation?tab=history`)
-      cy.contains('Auto Hide').should('be.visible')
+      cy.contains('Auto hide').should('be.visible')
       cy.contains('by System').should('be.visible')
 
       cy.switchUser('member')
