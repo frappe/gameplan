@@ -277,7 +277,7 @@ def detail(community: str, review: str, start: int = 0, report: str = ""):
 		fields=["name", "owner", "creation", "reason", "note", "automatic_rule", "weight"],
 		order_by="creation asc, name asc",
 		limit_start=page_start(start),
-		limit_page_length=41,
+		limit_page_length=40,
 	)
 	evidence = (
 		frappe.db.get_value(
@@ -326,7 +326,7 @@ def detail(community: str, review: str, start: int = 0, report: str = ""):
 			"discussion": discussion,
 			"project": str(get_content_project(doc)),
 		},
-		"reports": reports[:40],
+		"reports": reports,
 		"evidence": evidence,
 		"polls": [poll.as_dict() for poll in polls],
 	}
