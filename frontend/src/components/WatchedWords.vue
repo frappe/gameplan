@@ -1,6 +1,8 @@
 <template>
   <div class="text-ink-gray-9">
-    <div class="flex flex-wrap items-center justify-between gap-3 pb-3">
+    <div
+      class="flex flex-wrap items-center justify-between gap-3 border-b border-outline-gray-1 px-3 pb-3"
+    >
       <TextInput
         v-model="search"
         class="w-full sm:w-auto sm:min-w-0 sm:max-w-sm sm:flex-1"
@@ -57,8 +59,8 @@
       </div>
     </div>
     <ErrorMessage v-if="error && !addOpen" class="pb-3" :message="error" />
-    <div v-if="items.length" class="border-t border-outline-gray-1">
-      <ModerationRow v-for="rule in items" :key="rule.name">
+    <div v-if="items.length">
+      <ModerationRow v-for="rule in items" :key="rule.name" class="px-3">
         <template #title
           ><span class="font-mono">{{ rule.word }}</span></template
         >
@@ -85,7 +87,8 @@
         </template>
       </ModerationRow>
     </div>
-    <ModerationEmpty
+    <EmptyStateBox
+      class="mt-3"
       v-else
       icon="lucide-text-search"
       :title="search.trim() ? 'No words match' : 'No watched words yet'"
@@ -203,7 +206,7 @@ import {
   type UploadedFile,
 } from 'frappe-ui'
 import { extractServerMessage } from '@/utils'
-import ModerationEmpty from './moderation/ModerationEmpty.vue'
+import EmptyStateBox from './EmptyStateBox.vue'
 import ModerationPager from './moderation/ModerationPager.vue'
 import ModerationRow from './moderation/ModerationRow.vue'
 import { communities, getCommunity } from '@/data/communities'

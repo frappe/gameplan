@@ -50,7 +50,7 @@
           />
           <slot name="administration" />
         </div>
-        <ScrollArea class="min-h-0 min-w-0 flex-1" viewport-class="py-5">
+        <ScrollArea class="min-h-0 min-w-0 flex-1" viewport-class="py-3">
           <div class="body-container">
             <slot v-if="siteWide" name="site-wide" />
             <template v-else>
@@ -65,7 +65,7 @@
               </ReviewInbox>
               <div
                 v-if="sectionOf(tab) === 'removed'"
-                class="mb-4 flex flex-wrap items-center gap-2 border-b border-outline-gray-1 pb-3"
+                class="flex flex-wrap items-center gap-2 border-b border-outline-gray-1 px-3 pb-3"
               >
                 <span class="text-p-sm text-ink-gray-6">Show</span>
                 <Select
@@ -79,7 +79,11 @@
                   <slot name="picker" />
                 </template>
               </div>
-              <p v-if="sectionDescriptions[tab]" class="pb-5 text-p-base text-ink-gray-6">
+              <p
+                v-if="sectionDescriptions[tab]"
+                class="p-3 text-p-base text-ink-gray-6"
+                :class="tab === 'removed' && 'border-b border-outline-gray-1'"
+              >
                 {{ sectionDescriptions[tab] }}
               </p>
               <ErrorMessage
@@ -89,9 +93,9 @@
               />
               <WatchedWords v-if="tab === 'words'" :community-id="communityId" />
               <template v-if="tab === 'removed'">
-                <div v-if="items.length" class="border-t border-outline-gray-1">
+                <div v-if="items.length">
                   <template v-for="item in items" :key="item.name">
-                    <ModerationRow>
+                    <ModerationRow class="px-3" :class="{ '!border-b-0': selected === item.name }">
                       <template #lead>
                         <Avatar
                           :image="useUser(item.owner).user_image"
@@ -142,13 +146,16 @@
                     </ModerationRow>
                     <div
                       v-if="selected === item.name"
-                      class="mb-3 ms-[3.25rem] max-h-96 overflow-y-auto rounded-5 bg-surface-gray-1 p-4"
+                      class="border-b border-outline-gray-1 pb-3 pe-3 ps-16 last:border-b-0"
                     >
-                      <CommentEditor :value="previewContent" :editable="false" />
+                      <div class="max-h-96 overflow-y-auto rounded-5 bg-surface-gray-1 p-4">
+                        <CommentEditor :value="previewContent" :editable="false" />
+                      </div>
                     </div>
                   </template>
                 </div>
-                <ModerationEmpty
+                <EmptyStateBox
+                  class="mt-3"
                   v-else-if="!loading"
                   icon="lucide-trash-2"
                   :title="
@@ -163,7 +170,9 @@
                 />
               </template>
               <template v-else-if="tab === 'bans'">
-                <div class="flex flex-wrap items-center gap-2 pb-3">
+                <div
+                  class="flex flex-wrap items-center gap-2 border-b border-outline-gray-1 px-3 pb-3"
+                >
                   <Select
                     v-if="isAll"
                     v-model="banCommunity"
@@ -211,8 +220,12 @@
                     {{ bans.length }}{{ hasMore ? '+' : '' }} active
                   </p>
                 </div>
-                <div v-if="bans.length" class="border-t border-outline-gray-1">
-                  <ModerationRow v-for="ban in bans" :key="`${ban.community}-${ban.user}`">
+                <div v-if="bans.length">
+                  <ModerationRow
+                    v-for="ban in bans"
+                    :key="`${ban.community}-${ban.user}`"
+                    class="px-3"
+                  >
                     <template #lead>
                       <Avatar
                         :image="useUser(ban.user).user_image"
@@ -223,7 +236,10 @@
                     <template #title>{{ ban.full_name || useUser(ban.user).full_name }}</template>
                     <template v-if="ban.reason" #detail>{{ ban.reason }}</template>
                     <template #meta>{{
-                      withCommunity(untilLabel(ban.expires_at), ban.community)
+                      withCommunity(
+                        ban.expires_at ? untilLabel(ban.expires_at) : undefined,
+                        ban.community,
+                      )
                     }}</template>
                     <template #status>
                       <Badge
@@ -274,7 +290,8 @@
                     </template>
                   </ModerationRow>
                 </div>
-                <ModerationEmpty
+                <EmptyStateBox
+                  class="mt-3"
                   v-else-if="!loading"
                   icon="lucide-user-x"
                   title="No one is banned"
@@ -340,7 +357,7 @@ import {
   dialog,
   useDoctype,
 } from 'frappe-ui'
-import ModerationEmpty from '@/components/moderation/ModerationEmpty.vue'
+import EmptyStateBox from '@/components/EmptyStateBox.vue'
 import ModerationPager from '@/components/moderation/ModerationPager.vue'
 import ModerationRow from '@/components/moderation/ModerationRow.vue'
 import CommentEditor from '@/components/editor/CommentEditor.vue'
@@ -442,7 +459,7 @@ async function refreshActivity() {
   reloadModerationAttention()
 }
 watch([() => props.communityId, tab, canModerate], refreshActivity, { immediate: true })
-const doctype = ref('GP Discussion')
+const doctype = computed(() => (route.query.removed === 'replies' ? 'GP Comment' : 'GP Discussion'))
 const removedViews = computed(() => [
   { label: 'Removed discussions', value: 'GP Discussion' },
   { label: 'Removed replies', value: 'GP Comment' },
@@ -456,8 +473,13 @@ const removedView = computed({
       tab.value = value
       return
     }
-    doctype.value = value
-    tab.value = 'removed'
+    router.replace({
+      query: {
+        ...route.query,
+        tab: 'removed',
+        removed: value === 'GP Comment' ? 'replies' : undefined,
+      },
+    })
   },
 })
 const discussionType = useDoctype('GP Discussion')

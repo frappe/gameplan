@@ -1,6 +1,6 @@
 <template>
   <div
-    class="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-outline-gray-1 pb-3"
+    class="flex flex-wrap items-center justify-between gap-3 border-b border-outline-gray-1 px-3 pb-3"
   >
     <div class="flex flex-wrap items-center gap-2">
       <span class="text-p-sm text-ink-gray-6">Show</span>

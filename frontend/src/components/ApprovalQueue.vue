@@ -3,7 +3,7 @@
     <Teleport v-if="communityId" defer to="#moderation-review-toolbar">
       <slot name="actions" />
     </Teleport>
-    <div v-else class="flex items-center justify-between gap-3 pb-3">
+    <div v-else class="flex items-center justify-between gap-3 border-b border-outline-gray-1 p-3">
       <TabButtons
         v-model="status"
         :options="
@@ -17,14 +17,15 @@
       class="py-3"
       :message="extractServerMessage(error) || 'Could not load submissions'"
     />
-    <p v-if="loading" role="status" class="py-6 text-base text-ink-gray-5">Loading submissions…</p>
-    <div v-else-if="items.length" :class="{ 'border-t border-outline-gray-1': !communityId }">
+    <p v-if="loading" role="status" class="p-3 text-base text-ink-gray-5">Loading submissions…</p>
+    <div v-else-if="items.length">
       <ModerationRow
         v-for="item in items"
         :key="item.name"
+        class="px-3"
         :class="
           communityId && [
-            'cursor-pointer px-3',
+            'cursor-pointer',
             open && active === item.name ? 'bg-surface-gray-3' : 'hover:bg-surface-gray-1',
           ]
         "
@@ -63,7 +64,8 @@
         </template>
       </ModerationRow>
     </div>
-    <ModerationEmpty
+    <EmptyStateBox
+      class="mt-3"
       v-else-if="!error"
       icon="lucide-check-check"
       :title="`No ${status.toLowerCase()} submissions`"
@@ -166,7 +168,7 @@ import {
   dayjsLocal,
   dialog,
 } from 'frappe-ui'
-import ModerationEmpty from './moderation/ModerationEmpty.vue'
+import EmptyStateBox from './EmptyStateBox.vue'
 import ModerationPager from './moderation/ModerationPager.vue'
 import ModerationRow from './moderation/ModerationRow.vue'
 import ModerationDialog from './ModerationDialog.vue'

@@ -59,7 +59,7 @@ const selected = computed({
   set: (community) =>
     router.replace({
       name: 'Moderation',
-      query: { community, tab: route.query.tab, queue: route.query.queue },
+      query: { ...route.query, community, target: undefined },
     }),
 })
 </script>

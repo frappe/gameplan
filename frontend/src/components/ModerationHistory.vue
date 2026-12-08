@@ -1,5 +1,7 @@
 <template>
-  <div class="flex flex-wrap items-center justify-between gap-3 pb-3">
+  <div
+    class="flex flex-wrap items-center justify-between gap-3 border-b border-outline-gray-1 px-3 pb-3"
+  >
     <div class="flex flex-wrap items-center gap-2">
       <span class="text-p-sm text-ink-gray-6">Show</span>
       <Select
@@ -58,8 +60,8 @@
     class="py-3"
     :message="extractServerMessage(error) || 'Could not load history'"
   />
-  <p v-if="loading" role="status" class="py-6 text-base text-ink-gray-5">Loading history…</p>
-  <div v-else-if="items.length" class="border-t border-outline-gray-1" data-testid="history-list">
+  <p v-if="loading" role="status" class="p-3 text-base text-ink-gray-5">Loading history…</p>
+  <div v-else-if="items.length" data-testid="history-list">
     <div
       v-for="item in items"
       :key="item.name"
@@ -122,7 +124,8 @@
       </div>
     </div>
   </div>
-  <ModerationEmpty
+  <EmptyStateBox
+    class="mt-3"
     v-else-if="!error"
     icon="lucide-history"
     title="No moderation history"
@@ -156,7 +159,7 @@ import { expiryLabel, restrictionTransition } from '@/data/restrictions'
 import { slowModeLabel } from '@/data/slowMode'
 import ApprovalQueue from './ApprovalQueue.vue'
 import ReportQueue from './ReportQueue.vue'
-import ModerationEmpty from './moderation/ModerationEmpty.vue'
+import EmptyStateBox from './EmptyStateBox.vue'
 import ModerationPager from './moderation/ModerationPager.vue'
 import { useUser } from '@/data/users'
 import { getCommunity } from '@/data/communities'
@@ -265,9 +268,13 @@ const icons: Record<string, string> = {
 const actionIcon = (action: string) => icons[action] || 'lucide-shield'
 function detailLine(item: HistoryItem) {
   if (['Slow Mode Changed', 'Slow Mode Expired'].includes(item.action)) {
-    const change = `${slowModeLabel(item.previous_slow_mode_seconds)} → ${slowModeLabel(item.slow_mode_seconds)}`
+    const change = `${slowModeLabel(item.previous_slow_mode_seconds)} → ${slowModeLabel(
+      item.slow_mode_seconds,
+    )}`
     if (item.action === 'Slow Mode Changed' && item.slow_mode_seconds)
-      return `${change} · ${item.expires_at ? `ends ${expiryLabel(item.expires_at)}` : 'until turned off'}`
+      return `${change} · ${
+        item.expires_at ? `ends ${expiryLabel(item.expires_at)}` : 'until turned off'
+      }`
     return change
   }
   if (['Ban', 'Ban Changed', 'Unban', 'Restriction Expired'].includes(item.action))

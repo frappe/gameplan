@@ -63,13 +63,15 @@
           </template>
         </ModerationRow>
       </div>
-      <ModerationEmpty
+      <EmptyStateBox
+        class="mt-3"
         v-else-if="!error && activeQuery.trim()"
         icon="lucide-search"
         title="No restricted accounts match"
         description="Try a different name or email."
       />
-      <ModerationEmpty
+      <EmptyStateBox
+        class="mt-3"
         v-else-if="!error"
         icon="lucide-shield-check"
         title="No accounts are restricted"
@@ -129,13 +131,15 @@
           </template>
         </ModerationRow>
       </div>
-      <ModerationEmpty
+      <EmptyStateBox
+        class="mt-3"
         v-else-if="!siteHistoryError && siteHistoryQuery.trim()"
         icon="lucide-search"
         title="No history matches"
         description="Try a different name or email."
       />
-      <ModerationEmpty
+      <EmptyStateBox
+        class="mt-3"
         v-else-if="!siteHistoryError"
         icon="lucide-history"
         title="No restrictions yet"
@@ -202,7 +206,8 @@
           class="py-3"
           :message="extractServerMessage(historyError) || 'Could not load the history'"
         />
-        <ModerationEmpty
+        <EmptyStateBox
+          class="mt-3"
           v-else-if="!history.length"
           icon="lucide-history"
           title="No history yet"
@@ -247,7 +252,7 @@ import {
   dayjsLocal,
 } from 'frappe-ui'
 import CleanupDialog from './CleanupDialog.vue'
-import ModerationEmpty from './moderation/ModerationEmpty.vue'
+import EmptyStateBox from './EmptyStateBox.vue'
 import ModerationPager from './moderation/ModerationPager.vue'
 import ModerationRow from './moderation/ModerationRow.vue'
 import RestrictionDialog from './RestrictionDialog.vue'
@@ -273,9 +278,7 @@ const options = computed(() =>
     : found.value,
 )
 watch(chosen, (value) => {
-  picked.value = value
-    ? (found.value.find((option) => option.value === value) ?? picked.value)
-    : null
+  picked.value = value ? found.value.find((option) => option.value === value) ?? picked.value : null
   if (picking.value) selected.value = { user: value, full_name: picked.value?.label || '' }
 })
 const cursor = ref(''),
