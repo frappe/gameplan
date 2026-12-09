@@ -7,7 +7,7 @@ moving spaces between communities via merge or move_to_team."""
 from unittest.mock import patch
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from gameplan.gameplan.doctype.gp_member.patches.backfill_team_admins import (
 	execute as backfill_team_admins,
@@ -25,7 +25,7 @@ from gameplan.tests.fixtures import (
 )
 
 
-class TestCommunities(FrappeTestCase):
+class TestCommunities(IntegrationTestCase):
 	def tearDown(self):
 		frappe.set_user("Administrator")
 		frappe.db.rollback()
