@@ -1,5 +1,6 @@
 # Copyright (c) 2022, Frappe Technologies Pvt. Ltd. and Contributors
 # MIT License. See license.txt
+import hashlib
 import re
 import sqlite3
 import time
@@ -60,6 +61,7 @@ class GameplanSearch(SQLiteSearch):
 			"owner",
 			"reference_doctype",
 			"reference_name",
+			"content_hash",
 			"creation",
 			"comments_count",
 		],
@@ -115,6 +117,14 @@ class GameplanSearch(SQLiteSearch):
 		disabled = frappe.conf.get("disable_gameplan_search", False)
 		return not disabled
 
+	def index_exists(self):
+		# Frappe's after-migrate job rebuilds indexes that lack the content fingerprint.
+		if not super().index_exists():
+			return False
+		return any(
+			row["name"] == "content_hash" for row in self.sql("PRAGMA table_info(search_fts)", read_only=True)
+		)
+
 	def raise_if_not_indexed(self):
 		if not self.index_exists():
 			raise GameplanSearchIndexMissingError
@@ -125,6 +135,7 @@ class GameplanSearch(SQLiteSearch):
 		document = super().prepare_document(doc)
 		if not document:
 			return None
+		document["content_hash"] = content_fingerprint(document.get("title"), document.get("content"))
 
 		if doc.doctype == "GP Comment":
 			# For comments, we need to resolve the project from the reference
@@ -659,6 +670,11 @@ class GameplanSearch(SQLiteSearch):
 			"doctypes": doctype_counts,
 			"tags": tag_counts,
 		}
+
+
+def content_fingerprint(title, content):
+	"""Identify the exact normalized text stored with an indexed search result."""
+	return hashlib.sha256(frappe.as_json([title or "", content or ""]).encode()).hexdigest()
 
 
 class GameplanSearchIndexMissingError(SQLiteSearchIndexMissingError):

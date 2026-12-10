@@ -1,6 +1,6 @@
 <template>
   <PageHeaderMobile v-if="communityState.doc" class="sm:hidden" :title="feedTitle">
-    <template #prefix>
+    <template v-if="!publicVisitor" #prefix>
       <PageHeaderBackButton :fallback-route="{ name: 'Home' }" />
     </template>
     <button
@@ -12,7 +12,9 @@
       <span class="size-4 shrink-0 text-ink-gray-5 lucide-chevron-down" aria-hidden="true" />
     </button>
     <template #suffix>
+      <PublicLoginButtons v-if="publicVisitor" />
       <Button
+        v-else
         variant="solid"
         icon-left="lucide-plus"
         label="New"
@@ -35,6 +37,7 @@
     </div>
     <div class="flex items-center gap-2">
       <Button
+        v-if="!publicVisitor"
         variant="solid"
         icon-left="lucide-plus"
         label="New discussion"
@@ -43,9 +46,10 @@
     </div>
   </PageHeader>
   <div class="body-container pt-5 pb-40">
-    <LastPostReminder class="mb-3" />
+    <LastPostReminder v-if="!publicVisitor" class="mb-3" />
 
     <DiscussionFeedBar
+      v-if="!publicVisitor"
       v-model="currentFeed"
       :counts="{ unread: communityUnreadCount, participating: participatingUnreadCount }"
       @mark-all-as-read="confirmMarkAllAsRead"
@@ -81,6 +85,7 @@ import CommunityMenu from '@/components/CommunityMenu.vue'
 import DiscussionFeedBar from '@/components/DiscussionFeedBar.vue'
 import DiscussionList from '@/components/DiscussionList.vue'
 import LastPostReminder from '@/components/LastPostReminder.vue'
+import PublicLoginButtons from '@/components/Public/PublicLoginButtons.vue'
 import { communityState } from '@/data/communityState'
 import { reloadDiscussionLists } from '@/data/discussions'
 import { useCommunity } from '@/data/communities'
@@ -92,6 +97,7 @@ import {
   getParticipatingUnreadCount,
   markCommunityAsRead,
 } from '@/data/unreadCount'
+import { isPublicVisitor } from '@/utils/publicAccess'
 
 interface Props {
   communityId: string
@@ -104,6 +110,7 @@ const props = withDefaults(defineProps<Props>(), {
 
 const menuOpen = ref(false)
 const router = useRouter()
+const publicVisitor = computed(() => isPublicVisitor())
 
 const filters = computed(() => ({
   team: props.communityId,
@@ -133,7 +140,7 @@ const currentFeed = computed({
 watch(
   () => props.communityId,
   (communityId) => {
-    if (communityId) fetchParticipatingUnreadCount(communityId)
+    if (communityId && !publicVisitor.value) fetchParticipatingUnreadCount(communityId)
   },
   { immediate: true },
 )

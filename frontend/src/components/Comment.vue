@@ -143,6 +143,7 @@ import type { Space } from '@/data/spaces'
 import { canDeleteContent, canEditContent } from '@/utils/permissions'
 import { postedPollInContent } from '@/components/PollBlock/poll-draft'
 import { captureError } from '@/utils/errorReporting'
+import { isAnonymousVisitor } from '@/utils/publicAccess'
 import { confirmDelete } from '@/utils/confirmDelete'
 
 interface Props {
@@ -284,7 +285,8 @@ const dropdownOptions = computed(() => [
     label: 'Revisions',
     icon: 'lucide-rotate-ccw',
     onClick: () => (showRevisionsDialog.value = true),
-    condition: () => Boolean(props.comment.edited_at),
+    condition: () =>
+      !props.readOnlyMode && !isAnonymousVisitor() && Boolean(props.comment.edited_at),
   },
   {
     label: 'Copy link',

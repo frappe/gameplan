@@ -16,12 +16,9 @@ from gameplan.mixins.attachments import HasAttachments
 from gameplan.mixins.mentions import HasMentions
 from gameplan.mixins.reactions import HasReactions, get_reactions_on
 from gameplan.mixins.tags import HasTags
-from gameplan.permissions import (
-	can_highlight_comment,
-	content_has_permission,
-	discussion_query_conditions,
-)
+from gameplan.permissions import can_highlight_comment, content_has_permission, discussion_query_conditions
 from gameplan.poll_blocks import insert_poll, sync_poll_block
+from gameplan.public_payload import for_viewer
 from gameplan.search_sqlite import enqueue_comment_reindex_on_move
 from gameplan.utils import (
 	get_document_revisions,
@@ -30,6 +27,7 @@ from gameplan.utils import (
 	url_safe_slug,
 )
 from gameplan.utils.document import with_stored_document
+from gameplan.visibility import is_anonymous_eligible_space, require_admin_to_publish
 
 # A poll posted on its own in the thread, not one inside a reply or the opening post.
 THREAD_POLLS = {"comment": ("is", "not set"), "opening_post": 0}
@@ -88,7 +86,7 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 		d.is_bookmarked = self.is_bookmarked_by_current_user()
 		d.views = frappe.db.count("GP Discussion Visit", {"discussion": self.name})
 		d.highlighted_reply = self.get_highlighted_reply()
-		return d
+		return for_viewer(self.doctype, d)
 
 	def before_insert(self):
 		check_if_space_is_archived(self, action="create", content_type="discussions")
@@ -110,6 +108,11 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 		self.update_discussions_count()
 
 	def validate(self):
+		before = self.get_doc_before_save()
+		if before and self.has_value_changed("project"):
+			require_admin_to_publish(
+				is_anonymous_eligible_space(before.project), is_anonymous_eligible_space(self.project)
+			)
 		self.sanitize_content()
 		self.title = self.title.strip()
 
@@ -153,7 +156,7 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 		self.content = sanitize_content(self.content)
 
 	# Whitelisted Methods
-	@frappe.whitelist(methods=["GET"])
+	@frappe.whitelist(allow_guest=True, methods=["GET"])
 	@with_stored_document
 	def thread_reactions(self):
 		"""Reactions on everything in this thread, for the thread page."""
@@ -163,7 +166,14 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 			pluck="name",
 		)
 		polls = frappe.get_all("GP Poll", filters={"discussion": self.name}, pluck="name")
-		return get_reactions_on({"GP Discussion": [self.name], "GP Comment": comments, "GP Poll": polls})
+		reactions = get_reactions_on({"GP Discussion": [self.name], "GP Comment": comments, "GP Poll": polls})
+		if frappe.session.user == "Guest":
+			return [
+				frappe._dict({key: value for key, value in row.items() if key != "user"}) for row in reactions
+			]
+		from gameplan.guest_payload import for_guest
+
+		return for_guest(reactions)
 
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
