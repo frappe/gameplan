@@ -11,6 +11,7 @@ from frappe.utils import cint, get_system_timezone
 from frappe.utils.telemetry import capture
 
 from gameplan import __version__, is_new_site
+from gameplan.crawlers import is_crawler
 from gameplan.public_access import public_access_enabled
 from gameplan.public_seo import get_public_page
 from gameplan.roles import has_app_access
@@ -23,11 +24,14 @@ def get_context():
 	require_app_access()
 	frappe.local.no_cache = True
 	frappe.local.response_headers["Cache-Control"] = "private, no-store"
+	frappe.local.response_headers["Vary"] = "User-Agent"
 	seo = get_public_page()
 	csrf_token = frappe.sessions.get_csrf_token()
 	# A GET request is not committed, and the new CSRF token must outlive it.
 	frappe.db.commit()  # nosemgrep: frappe-manual-commit
-	context = frappe._dict(seo=seo)
+	# Crawlers get the page as HTML. A browser starts the app, and the same HTML would show
+	# unstyled until the app replaces it.
+	context = frappe._dict(seo=seo, render_public_body=bool(seo) and is_crawler())
 	context.boot = get_boot()
 	context.boot.csrf_token = csrf_token
 	if frappe.session.user != "Guest":

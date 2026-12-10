@@ -31,12 +31,6 @@
       />
     </List>
     <div class="px-2 sm:px-0">
-      <a
-        v-if="isAnonymousVisitor() && publicPageStart() > 0"
-        :href="publicPageLink(-1)"
-        class="underline"
-        >Previous page</a
-      >
       <LoadError
         v-if="discussions.error && !discussions.data?.length"
         class="mx-3"
@@ -49,14 +43,7 @@
         v-bind="emptyState"
       />
       <div class="flex items-center justify-center p-3" v-if="showLoadMoreButton">
-        <!-- Signed-out readers page through links, so each page has its own address. -->
-        <Button
-          :label="isAnonymousVisitor() ? 'Next page' : 'Load more'"
-          :href="isAnonymousVisitor() ? publicPageLink(1) : undefined"
-          target="_self"
-          :loading="discussions.loading"
-          @click="!isAnonymousVisitor() && discussions.next()"
-        />
+        <Button label="Load more" :loading="discussions.loading" @click="discussions.next" />
       </div>
     </div>
   </div>
@@ -65,7 +52,6 @@
 <script setup lang="ts">
 import { computed, ref, toValue } from 'vue'
 import { toast, type OrderBy } from 'frappe-ui'
-import { isAnonymousVisitor, publicPageStart, publicPageLink } from '@/utils/publicAccess'
 import { List } from 'frappe-ui/list'
 import { type Discussion, UseDiscussionOptions, useDiscussions } from '@/data/discussions'
 import { removeBookmark, restoreBookmark } from '@/data/bookmarks'
@@ -106,7 +92,6 @@ const listClass = 'max-sm:list-gap-3 sm:list-gap-4 max-sm:list-row-px-4'
 
 const discussions = useDiscussions({
   filters: props.filters,
-  start: publicPageStart(),
   orderBy: props.orderBy,
   cacheKey: props.cacheKey,
 })
