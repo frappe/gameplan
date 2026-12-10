@@ -10,7 +10,21 @@
         :class="open ? 'bg-surface-base shadow-sm' : 'hover:opacity-90'"
         aria-label="Gameplan menu"
       >
-        <GameplanLogo class="size-7 rounded-[7px]" />
+        <template v-if="siteSettings.logo">
+          <img
+            :src="siteSettings.logo"
+            alt=""
+            class="size-7 rounded-[7px] object-contain"
+            :class="{ 'dark:hidden': siteSettings.logo_dark }"
+          />
+          <img
+            v-if="siteSettings.logo_dark"
+            :src="siteSettings.logo_dark"
+            alt=""
+            class="hidden size-7 rounded-[7px] object-contain dark:block"
+          />
+        </template>
+        <GameplanLogo v-else class="size-7 rounded-[7px]" />
       </button>
     </template>
   </Dropdown>
@@ -25,7 +39,9 @@ import { clear as clearIndexDb } from 'idb-keyval'
 import { settingsShortcutLabel, showSettingsDialog } from '@/components/Settings'
 import AboutDialog from './AboutDialog.vue'
 import GameplanLogo from './GameplanLogo.vue'
+import { siteSettings } from '@/data/siteSettings'
 import { openCustomizeSidebarDialog } from './AppRail/customizeSidebar'
+import { isAnonymousVisitor } from '@/utils/publicAccess'
 import { installedApps } from '@/data/apps'
 
 const showAboutDialog = ref(false)
@@ -56,11 +72,13 @@ const dropdownItems = computed(() => [
   {
     icon: 'lucide-layout-grid',
     label: 'Apps',
+    condition: () => !isAnonymousVisitor(),
     submenu: appItems.value,
   },
   {
     icon: 'lucide-settings',
     label: 'Settings',
+    condition: () => !isAnonymousVisitor(),
     onClick: () => showSettingsDialog(),
     slots: {
       suffix: () => h('span', { class: 'text-xs text-ink-gray-4' }, settingsShortcutLabel),
@@ -69,11 +87,13 @@ const dropdownItems = computed(() => [
   {
     icon: 'lucide-settings-2',
     label: 'Customize sidebar',
+    condition: () => !isAnonymousVisitor(),
     onClick: openCustomizeSidebarDialog,
   },
   {
     icon: 'lucide-list-restart',
     label: 'Clear cache',
+    condition: () => !isAnonymousVisitor(),
     onClick: clearCache,
   },
   {

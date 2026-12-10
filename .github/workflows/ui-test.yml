@@ -96,12 +96,17 @@ jobs:
           BEFORE: ${{ env.GITHUB_EVENT_PATH.before }}
           AFTER: ${{ env.GITHUB_EVENT_PATH.after }}
           GAMEPLAN_COVERAGE: "1"
+          # Public spaces are readable without signing in (cypress/e2e/public).
+          GAMEPLAN_PUBLIC_ACCESS: "1"
 
       - name: Site Setup
         run: |
           cd ~/frappe-bench/
           bench --site gameplan.test execute frappe.utils.install.complete_setup_wizard
 
+
+      - name: Offline worker tests
+        run: node --test frontend/tests/offline-worker.test.mjs
 
       - name: UI Tests
         uses: cypress-io/github-action@v6

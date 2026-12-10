@@ -9,9 +9,12 @@
 
     <!-- App-wide destinations sit directly under the logo, so their position never
          shifts with how many communities you belong to. -->
-    <div class="flex w-full shrink-0 flex-col items-center gap-0.5 border-t pt-3">
+    <div
+      v-if="visibleShortcuts.length"
+      class="flex w-full shrink-0 flex-col items-center gap-0.5 border-t pt-3"
+    >
       <SidebarRailItem
-        v-for="item in shortcuts"
+        v-for="item in visibleShortcuts"
         :key="item.label"
         :label="item.label"
         :description="item.description"
@@ -19,7 +22,7 @@
         variant="ghost"
         :active="item.isActive"
         :badge="item.unreadCount"
-        :badge-style="badgeStyle"
+        :badge-style="item.badgeStyle ?? badgeStyle"
         @click="goTo(item)"
       />
     </div>
@@ -75,10 +78,21 @@
           :class="open ? '' : 'hover:opacity-90'"
           :aria-label="hasUnseenEntries ? 'Account menu, new updates to see' : 'Account menu'"
         >
-          <UserAvatar v-if="sessionUser.name" :user="sessionUser.name" size="md" class="size-7" />
+          <UserAvatar
+            v-if="sessionUser.name && !isAnonymousVisitor()"
+            :user="sessionUser.name"
+            size="md"
+            class="size-7"
+          />
+          <div
+            v-else
+            class="flex size-7 items-center justify-center rounded-full bg-surface-gray-2 text-ink-gray-6 transition hover:bg-surface-gray-3 hover:text-ink-gray-8"
+          >
+            <span class="lucide-user size-4" />
+          </div>
           <!-- The rail-coloured padding cuts the dot out of the avatar. -->
           <span
-            v-if="hasUnseenEntries"
+            v-if="hasUnseenEntries && !isAnonymousVisitor()"
             class="absolute -right-1 -top-1 rounded-full bg-surface-sidebar p-0.5"
           >
             <UnseenDot />
@@ -88,32 +102,37 @@
     </UserDropdown>
   </SidebarRail>
 
-  <CustomizeSidebarDialog v-model="showCustomizeSidebarDialog" />
+  <CustomizeSidebarDialog v-if="!isAnonymousVisitor()" v-model="showCustomizeSidebarDialog" />
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { useEventListener, useResizeObserver } from '@vueuse/core'
+import { useEventListener, useResizeObserver, useWindowFocus } from '@vueuse/core'
 import { SidebarRail, SidebarRailItem } from 'frappe-ui'
 import type { RouteLocationRaw } from 'vue-router'
 import { communityState } from '@/data/communityState'
 import { useActiveNavRoute } from '@/utils/navigationTarget'
 import { hasUnseenEntries } from '@/data/changelog'
 import UnseenDot from '../Changelog/UnseenDot.vue'
-import { activeCommunities } from '@/data/communities'
+import { activeCommunities, communities } from '@/data/communities'
+import { canModerateCommunity, isGlobalAdmin } from '@/utils/permissions'
 import type { Community } from '@/data/communities'
 import { draftCount } from '@/data/drafts'
+import { moderationAttention, reloadModerationAttention } from '@/data/moderationActivity'
+import { messagesEnabled, unreadConversations } from '@/data/messages'
+import { siteSettings } from '@/data/siteSettings'
 import { unreadNotifications } from '@/data/notifications'
 import { currentShowAllDiscussions, currentSidebarBadgeStyle } from '@/data/sidebarPreferences'
 import { getSpaceUnreadCount, spaces } from '@/data/spaces'
-import { memberCount, useSessionUser } from '@/data/users'
+import { loadMemberCount, memberCount, useSessionUser } from '@/data/users'
 import AppDropdown from '../AppDropdown.vue'
 import CommunityImage from '../CommunityImage.vue'
 import CustomizeSidebarDialog from './CustomizeSidebarDialog.vue'
 import { showCustomizeSidebarDialog } from './customizeSidebar'
 import UserAvatar from '../UserAvatar.vue'
 import UserDropdown from '../UserDropdown.vue'
+import { isAnonymousVisitor } from '@/utils/publicAccess'
 
 interface RailShortcut {
   label: string
@@ -123,11 +142,13 @@ interface RailShortcut {
   /** Second tooltip line, for a count the icon can't show. */
   description?: string
   unreadCount?: number
+  badgeStyle?: 'count' | 'dot'
 }
 
 const router = useRouter()
 const activeRoute = useActiveNavRoute()
 const sessionUser = useSessionUser()
+if (!isAnonymousVisitor()) loadMemberCount()
 
 const communityScrollEl = useTemplateRef<HTMLElement>('communityScrollEl')
 const showTopGradient = ref(false)
@@ -152,12 +173,16 @@ const allDiscussionsShortcut = computed<RailShortcut>(() => ({
 }))
 
 const shortcuts = computed<RailShortcut[]>(() => [
-  {
-    label: 'Search',
-    icon: 'lucide-search',
-    isActive: isRoute('Search'),
-    route: { name: 'Search' },
-  },
+  ...(siteSettings.search_enabled
+    ? [
+        {
+          label: 'Search',
+          icon: 'lucide-search',
+          isActive: isRoute('Search'),
+          route: { name: 'Search' },
+        },
+      ]
+    : []),
   ...(currentShowAllDiscussions.value ? [allDiscussionsShortcut.value] : []),
   {
     label: 'People',
@@ -179,6 +204,17 @@ const shortcuts = computed<RailShortcut[]>(() => [
     route: { name: 'Notifications' },
     unreadCount: unreadNotifications.data || 0,
   },
+  ...(!messagesEnabled()
+    ? []
+    : [
+        {
+          label: 'Messages',
+          icon: 'lucide-message-circle',
+          isActive: isRoute('Messages', 'Conversation'),
+          route: { name: 'Messages' },
+          unreadCount: unreadConversations.value,
+        },
+      ]),
   {
     label: 'Drafts',
     icon: 'lucide-pencil-line',
@@ -186,7 +222,34 @@ const shortcuts = computed<RailShortcut[]>(() => [
     route: { name: 'Drafts' },
     description: countLabel(draftCount.value, 'draft'),
   },
+  ...(canModerateAny.value
+    ? [
+        {
+          label: 'Moderation',
+          icon: 'lucide-shield-check',
+          isActive: isRoute('Moderation'),
+          route: { name: 'Moderation' },
+          unreadCount: moderationAttention.value ? 1 : 0,
+          badgeStyle: 'dot' as const,
+          description: moderationAttention.value ? 'Needs your attention' : undefined,
+        },
+      ]
+    : []),
+  ...(isGlobalAdmin(sessionUser)
+    ? [
+        {
+          label: 'Admin settings',
+          icon: 'lucide-monitor-cog',
+          isActive: isRoute('AdminSettings'),
+          route: { name: 'AdminSettings' },
+        },
+      ]
+    : []),
 ])
+
+const visibleShortcuts = computed(() =>
+  shortcuts.value.filter((item) => !isAnonymousVisitor() || item.label === 'Search'),
+)
 
 /** "3 drafts", "1 draft", or nothing at all when there is no count worth showing. */
 function countLabel(count: number, noun: string) {
@@ -210,6 +273,7 @@ function isActiveCommunity(communityName: string) {
 // Sum unread counts per community once per spaces/unread change, instead of
 // re-scanning every space for each community on every render.
 const unreadByCommunity = computed(() => {
+  if (isAnonymousVisitor()) return {}
   const totals: Record<string, number> = {}
   for (const space of spaces.data || []) {
     if (space.archived_at || !space.team) continue
@@ -244,5 +308,15 @@ function updateCommunityScrollState() {
 onMounted(() => nextTick(updateCommunityScrollState))
 useEventListener(communityScrollEl, 'scroll', updateCommunityScrollState, { passive: true })
 useResizeObserver(communityScrollEl, updateCommunityScrollState)
+const canModerateAny = computed(() =>
+  Boolean(communities.data?.some((community) => canModerateCommunity(community, sessionUser))),
+)
+const windowFocused = useWindowFocus()
+watch(
+  [canModerateAny, windowFocused],
+  ([canModerate, focused]) => canModerate && focused && reloadModerationAttention(),
+  { immediate: true },
+)
+
 watch(activeCommunities, () => nextTick(updateCommunityScrollState), { flush: 'post' })
 </script>

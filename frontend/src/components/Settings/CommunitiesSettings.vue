@@ -2,7 +2,7 @@
   <!-- No `title` prop: the header carries controls, so the panel keeps its own
        heading and hides it on phones, where the page header names the tab. -->
   <PanelHeader>
-    <div class="w-full max-w-[800px]">
+    <div class="w-full" :class="{ 'max-w-[800px]': !asPage }">
       <!-- Selected community: back button, title, and the Spaces/Members switcher.
            On a phone this is the page's own header (see below), so there is one
            header, not two. -->
@@ -14,10 +14,7 @@
           <template #prefix>
             <!-- Walks history like every other page's back button, and falls back to
                  the communities list when there is none (a cold deep link). -->
-            <PageHeaderBackButton
-              label="Back to communities"
-              :fallback-route="{ name: 'SettingsTab', params: { tab: 'communities' } }"
-            />
+            <PageHeaderBackButton label="Back to communities" :fallback-route="listRoute" />
           </template>
           <template #default>{{ selectedCommunity?.title || 'Community' }}</template>
           <template #suffix>
@@ -29,69 +26,91 @@
             />
           </template>
         </PageHeaderMobile>
-        <div class="flex items-center gap-2 max-sm:hidden">
-          <Button
-            variant="subtle"
-            size="xs"
-            icon="lucide-chevron-left"
-            label="Back to communities"
-            @click="showCommunities"
-          />
-          <h2 class="min-w-0 truncate text-md-semibold text-ink-gray-8">
-            {{ selectedCommunity?.title || 'Community' }}
-          </h2>
-          <Select variant="ghost" v-if="selectedCommunity" :options="viewButtons" v-model="view" />
-        </div>
+        <Tabs
+          v-if="asPage && selectedCommunity && !isPhone"
+          :model-value="view"
+          class="mb-3"
+          @update:model-value="(value) => (view = value as CommunityView)"
+        >
+          <TabList variant="underline">
+            <TabTrigger
+              v-for="option in viewButtons"
+              :key="option.value"
+              :value="option.value"
+              :label="option.label"
+            />
+          </TabList>
+        </Tabs>
+        <div :class="{ 'flex items-center gap-4 pb-3': asPage }">
+          <div v-if="!asPage" class="flex shrink-0 items-center gap-2 max-sm:hidden">
+            <Button
+              variant="subtle"
+              size="xs"
+              icon="lucide-chevron-left"
+              label="Back to communities"
+              @click="showCommunities"
+            />
+            <h2 class="min-w-0 truncate text-md-semibold text-ink-gray-8">
+              {{ selectedCommunity?.title || 'Community' }}
+            </h2>
+            <Select
+              variant="ghost"
+              v-if="selectedCommunity"
+              :options="viewButtons"
+              v-model="view"
+            />
+          </div>
 
-        <!-- pb-3 on both controls keeps the gap to their sticky ListHeader,
+          <!-- pb-3 on both controls keeps the gap to their sticky ListHeader,
              which lives at the top of the scroll viewport in each list. -->
-        <CommunitySpacesListControls
-          v-if="selectedCommunity && view === 'spaces'"
-          class="mt-4 pb-3"
-          :community-id="selectedCommunityId"
-          v-model:search="spaceSearch"
-          v-model:visibility-filter="spaceFilter"
-        >
-          <template #action>
-            <!-- Icon alone on phones, where the search needs the width. -->
-            <Button
-              v-if="canCreateSpace"
-              :icon="isPhone ? 'lucide-plus' : undefined"
-              :icon-left="isPhone ? undefined : 'lucide-plus'"
-              label="New space"
-              @click="openNewSpaceDialog"
-            />
-          </template>
-        </CommunitySpacesListControls>
+          <CommunitySpacesListControls
+            v-if="selectedCommunity && view === 'spaces'"
+            :class="asPage ? 'min-w-0 flex-1' : 'mt-4 pb-3'"
+            :community-id="selectedCommunityId"
+            v-model:search="spaceSearch"
+            v-model:visibility-filter="spaceFilter"
+          >
+            <template #action>
+              <!-- Icon alone on phones, where the search needs the width. -->
+              <Button
+                v-if="canCreateSpace"
+                :icon="isPhone ? 'lucide-plus' : undefined"
+                :icon-left="isPhone ? undefined : 'lucide-plus'"
+                label="New space"
+                @click="openNewSpaceDialog"
+              />
+            </template>
+          </CommunitySpacesListControls>
 
-        <CommunityMembersListControls
-          v-if="selectedCommunity && view === 'members'"
-          class="mt-4 pb-3"
-          v-model:search="memberSearch"
-        >
-          <template #action>
-            <Button
-              v-if="canManageSelectedCommunity"
-              :icon="isPhone ? 'lucide-plus' : undefined"
-              :icon-left="isPhone ? undefined : 'lucide-plus'"
-              label="Add members"
-              :disabled="Boolean(selectedCommunity.archived_at)"
-              @click="showAddMembers = true"
-            />
-          </template>
-        </CommunityMembersListControls>
+          <CommunityMembersListControls
+            v-if="selectedCommunity && view === 'members'"
+            :class="asPage ? 'min-w-0 flex-1' : 'mt-4 pb-3'"
+            v-model:search="memberSearch"
+          >
+            <template #action>
+              <Button
+                v-if="canManageSelectedCommunity"
+                :icon="isPhone ? 'lucide-plus' : undefined"
+                :icon-left="isPhone ? undefined : 'lucide-plus'"
+                label="Add members"
+                :disabled="Boolean(selectedCommunity.archived_at)"
+                @click="showAddMembers = true"
+              />
+            </template>
+          </CommunityMembersListControls>
+        </div>
       </template>
 
       <!-- Communities list -->
       <template v-else>
-        <h2 class="text-md-semibold text-ink-gray-8 max-sm:hidden">Communities</h2>
+        <h2 v-if="!asPage" class="text-md-semibold text-ink-gray-8 max-sm:hidden">Communities</h2>
 
         <!-- pb-3 keeps the gap to the column header, which lives at the top
              of the scroll viewport (a sticky ListHeader in CommunitiesList)
              instead of being duplicated here. -->
         <!-- One line on every width: on phones the search box gives up its width and the
              two actions are icons. -->
-        <div class="mt-4 flex items-center justify-between gap-3 pb-3">
+        <div class="flex items-center justify-between gap-3 pb-3" :class="{ 'mt-4': !asPage }">
           <CommunitiesListFilters
             class="min-w-0 flex-1 sm:flex-none"
             v-model:search="search"
@@ -103,6 +122,7 @@
             <!-- Beside "New community" the header has no room to spare, so a
                  manager gets the icon alone and the label in a tooltip. -->
             <Button
+              v-if="!asPage"
               :icon="showNewCommunityButton || isPhone ? 'lucide-settings-2' : undefined"
               :icon-left="showNewCommunityButton || isPhone ? undefined : 'lucide-settings-2'"
               :tooltip="showNewCommunityButton || isPhone ? 'Customize sidebar' : undefined"
@@ -130,7 +150,7 @@
   <NewSpaceDialog v-model="newSpaceDialog" :locked-community-id="selectedCommunityId || ''" />
 
   <PanelBody>
-    <div class="w-full max-w-[800px] pt-0">
+    <div class="w-full pt-0" :class="{ 'max-w-[800px]': !asPage }">
       <template v-if="selectedCommunityId">
         <ConfigureEmptyState
           v-if="!selectedCommunity"
@@ -182,17 +202,25 @@
 // Declared so the parent's @close-dialog isn't treated as a failed attribute
 // fallthrough (this component renders a fragment); it simply isn't emitted here.
 defineEmits<{ (e: 'close-dialog'): void }>()
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Button, PageHeaderBackButton, PageHeaderMobile, Select } from 'frappe-ui'
+import {
+  Button,
+  PageHeaderBackButton,
+  PageHeaderMobile,
+  Select,
+  TabList,
+  TabTrigger,
+  Tabs,
+} from 'frappe-ui'
 import NewSpaceDialog from '@/components/NewSpaceDialog.vue'
 import CustomizeSidebarDialog from '@/components/AppRail/CustomizeSidebarDialog.vue'
 import {
   openCustomizeSidebarDialog,
   showCustomizeSidebarDialog,
 } from '@/components/AppRail/customizeSidebar'
-import { panelOwnsPageHeader } from './index'
 import { returnToSettingsEntry } from './overlayHistory'
+import { panelAsPage, panelOwnsPageHeader } from './index'
 import PanelHeader from './PanelHeader.vue'
 import PanelBody from './PanelBody.vue'
 import { communities } from '@/data/communities'
@@ -207,6 +235,7 @@ import CommunityMembersListControls from '@/pages/Configure/CommunityMembersList
 import CommunitySpacesList from '@/pages/Configure/CommunitySpacesList.vue'
 import CommunitySpacesListControls from '@/pages/Configure/CommunitySpacesListControls.vue'
 import NewCommunityDialog from '@/pages/Configure/NewCommunityDialog.vue'
+import type { Visibility } from '@/utils/visibility'
 
 type CommunityView = 'spaces' | 'members'
 
@@ -218,28 +247,37 @@ const sessionUser = useSessionUser()
 // entering a community, switching views, and going "back" are all real router
 // navigations (browser/OS back button included). The list is shown when no
 // community is in the URL (the plain /settings/communities tab).
-const selectedCommunityId = computed(() =>
-  route.name === 'SettingsCommunity' ? String(route.params.communityId) : null,
-)
+const asPage = inject(panelAsPage, false)
+const listRoute = asPage
+  ? { name: 'AdminSettings', query: { tab: 'communities' } }
+  : { name: 'SettingsTab', params: { tab: 'communities' } }
+
+function communityRoute(communityId: string, view: CommunityView) {
+  return asPage
+    ? { name: 'AdminSettings', query: { tab: 'communities', community: communityId, view } }
+    : { name: 'SettingsCommunity', params: { communityId, view } }
+}
+
+const selectedCommunityId = computed(() => {
+  if (asPage) return route.query.community ? String(route.query.community) : null
+  return route.name === 'SettingsCommunity' ? String(route.params.communityId) : null
+})
 const view = computed<CommunityView>({
-  get: () => (route.params.view === 'members' ? 'members' : 'spaces'),
+  get: () => ((asPage ? route.query.view : route.params.view) === 'members' ? 'members' : 'spaces'),
   set: (nextView) => {
     if (!selectedCommunityId.value) return
     // replace, not push: the URL carries the view so it can be linked to, but
     // switching Spaces/Members inside one community is not navigation. Pushing it
     // stacked a history entry per toggle, so going back walked through the toggles
     // instead of leaving the community.
-    router.replace({
-      name: 'SettingsCommunity',
-      params: { communityId: selectedCommunityId.value, view: nextView },
-    })
+    router.replace(communityRoute(selectedCommunityId.value, nextView))
   },
 })
 // Filter state; controls live in the fixed header for each view.
 const search = ref('')
-const visibilityFilter = ref<'All' | 'Public' | 'Private' | 'Archived'>('All')
+const visibilityFilter = ref<'All' | Visibility | 'Archived'>('All')
 const spaceSearch = ref('')
-const spaceFilter = ref<'All' | 'Public' | 'Private' | 'Archived'>('All')
+const spaceFilter = ref<'All' | Visibility | 'Archived'>('All')
 const memberSearch = ref('')
 const showAddMembers = ref(false)
 const newSpaceDialog = ref(false)
@@ -278,20 +316,21 @@ const showNewCommunityButton = computed(
 const canCreateSpace = computed(() =>
   Boolean(
     selectedCommunity.value &&
-      canManageSelectedCommunity.value &&
-      !selectedCommunity.value.archived_at,
+    canManageSelectedCommunity.value &&
+    !selectedCommunity.value.archived_at,
   ),
 )
 function openCommunitySpaces(communityId: string) {
-  router.push({ name: 'SettingsCommunity', params: { communityId, view: 'spaces' } })
+  router.push(communityRoute(communityId, 'spaces'))
 }
 
 function openCommunityMembers(communityId: string) {
-  router.push({ name: 'SettingsCommunity', params: { communityId, view: 'members' } })
+  router.push(communityRoute(communityId, 'members'))
 }
 
 function showCommunities() {
-  returnToSettingsEntry({ name: 'SettingsTab', params: { tab: 'communities' } })
+  if (asPage) router.push(listRoute)
+  else returnToSettingsEntry({ name: 'SettingsTab', params: { tab: 'communities' } })
 }
 
 // Clear a community's search/filter state when entering, leaving, or switching

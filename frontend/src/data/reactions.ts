@@ -2,9 +2,11 @@ import { computed, inject, provide, reactive, shallowReactive, unref, toValue } 
 import type { InjectionKey, MaybeRefOrGetter } from 'vue'
 import type { GPReaction } from '@/types/doctypes'
 import { toast, useCall } from 'frappe-ui'
+import { refuseOffline } from './offline/requests'
 import { currentQuickReactionEmojis } from './reactionPreferences'
 import { session } from './session'
 import { useUser } from './users'
+import { errorText } from '@/utils'
 
 type Reaction = Pick<GPReaction, 'name' | 'emoji' | 'user'>
 
@@ -125,9 +127,10 @@ export function useReactions(options: UseReactionsOptions) {
       }
       settle()
     },
-    onError() {
+    onError(error: unknown) {
       // Dropping the batch is the rollback: those emojis fall back to server state.
-      toast.error('Could not save your reaction')
+      // The server's reason, such as a daily limit, says when to try again.
+      toast.error(errorText(error, 'Could not save your reaction.'))
       settle()
     },
   })
@@ -161,7 +164,7 @@ export function useReactions(options: UseReactionsOptions) {
   }
 
   const toggleReaction = (emoji: string) => {
-    if (readOnlyMode.value) return
+    if (readOnlyMode.value || refuseOffline()) return
     const wanted = !displayedState(emoji)
     // Toggling back before the batch goes out cancels the tap instead of sending it.
     if (wanted === settledState(emoji)) {

@@ -166,6 +166,19 @@
                   <EmailListInput ref="emailListInput" v-model="emailInput" />
                 </div>
               </div>
+              <div class="mt-8 border-t pt-8">
+                <h3 class="text-base-medium text-ink-gray-8 mb-2">Keep your team in the loop</h3>
+                <label class="flex cursor-pointer items-start gap-3">
+                  <Checkbox v-model="emailDigest" class="mt-0.5" />
+                  <span>
+                    <span class="block text-base text-ink-gray-8">Daily email summary</span>
+                    <span class="mt-1 block text-p-sm text-ink-gray-6">
+                      One email each morning with mentions, replies and new discussions. Nothing
+                      is sent on a quiet day. Each person can change this.
+                    </span>
+                  </span>
+                </label>
+              </div>
               <div class="mt-8 flex items-center justify-end gap-3">
                 <ErrorMessage class="me-auto" role="alert" :message="errorMessage" />
                 <Button
@@ -187,7 +200,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
-import { FormControl, ScrollArea, Tooltip, useCall } from 'frappe-ui'
+import { Checkbox, FormControl, ScrollArea, Tooltip, useCall } from 'frappe-ui'
 import EmailListInput, { parseEmailList } from '@/components/EmailListInput.vue'
 import GameplanLogo from '@/components/GameplanLogo.vue'
 import IconPicker from '@/components/IconPicker.vue'
@@ -208,6 +221,7 @@ const space = reactive({
   icon: '',
 })
 const emailInput = ref('')
+const emailDigest = ref(true)
 const emailListInput = useTemplateRef('emailListInput')
 
 const router = useRouter()
@@ -254,6 +268,7 @@ type OnboardingParams = {
   space: string
   icon: string
   emails: string[]
+  email_digest: boolean
 }
 
 type OnboardingResult = {
@@ -289,6 +304,7 @@ function submit() {
       space: space.title.trim(),
       icon: space.icon,
       emails: parseEmailList(emailInput.value).emails,
+      email_digest: emailDigest.value,
     })
     .catch(() => {})
 }

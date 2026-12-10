@@ -18,6 +18,27 @@
           :active="activeRoute.name === 'Notifications'"
         />
         <MobileNavItem
+          v-if="messagesEnabled()"
+          label="Messages"
+          :route="{ name: 'Messages' }"
+          :active="route.name === 'Messages'"
+        >
+          <template #default="{ active }">
+            <span class="relative">
+              <span
+                class="lucide-message-circle block size-6"
+                :class="active ? 'text-ink-gray-8' : 'text-ink-gray-5'"
+                aria-hidden="true"
+              />
+              <span
+                v-if="unreadConversations"
+                class="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-surface-gray-7"
+              />
+            </span>
+          </template>
+        </MobileNavItem>
+        <MobileNavItem
+          v-if="siteSettings.search_enabled"
           label="Search"
           icon="lucide-search"
           :route="{ name: 'Search' }"
@@ -61,12 +82,15 @@ defineOptions({
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { MobileShell, MobileNav, MobileNavItem } from 'frappe-ui'
+import { siteSettings } from '@/data/siteSettings'
 import { useSessionUser } from '@/data/users'
 import ReadOnlyBanner from './ReadOnlyBanner.vue'
 import UserAvatar from './UserAvatar.vue'
 import UnseenDot from './Changelog/UnseenDot.vue'
 import { hasUnseenEntries } from '@/data/changelog'
+import { messagesEnabled, unreadConversations } from '@/data/messages'
 import { readOnlyMode } from '@/data/readOnlyMode'
+import { isPublicVisitor } from '@/utils/publicAccess'
 import { useActiveNavRoute } from '@/utils/navigationTarget'
 
 const route = useRoute()
@@ -80,7 +104,7 @@ const activeRoute = useActiveNavRoute()
 // loaded until then, or the nav shows for a moment on a page that hides it.
 const hideMobileNav = computed(() => {
   const current = route.matched.length ? route : router.resolve(router.options.history.location)
-  return Boolean(current.meta.hideMobileNav)
+  return isPublicVisitor() || Boolean(current.meta.hideMobileNav)
 })
 
 const onCommunityRoute = computed(() =>

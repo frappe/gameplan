@@ -45,7 +45,7 @@ export interface GPTask extends DocType {
   comments_count?: number
 }
 
-// Last updated: 2026-11-13 12:00:00.000000
+// Last updated: 2026-12-01 12:00:00.000000
 export interface GPUserProfile extends DocType {
   /** User: Link (User) */
   user: string
@@ -87,8 +87,10 @@ export interface GPUserProfile extends DocType {
   space_sidebar_sort?: 'Recent activity' | 'Alphabetical'
   /** Hide Inactive Spaces: Check */
   hide_inactive_spaces: 0 | 1
+  /** Direct Messages Enabled: Check */
+  direct_messages_enabled?: 0 | 1
   /** Email Digest Frequency: Select */
-  email_digest_frequency?: 'Off' | 'Weekly'
+  email_digest_frequency?: 'Off' | 'Daily' | 'Weekly'
   /** Email Digest Day of Week: Select */
   email_digest_day_of_week?:
     | 'Monday'
@@ -100,6 +102,10 @@ export interface GPUserProfile extends DocType {
     | 'Sunday'
   /** Email Digest Last Sent On: Date */
   email_digest_last_sent_on?: string
+  /** Follow Discussions: Check - Follow a discussion when you start it or reply to it */
+  follow_discussions?: 0 | 1
+  /** Direct Message Notifications: Check - Off stops bell notifications for direct messages; unread counts keep working. */
+  direct_message_notifications?: 0 | 1
 }
 
 // Last updated: 2024-02-06 12:18:02.871772
@@ -124,6 +130,8 @@ export interface GPMember extends ChildDocType {
   user?: string
   /** Community Admin: Check */
   is_admin?: 0 | 1
+  /** Community Moderator: Check */
+  is_moderator?: 0 | 1
 }
 
 // Last updated: 2026-11-12 12:00:00.000000
@@ -132,10 +140,19 @@ export interface GPNotification extends DocType {
   from_user?: string
   /** Reacted By: JSON */
   reacted_by?: any
+  /** Badge: Link (GP Badge) */
+  badge?: string
   /** To User: Link (User) */
   to_user: string
   /** Type: Select */
-  type: 'Mention' | 'Reaction' | 'Rich Quote'
+  type:
+    | 'Mention'
+    | 'Reaction'
+    | 'Rich Quote'
+    | 'Trust Level'
+    | 'Badge'
+    | 'Comment'
+    | 'Direct Message'
   /** Message: Text Editor */
   message?: string
   /** Read: Check */
@@ -148,6 +165,8 @@ export interface GPNotification extends DocType {
   poll?: string
   /** Task: Link (GP Task) */
   task?: string
+  /** Conversation: Link (GP Conversation) */
+  conversation?: string
   /** Project: Link (GP Project) */
   project?: string
   /** Team: Link (GP Team) */
@@ -156,6 +175,13 @@ export interface GPNotification extends DocType {
 
 // Last updated: 2026-10-16 20:00:00.000000
 export interface GPDiscussion extends DocType {
+  hidden_at?: string
+  spam_removed_at?: string
+  auto_hidden?: 0 | 1
+  /** Slow Mode Seconds: Int */
+  slow_mode_seconds?: number
+  /** Slow mode until: Datetime */
+  slow_mode_until?: string
   /** Project: Link (GP Project) */
   project: string
   /** Content: Text Editor */
@@ -212,10 +238,16 @@ export interface GPTeam extends DocType {
   archived_at?: string
   /** Archived By: Link (User) */
   archived_by?: string
-  /** Is Private: Check */
+  /** Is Private (Legacy): Check */
   is_private: 0 | 1
   /** Image: Attach Image */
   image?: string
+  /** Visibility: Select */
+  visibility?: 'General' | 'Member Access' | 'Anonymous'
+  /** Visibility Set By: Link (User) */
+  visibility_set_by?: string
+  /** Visibility Set At: Datetime */
+  visibility_set_at?: string
 }
 
 // Last updated: 2026-10-19 12:00:00.000000
@@ -274,8 +306,14 @@ export interface GPProject extends DocType {
   archived_at?: string
   /** Archived By: Link (User) */
   archived_by?: string
-  /** Is Private: Check */
+  /** Is Private (Legacy): Check */
   is_private: 0 | 1
+  /** Visibility: Select */
+  visibility?: 'General' | 'Member Access' | 'Anonymous'
+  /** Visibility Set By: Link (User) */
+  visibility_set_by?: string
+  /** Visibility Set At: Datetime */
+  visibility_set_at?: string
 }
 
 // Last updated: 2026-10-16 20:00:00.000000
@@ -302,6 +340,10 @@ export interface GPComment extends DocType {
   edited_at?: string
   /** Deleted At: Datetime */
   deleted_at?: string
+  /** Hidden At: Datetime */
+  hidden_at?: string
+  spam_removed_at?: string
+  auto_hidden?: 0 | 1
   /** Highlighted By: Link (User) */
   highlighted_by?: string
   /** Highlighted At: Datetime */
@@ -388,6 +430,10 @@ export interface GPDraft extends DocType {
   project?: string
   /** Team: Link (GP Team) */
   team?: string
+  /** Scheduled At: Datetime */
+  scheduled_at?: string
+  /** Publication error: Small Text */
+  publication_error?: string
 }
 
 // Last updated: 2025-05-22 13:12:57.407226

@@ -1,4 +1,7 @@
 import type { Socket } from 'socket.io-client'
+import { watch } from 'vue'
+import type { DirectMessage } from '@/data/messages'
+import { isOnline, onReconnect } from '@/data/online'
 import { socketio_port } from '../../../../sites/common_site_config.json'
 
 /** Payload published by GP Activity on every new discussion/comment activity.
@@ -29,9 +32,32 @@ export type DocRoomEvents = {
  */
 export type GameplanSocketEvents = {
   'gameplan:unread_counts_changed': void
-  /** `count` is the recipient's unread notification count after the change. */
-  'gameplan:notification_count_changed': { count: number }
-  'gameplan:users_changed': void
+  /** Broadcast to everyone when a large audience has news; each tab reloads after a random delay. */
+  'gameplan:unread_counts_stale': void
+  /** `count` is the recipient's unread notification count after the change; null in a broadcast. */
+  'gameplan:notification_count_changed': { count: number | null; force_refresh?: boolean }
+  'gameplan:users_changed': { profile: string }
+  'gameplan:restrictions_changed': void
+  'gameplan:message_received': {
+    conversation: string
+    message: DirectMessage
+    unread_conversations: number
+  }
+  'gameplan:messages_read': { conversation: string | null; unread_conversations: number }
+  'gameplan:messages_seen': { conversation: string } & ReadCursor
+  'gameplan:conversation_cleared': { conversation: string; unread_conversations: number }
+  'gameplan:message_updated': { conversation: string; message: DirectMessage }
+  'gameplan:conversation_muted': {
+    conversation: string
+    muted: 0 | 1
+    unread_conversations: number
+  }
+}
+
+export interface ReadCursor {
+  user: string
+  message: number
+  at: string | null
 }
 
 type SocketEventName = keyof GameplanSocketEvents
@@ -137,11 +163,22 @@ export async function initSocket() {
     hasConnected = true
   })
 
+  // Pause while offline; the network callback resumes connection attempts.
+  watch(isOnline, (online) => {
+    if (!online) appSocket.disconnect()
+  })
+  onReconnect(() => appSocket.connect())
+
   // Frappe rejects the handshake when its auth call to the web server fails, which happens
   // while a deploy restarts the web server. socket.io never retries a rejected handshake.
-  // Retrying is safe: a logged-out session passes auth as Guest instead of failing.
+  // Retrying is safe: a logged-out session passes auth as Guest instead of failing. Never
+  // while the browser is offline.
   appSocket.on('connect_error', () => {
-    if (!appSocket.active) setTimeout(() => appSocket.connect(), HANDSHAKE_RETRY_DELAY)
+    if (!appSocket.active) {
+      setTimeout(() => {
+        if (isOnline.value) appSocket.connect()
+      }, HANDSHAKE_RETRY_DELAY)
+    }
   })
 }
 

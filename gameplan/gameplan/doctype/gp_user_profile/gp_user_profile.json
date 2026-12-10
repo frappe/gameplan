@@ -7,18 +7,27 @@
  "engine": "InnoDB",
  "field_order": [
   "user",
+  "first_day_discussions",
+  "first_day_replies",
+  "discussions_count",
+  "comments_count",
+  "reactions_received",
+  "reactions_given",
   "enabled",
   "full_name",
   "community_order",
   "pinned_spaces",
   "quick_reaction_emojis",
   "sidebar_badge_style",
+  "direct_messages_enabled",
   "show_all_discussions",
   "space_sidebar_sort",
   "hide_inactive_spaces",
   "email_digest_frequency",
   "email_digest_day_of_week",
   "email_digest_last_sent_on",
+  "follow_discussions",
+  "direct_message_notifications",
   "bio",
   "readme",
   "bento_section",
@@ -34,6 +43,54 @@
   "image_background_color"
  ],
  "fields": [
+  {
+   "default": "0",
+   "fieldname": "first_day_discussions",
+   "fieldtype": "Int",
+   "hidden": 1,
+   "label": "First Day Discussions",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "first_day_replies",
+   "fieldtype": "Int",
+   "hidden": 1,
+   "label": "First Day Replies",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "discussions_count",
+   "fieldtype": "Int",
+   "hidden": 1,
+   "label": "Posts",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "comments_count",
+   "fieldtype": "Int",
+   "hidden": 1,
+   "label": "Replies",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "reactions_received",
+   "fieldtype": "Int",
+   "hidden": 1,
+   "label": "Reactions Received",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "reactions_given",
+   "fieldtype": "Int",
+   "hidden": 1,
+   "label": "Reactions Given",
+   "read_only": 1
+  },
   {
    "fieldname": "user",
    "fieldtype": "Link",
@@ -151,6 +208,12 @@
   },
   {
    "default": "0",
+   "fieldname": "direct_messages_enabled",
+   "fieldtype": "Check",
+   "label": "Direct Messages Enabled"
+  },
+  {
+   "default": "0",
    "fieldname": "show_all_discussions",
    "fieldtype": "Check",
    "label": "Show All Discussions"
@@ -173,7 +236,7 @@
    "fieldname": "email_digest_frequency",
    "fieldtype": "Select",
    "label": "Email Digest Frequency",
-   "options": "Off\nWeekly"
+   "options": "Off\nDaily\nWeekly"
   },
   {
    "default": "Monday",
@@ -187,11 +250,25 @@
    "fieldtype": "Date",
    "label": "Email Digest Last Sent On",
    "read_only": 1
+  },
+  {
+   "default": "0",
+   "description": "Follow a discussion when you start it or reply to it",
+   "fieldname": "follow_discussions",
+   "fieldtype": "Check",
+   "label": "Follow Discussions"
+  },
+  {
+   "default": "1",
+   "description": "Off stops bell notifications for direct messages; unread counts keep working.",
+   "fieldname": "direct_message_notifications",
+   "fieldtype": "Check",
+   "label": "Direct Message Notifications"
   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-13 12:00:00.000000",
+ "modified": "2026-12-10 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Gameplan",
  "name": "GP User Profile",

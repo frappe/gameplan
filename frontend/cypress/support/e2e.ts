@@ -17,6 +17,7 @@
 import './commands'
 import './personas'
 import './network'
+import './offline'
 // Ships window.__coverage__ to the node side after each spec. Harmless when the
 // app was not built with GAMEPLAN_COVERAGE=1 — there is simply nothing to send.
 import '@cypress/code-coverage/support'
@@ -28,4 +29,11 @@ Cypress.on('uncaught:exception', (err) => {
   if (err.message.includes('ResizeObserver loop')) {
     return false
   }
+})
+
+// Keep the framework's Flow launcher from covering the app's composer buttons.
+Cypress.on('window:load', (win) => {
+  const style = win.document.createElement('style')
+  style.textContent = 'flow-launcher { display: none !important; }'
+  win.document.head.appendChild(style)
 })
