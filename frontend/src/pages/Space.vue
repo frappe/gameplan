@@ -26,8 +26,9 @@
         <PageHeaderUpButton :to="{ name: 'Discussions', params: { communityId } }" />
       </template>
       <template #suffix>
+        <PublicLoginButtons v-if="publicVisitor" />
         <Button
-          v-if="isSpaceFeedRoute(route.name) && canStartDiscussion"
+          v-if="!publicVisitor && isSpaceFeedRoute(route.name) && canStartDiscussion"
           variant="solid"
           icon-left="lucide-plus"
           label="New"
@@ -74,9 +75,11 @@ import CommunityMenu from '@/components/CommunityMenu.vue'
 import SpaceUnavailable from '@/components/SpaceUnavailable.vue'
 import SpaceBreadcrumbs from '@/components/SpaceBreadcrumbs.vue'
 import SpaceIcon from '@/components/SpaceIcon.vue'
+import PublicLoginButtons from '@/components/Public/PublicLoginButtons.vue'
 import { isSpacePinned } from '@/data/pinnedSpaces'
 import { useCommunity } from '@/data/communities'
 import { useOwnedRouteWrites } from '@/composables/useOwnedRouteWrites'
+import { isPublicVisitor } from '@/utils/publicAccess'
 
 const props = defineProps<{
   communityId: string
@@ -93,6 +96,7 @@ const space = useSpace(() => props.spaceId)
 // The mobile twin of the "New discussion" button in SpaceDiscussions, so it asks the same
 // question: who may start a discussion here, not who may edit the space.
 const canStartDiscussion = computed(() => canPostInSpace(space.value))
+const publicVisitor = computed(() => isPublicVisitor())
 
 function isSpaceFeedRoute(name: RouteRecordNameGeneric) {
   return name === 'SpaceDiscussions' || name === 'SpaceDiscussionsTab'
@@ -125,7 +129,7 @@ function routeParam(value: string | string[] | undefined) {
 }
 
 onMounted(() => {
-  if (space.value) trackSpaceVisit(props.spaceId)
+  if (space.value && !publicVisitor.value) trackSpaceVisit(props.spaceId)
 })
 
 // A space archived here stays in the sidebar only while you are on it.

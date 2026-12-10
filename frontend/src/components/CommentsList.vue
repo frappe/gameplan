@@ -171,15 +171,25 @@ const newMessagesFrom = ref(props.newCommentsFrom)
 const highlightedItem = ref(null)
 const newCommentEditor = ref(null)
 
-const comments = useList<
-  Pick<
-    GPComment,
-    'name' | 'content' | 'owner' | 'creation' | 'modified' | 'edited_at' | 'deleted_at'
-  >
->({
+let commentsLoaded = false
+// Typed as the full doctype: Comment.vue takes this list, and a narrower Pick is not
+// assignable to it.
+const comments = useList<GPComment>({
   doctype: 'GP Comment',
   cacheKey: ['Comments', props.doctype, props.name],
-  fields: ['name', 'content', 'owner', 'creation', 'modified', 'edited_at', 'deleted_at'],
+  fields: [
+    'name',
+    'content',
+    'owner',
+    'creation',
+    'modified',
+    'edited_at',
+    'deleted_at',
+    'hidden_at',
+    'spam_removed_at',
+    'reference_doctype',
+    'reference_name',
+  ],
   transform(data) {
     return data.map((d) => ({ ...d, name: d.name.toString(), doctype: 'GP Comment' }))
   },
@@ -190,6 +200,8 @@ const comments = useList<
   orderBy: 'creation asc',
   limit: 99999,
   onSuccess() {
+    if (commentsLoaded) return
+    commentsLoaded = true
     if (route.query.comment) {
       let comment = comments.data?.find((c) => c.name === route.query.comment)
       scrollToItem(comment)
@@ -393,6 +405,9 @@ async function submitComment() {
 
   await draft.commit()
   resetCommentState()
+  await comments.reload()
+  await nextTick()
+  scrollToEnd()
 }
 
 function onNewCommentChange(content: string) {
@@ -433,6 +448,7 @@ const stopActivityUpdates = onDocEvent('new_activity', (data) => {
   // doctype passes a number here, so a strict compare never matches.
   if (data.reference_doctype === props.doctype && data.reference_name === String(props.name)) {
     activities.reload()
+    comments.reload()
   }
 })
 
