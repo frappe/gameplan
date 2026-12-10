@@ -41,12 +41,12 @@
         :message="errorText(loadError, `Could not load ${tab}.`)"
         @retry="load()"
       />
-      <p
+      <EmptyStateBox
         v-else-if="!(tab === 'files' ? files.length : links.length)"
-        class="px-4 py-10 text-center text-base text-ink-gray-5"
-      >
-        {{ trimmed ? 'No results' : tab === 'files' ? 'No files yet' : 'No links yet' }}
-      </p>
+        class="mt-4"
+        :icon="trimmed ? 'lucide-search-x' : tab === 'files' ? 'lucide-files' : 'lucide-link'"
+        :title="trimmed ? 'No results' : tab === 'files' ? 'No files yet' : 'No links yet'"
+      />
       <div v-else-if="tab === 'files'" class="mt-4 grid grid-cols-3 gap-2">
         <button
           v-for="(file, index) in files"
@@ -108,6 +108,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { Button, ScrollArea, TabButtons, TextInput, toast } from 'frappe-ui'
+import EmptyStateBox from '@/components/EmptyStateBox.vue'
 import LoadError from '@/components/LoadError.vue'
 import UserAvatar from '@/components/UserAvatar.vue'
 import { getSharedMessages, type SharedMessage } from '@/data/messages'
