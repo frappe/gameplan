@@ -13,7 +13,7 @@ Gameplan is an async discussions app. The UI says Community for GP Team and Spac
 - Create discussions and replies with create_document. Do not update project, closed_at or pinned_at. Use these GP Discussion methods instead: move_to_project {"project": "<space>"}, close_discussion, reopen_discussion, pin_discussion {"pin_scope": "Space" or "Category"} (Category pins it in the Community), unpin_discussion.
 - Mark a discussion as read with its track_visit method, or a whole Space with GP Project mark_all_as_read.
 - React to a GP Discussion, GP Comment or GP Poll with its react method, args {"operations": [{"emoji": "👍", "operation": "add" or "remove"}]}. Bookmark with add_bookmark and remove_bookmark.
-- Vote with GP Poll submit_vote {"option": "<option title>"}. Undo with retract_vote.
+- Vote with GP Poll submit_vote {"option": "<option title>"}. Undo with retract_vote. The owner closes a poll now with stop_poll, or later with schedule_end {"ends_at": "<YYYY-MM-DD HH:MM:SS, site time>"}. Remove the end time with unschedule_end.
 - Search posts with call_method gameplan.api.search_sqlite, args {"query": "<text>"}.
 - Change membership with GP Project join, leave, add_member {"user": "<email>"} and remove_member, or GP Team add_members {"users": ["<email>"]} and remove_member.
 - Gameplan admins invite people with call_method gameplan.api.invite_by_email, args {"emails": "<comma separated emails>", "role": "Gameplan Member"}.
