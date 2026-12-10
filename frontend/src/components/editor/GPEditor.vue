@@ -98,7 +98,7 @@ function updateScrollFades() {
     <template #default="{ editor: e, isEmpty }">
       <slot name="top" :editor="e" />
       <EditorBubbleMenu v-if="bubbleMenu" :editor="e" :items="bubbleMenu" />
-      <EditorTableMenu :editor="e" />
+      <EditorTableMenu v-if="editable" :editor="e" />
       <EditorFloatingMenu v-if="floatingMenu" :editor="e" :items="floatingMenu" />
       <EditorFixedMenu
         v-if="fixedMenu && fixedMenuPosition === 'top'"
@@ -123,7 +123,10 @@ function updateScrollFades() {
           <EditorContent
             ref="editorContent"
             :editor="e"
-            :class="editorClass"
+            :class="[
+              editorClass,
+              editable && maxHeight && '[scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
+            ]"
             :style="scrollStyle"
             @scroll="updateScrollFades"
           />

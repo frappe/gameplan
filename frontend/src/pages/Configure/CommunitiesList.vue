@@ -31,17 +31,27 @@
     v-else-if="filteredCommunities.length"
     :columns="{
       base: ['minmax(0,1fr)', 'auto'],
-      md: ['minmax(12rem,6fr)', 'minmax(6rem,1.2fr)', 'minmax(6rem,1.2fr)', '5.75rem'],
+      md: [
+        'minmax(12rem,6fr)',
+        'minmax(6rem,1.2fr)',
+        'minmax(6rem,1.2fr)',
+        ...(asPage ? ['8rem'] : []),
+        '5.75rem',
+      ],
     }"
     class="list-gap-12 max-md:list-gap-2"
   >
     <!-- Sticky at the settings scroll-viewport top — it rests exactly where it
          pins, so it never visibly moves. px-1.5 aligns the labels with the
          ghost-button text in the rows below. -->
-    <ListHeader class="sticky top-0 z-10 bg-surface-elevation-1 max-md:hidden">
+    <ListHeader
+      class="max-md:hidden"
+      :class="{ 'sticky top-0 z-10 bg-surface-elevation-1': !asPage }"
+    >
       <ListHeaderCell>Community</ListHeaderCell>
       <ListHeaderCell class="px-1.5">Spaces</ListHeaderCell>
       <ListHeaderCell class="px-1.5">Members</ListHeaderCell>
+      <ListHeaderCell v-if="asPage" class="px-1.5">Visibility</ListHeaderCell>
       <!-- Join/Leave and the options button share the last column so both hug
            the right edge. It is 5.75rem: the 4rem membership button, the gap,
            and the 1.5rem options button. Anything narrower spills left over the
@@ -73,18 +83,18 @@
 </template>
 
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, watch, inject } from 'vue'
+import { panelAsPage } from '@/components/Settings'
 import { Button } from 'frappe-ui'
 import { List, ListHeader, ListHeaderCell } from 'frappe-ui/list'
-import { communities, type Community } from '@/data/communities'
+import { communities } from '@/data/communities'
 import { spaces } from '@/data/spaces'
 import { useSessionUser } from '@/data/users'
 import { isGlobalAdmin } from '@/utils/permissions'
 import ConfigureEmptyState from './ConfigureEmptyState.vue'
 import CommunityRow from './CommunityRow.vue'
 import CommunitiesListFilters from './CommunitiesListFilters.vue'
-
-type VisibilityFilter = 'All' | 'Public' | 'Private' | 'Archived'
+import { matchesVisibility, type VisibilityFilter } from '@/utils/visibility'
 
 // Filters are models so a parent (e.g. the Settings dialog) can hoist the
 // controls into a fixed header while this component still renders the list.
@@ -111,7 +121,7 @@ const filteredCommunities = computed(() => {
   const term = search.value.trim().toLowerCase()
   return visibleCommunities.value.filter(
     (community) =>
-      matchesScope(community, visibilityFilter.value) &&
+      matchesVisibility(community, visibilityFilter.value) &&
       (!term || community.title.toLowerCase().includes(term)),
   )
 })
@@ -132,15 +142,6 @@ watch(hasArchivedCommunities, (value) => {
   }
 })
 
-// 'All'/'Public'/'Private' only cover active communities; 'Archived' is its own scope.
-function matchesScope(community: Community, filter: VisibilityFilter) {
-  if (filter === 'Archived') return Boolean(community.archived_at)
-  if (community.archived_at) return false
-  if (filter === 'Public') return !community.is_private
-  if (filter === 'Private') return Boolean(community.is_private)
-  return true
-}
-
 function getActiveCommunitySpacesCount(communityId: string) {
   return (spaces.data || []).filter((space) => {
     return space.team === communityId && !space.archived_at
@@ -151,4 +152,6 @@ function clearFilters() {
   visibilityFilter.value = 'All'
   search.value = ''
 }
+
+const asPage = inject(panelAsPage, false)
 </script>

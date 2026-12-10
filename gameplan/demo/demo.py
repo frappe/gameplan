@@ -71,6 +71,8 @@ def generate(fixture_path: str | None = None, force: bool = False):
 	mute_emails_before = frappe.flags.mute_emails
 	frappe.conf.disable_gameplan_search = True
 	frappe.flags.mute_emails = True
+	# The fixture replays posts by brand-new accounts, which trust levels would limit or hold.
+	frappe.flags.seeding_demo = True
 	try:
 		seeder = Seeder(fixture_dir)
 		seeder.run(events_path)
@@ -78,8 +80,10 @@ def generate(fixture_path: str | None = None, force: bool = False):
 	finally:
 		frappe.conf.disable_gameplan_search = search_was_disabled
 		frappe.flags.mute_emails = mute_emails_before
+		frappe.flags.seeding_demo = False
 
 	_rebuild_search_index()
+	_award_badges()
 	print(f"Demo data generated: {dict(seeder.counts)}")
 
 
@@ -95,7 +99,7 @@ def clear(force: bool = False) -> bool:
 		return False
 
 	# Raw deletes (no FKs between Frappe tables), so table order does not matter.
-	for doctype in _gameplan_doctypes():
+	for doctype in _cleared_doctypes():
 		frappe.db.delete(doctype)
 
 	for user in _demo_user_emails():
@@ -147,8 +151,20 @@ def _assert_not_in_migration():
 		frappe.throw("Demo data cannot be generated during migrate/patch.")
 
 
-def _gameplan_doctypes() -> list[str]:
-	return frappe.get_all("DocType", filters={"module": "Gameplan", "issingle": 0}, pluck="name")
+# Site configuration, not demo content. The badge catalog is only rebuilt by migrate.
+_KEPT_DOCTYPES = {"GP Badge"}
+
+
+def _cleared_doctypes() -> list[str]:
+	doctypes = frappe.get_all("DocType", filters={"module": "Gameplan", "issingle": 0}, pluck="name")
+	return [doctype for doctype in doctypes if doctype not in _KEPT_DOCTYPES]
+
+
+def _award_badges():
+	from gameplan.badges.engine import full_pass
+
+	full_pass(notify=False)
+	frappe.db.commit()
 
 
 def _demo_user_emails() -> list[str]:
@@ -161,18 +177,20 @@ def _demo_user_emails() -> list[str]:
 # ever seeded as a demo user, so an Administrator-owned row elsewhere means real
 # content (an admin session or an import job) that clear() must not destroy.
 _ADMIN_OWNED_FRAMEWORK_DOCTYPES = {"GP User Profile"}
+# Scheduled jobs run as Administrator and write these for demo users too.
+_ADMIN_OWNED_FRAMEWORK_DOCTYPES |= {"GP User Badge", "GP Trust Level", "GP Visit Day", "GP Notification"}
 
 
 def _has_real_data() -> bool:
 	"""True if any Gameplan row is owned by a real (non-demo) account.
 
-	``clear()`` truncates every doctype in :func:`_gameplan_doctypes`, so the
+	``clear()`` truncates every doctype in :func:`_cleared_doctypes`, so the
 	guard spans exactly that set; a hand-picked subset would silently drift out
 	of sync with what gets deleted. A row is "real" when its owner is neither a
 	demo user nor (for the framework-created profile rows) Administrator.
 	"""
 	demo_owner = f"%{DEMO_EMAIL_DOMAIN}"
-	for doctype in _gameplan_doctypes():
+	for doctype in _cleared_doctypes():
 		filters = [["owner", "not like", demo_owner]]
 		if doctype in _ADMIN_OWNED_FRAMEWORK_DOCTYPES:
 			filters.append(["owner", "!=", "Administrator"])

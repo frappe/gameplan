@@ -60,7 +60,7 @@
           </Tooltip>
           <div class="mt-1.5 flex items-center justify-end space-x-3">
             <Tooltip text="Ongoing poll" v-if="discussion.ongoing_polls?.length">
-              <span class="lucide-bar-chart-2 h-4 w-4 -rotate-90" />
+              <span class="lucide-bar-chart-2 h-4 w-4 -rotate-90 text-ink-gray-5" />
             </Tooltip>
             <Tooltip v-if="discussion.unread">
               <!-- Amber is deliberate and owner-requested. Known AA trade: white on amber-600 is
@@ -112,6 +112,7 @@ import { getCommunity } from '@/data/communities'
 import { getSpace, useSpace } from '@/data/spaces'
 import { Discussion } from '@/data/discussions'
 import { fullTimestamp, relativeTimestamp } from '@/utils'
+import { isMemberAccess } from '@/utils/visibility'
 
 const props = defineProps<{
   discussion: Discussion
@@ -177,6 +178,7 @@ const timestamp = computed(() => {
 })
 
 function isSpacePrivate(spaceId: string) {
-  return useSpace(spaceId).value?.is_private
+  const space = useSpace(spaceId).value
+  return space ? isMemberAccess(space.visibility) : false
 }
 </script>

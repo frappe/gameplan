@@ -61,7 +61,7 @@ const machine = setup({ types: { events: {} as Event } }).createMachine({
     spaceMenu: {
       meta: {
         description:
-          'The "Space actions" menu for an admin, in three groups: Pin space, Copy link, "Mark all as read…"; "Settings…", "Manage access…", Move discussions; then "Archive…". No Join or Leave space.',
+          'The "Space actions" menu for an admin, in three groups: Pin space, Copy link, "Mark all as read"; "Settings", "Manage access", Move discussions; then "Archive". No Join or Leave space.',
       },
       on: { MARK_ALL_READ: 'markAllReadConfirm', ARCHIVE: 'archiveConfirm' },
     },
@@ -143,7 +143,7 @@ async function openMenu(scene: Scene) {
 }
 
 async function pick(scene: Scene, label: string) {
-  await scene.page.getByRole('menuitem', { name: label }).click()
+  await scene.page.getByRole('menuitem', { name: label, exact: true }).click()
 }
 
 function dialog(scene: Scene) {
@@ -182,7 +182,7 @@ export const space = defineFlow<Event>({
     },
     async OPEN_MENU(scene) {
       await openMenu(scene)
-      await expect(scene.page.getByRole('menuitem', { name: 'Archive…' })).toBeVisible()
+      await expect(scene.page.getByRole('menuitem', { name: 'Archive', exact: true })).toBeVisible()
       await expect(
         scene.page.getByRole('menuitem', { name: /Join space|Leave space/ }),
       ).toHaveCount(0)
@@ -195,7 +195,7 @@ export const space = defineFlow<Event>({
       await scene.page.mouse.move(700, 20)
     },
     async MARK_ALL_READ(scene) {
-      await pick(scene, 'Mark all as read…')
+      await pick(scene, 'Mark all as read')
       await expect(
         dialog(scene).getByText(`Mark all discussions in ${SPACE_TITLE} as read?`),
       ).toBeVisible()
@@ -216,7 +216,7 @@ export const space = defineFlow<Event>({
       await scene.page.mouse.move(700, 20)
     },
     async ARCHIVE(scene) {
-      await pick(scene, 'Archive…')
+      await pick(scene, 'Archive')
       await expect(dialog(scene).getByText(`Archive ${SPACE_TITLE}?`)).toBeVisible()
     },
     async CONFIRM_ARCHIVE(scene) {

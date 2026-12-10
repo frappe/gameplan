@@ -55,7 +55,7 @@ describe('Comment drafts', () => {
 
   it('removes the comment draft from the list once submitted', () => {
     cy.intercept('POST', '/api/v2/document/GP%20Draft').as('draftInsert')
-    cy.intercept('POST', '/api/v2/document/GP%20Comment').as('comment')
+    cy.intercept('POST', '/api/method/gameplan.approvals.submit').as('comment')
 
     cy.visit(`/g/community/${community}/space/${space}/discussion/${discussion}`)
 
@@ -84,7 +84,7 @@ describe('Comment drafts', () => {
       cy.intercept('POST', '/api/v2/document/GP%20Draft').as('editDraft')
       cy.visit(`/g/community/${community}/space/${space}/discussion/${discussion}`)
       cy.get(comment).should('be.visible')
-      cy.selectDropdownOption('Comment Options', 'Edit')
+      cy.selectDropdownOption('Comment options', 'Edit')
       cy.get(`${comment} [contenteditable=true]`).click().type('{moveToEnd} with unsent edits')
       cy.wait('@editDraft')
       cy.intercept(
@@ -93,7 +93,7 @@ describe('Comment drafts', () => {
       ).as('failedDiscard')
       cy.get(comment).contains('button', 'Discard').click()
       cy.wait('@failedDiscard')
-      cy.get(comment).contains('Error').should('be.visible')
+      cy.get(comment).contains("Couldn't discard your changes").should('be.visible')
       cy.get(`${comment} [contenteditable=true]`).should('contain.text', 'with unsent edits')
       cy.get(comment).contains('button', 'Discard').click()
       cy.get(`${comment} [contenteditable=true]`).should('not.exist')

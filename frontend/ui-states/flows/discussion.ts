@@ -98,7 +98,7 @@ const machine = setup({ types: { events: {} as Event } }).createMachine({
     optionsMenu: {
       meta: {
         description:
-          'The post\'s "Discussion options" menu for its author, in three groups: Edit, Copy link, Mark as unread, Bookmark, "Pin discussion…"; "Revisions…", "Move to…"; then "Close discussion…" and a red "Delete…".',
+          'The post\'s "Discussion options" menu for its author, in three groups: Edit, Copy link, Mark as unread, Bookmark, "Pin discussion"; "Revisions", "Move to"; then "Close discussion" and a red "Delete".',
       },
       on: { CLOSE: 'closeConfirm', DELETE: 'deleteConfirm' },
     },
@@ -268,10 +268,10 @@ export const discussion = defineFlow<Event>({
       await scrollToPost(scene)
       await pressEmpty(scene.page)
       await scene.page.getByRole('button', { name: 'Discussion options' }).click()
-      await expect(scene.page.getByRole('menuitem', { name: 'Close discussion…' })).toBeVisible()
+      await expect(scene.page.getByRole('menuitem', { name: 'Close discussion' })).toBeVisible()
     },
     async CLOSE(scene) {
-      await scene.page.getByRole('menuitem', { name: 'Close discussion…' }).click()
+      await scene.page.getByRole('menuitem', { name: 'Close discussion' }).click()
       await expect(scene.page.getByRole('dialog').getByText('Close this discussion?')).toBeVisible()
     },
     async CONFIRM_CLOSE(scene) {
@@ -287,7 +287,7 @@ export const discussion = defineFlow<Event>({
       await expect(scene.page.getByRole('button', { name: 'Re-open' })).toBeVisible()
     },
     async DELETE(scene) {
-      await scene.page.getByRole('menuitem', { name: 'Delete…' }).click()
+      await scene.page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
       await expect(
         scene.page.getByRole('dialog').getByText('Delete this discussion?'),
       ).toBeVisible()

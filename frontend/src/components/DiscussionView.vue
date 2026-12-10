@@ -26,6 +26,7 @@
       </span>
     </PageHeader>
     <div class="discussion-container">
+      <!-- Only when nothing is cached: a refresh keeps the current copy on screen. -->
       <div v-if="discussion.loading && !discussion.doc">
         <div
           class="sticky -top-px z-[1] flex w-full items-center bg-surface-base pb-2 pt-2 sm:top-0 sm:pt-14"
@@ -197,7 +198,7 @@
               :content="
                 editingPost && postDraftData ? postDraftData.content : discussion.doc.content
               "
-              :editable="editingPost && !isPostDraftLoading"
+              :editable="editingPost && !isPostDraftLoading && canEditDiscussion"
               :quote-source-id="`discussion:${discussion.doc.name}`"
               :author="discussion.doc.owner"
               @change="onPostEditorChange"
@@ -212,7 +213,10 @@
             <Reactions
               doctype="GP Discussion"
               :name="discussion.doc.name"
-              :read-only-mode="readOnlyMode"
+              :read-only-mode="
+                readOnlyMode ||
+                Boolean(discussion.doc?.hidden_at || discussion.doc?.spam_removed_at)
+              "
             />
           </div>
           <button
@@ -242,9 +246,13 @@
           :name="discussion.doc.name"
           :space="space"
           :newCommentsFrom="discussion.doc.last_unread_comment?.toString()"
-          :read-only-mode="readOnlyMode"
-          :closed="Boolean(discussion.doc.closed_at)"
-          :can-reopen="canEditDiscussion"
+          :read-only-mode="
+            readOnlyMode || Boolean(discussion.doc?.hidden_at || discussion.doc?.spam_removed_at)
+          "
+          :closed="
+            Boolean(discussion.doc.closed_at) && !canReplyWhenClosed(space, useSessionUser())
+          "
+          :can-reopen="canCloseDiscussion"
           :reopening="discussion.reopenDiscussion.loading"
           @reopen="reopenDiscussion"
           :hide-new-comment="editingPost"
@@ -353,6 +361,13 @@
           fieldname="content"
         />
       </template>
+      <!-- Offline and never cached: say so and offer a Retry, not the catch-all below. -->
+      <OfflineContentFallback
+        v-else-if="discussion.isFinished && isOfflineFailure"
+        class="mx-auto mt-14 max-w-2xl px-6"
+        v-bind="loadFailureCopy('this discussion')"
+        @retry="discussion.reload()"
+      />
       <!-- Fetch finished, but there is no doc and no recognised not-found/forbidden error.
            Fail visibly instead of rendering a blank page. Gated on isFinished so the
            pre-fetch tick (useFetch defers its first execute by a microtask) doesn't flash
@@ -380,9 +395,25 @@
       />
     </div>
   </div>
+  <SlowModeDialog
+    v-if="showSlowMode && discussion.doc"
+    v-model:open="showSlowMode"
+    :discussion="String(discussion.doc.name)"
+    @saved="discussion.reload()"
+  />
+  <ReportDialog
+    v-if="showReport && discussion.doc"
+    v-model:open="showReport"
+    doctype="GP Discussion"
+    :name="String(discussion.doc.name)"
+  />
 </template>
 
 <script setup lang="ts">
+import ReportDialog from './ReportDialog.vue'
+import SlowModeDialog from './SlowModeDialog.vue'
+import { canReport } from '@/data/reporting'
+import { call as moderationCall } from 'frappe-ui'
 import {
   ref,
   computed,
@@ -422,21 +453,26 @@ import UserProfileLink from './UserProfileLink.vue'
 const RevisionsDialog = defineAsyncComponent(() => import('./RevisionsDialog.vue'))
 import SpaceBreadcrumbs from './SpaceBreadcrumbs.vue'
 import LoadError from './LoadError.vue'
+import OfflineContentFallback from './OfflineContentFallback.vue'
 import StickyRowFade from './StickyRowFade.vue'
 import NotFound from '@/pages/NotFound.vue'
+import { isOfflineError, loadFailureCopy } from '@/data/loadFailure'
 import {
   copyToClipboard,
   errorText,
+  extractServerMessage,
   fullTimestamp,
   hasPendingUpload,
   isEditorContentEmpty,
   relativeTimestamp,
 } from '@/utils'
 import { confirmDelete } from '@/utils/confirmDelete'
+import { whenOnline } from '@/data/online'
+import { refuseOffline } from '@/data/offline/requests'
 import { getSpace, useSpace } from '@/data/spaces'
 import { useCommunity } from '@/data/communities'
 import { useGroupedSpaceOptions } from '@/data/groupedSpaces'
-import { useDiscussion } from '@/data/discussions'
+import { reloadDiscussionLists, useDiscussion } from '@/data/discussions'
 import { provideThreadReactions } from '@/data/reactions'
 import { useDraftSync } from '@/data/useDraftSync'
 import { tags } from '@/data/tags'
@@ -448,9 +484,11 @@ import { refreshUnreadCountForProjects } from '@/data/unreadCount'
 import { useSessionUser } from '@/data/users'
 import {
   canDeleteContent,
-  canEditContent,
+  canModerateSpace,
   canHighlightComment,
-  canMoveOrPinContent,
+  canReplyWhenClosed,
+  postActions,
+  canMoveContentToSpace,
 } from '@/utils/permissions'
 import { captureError } from '@/utils/errorReporting'
 import type { GPPoll } from '@/types/doctypes'
@@ -464,6 +502,7 @@ import {
 } from '@/components/PollBlock/poll-draft'
 import { useCommandPaletteCommands } from './CommandPalette/registry'
 import { useOwnedRouteWrites } from '@/composables/useOwnedRouteWrites'
+import { isAnonymousVisitor } from '@/utils/publicAccess'
 
 const props = defineProps<{
   postId: string
@@ -555,6 +594,7 @@ function isMissingOrForbidden(error: unknown): boolean {
   const type = (error as { type?: string } | null)?.type
   return type === 'DoesNotExistError' || type === 'PermissionError'
 }
+const isOfflineFailure = computed(() => isOfflineError(discussion.error))
 const showTitleInMobileHeader = ref(false)
 const mobileHeaderTitle = computed(() =>
   showTitleInMobileHeader.value ? discussion.doc?.title || 'Discussion' : 'Discussion',
@@ -587,6 +627,7 @@ const pinDialog = reactive<{
   show: false,
   pinToCategory: false,
 })
+const showSlowMode = ref(false)
 const showRevisionsDialog = ref(false)
 
 // The poll written into the opening post. The thread's polls come from CommentsArea; this
@@ -607,6 +648,8 @@ provide(threadPollsKey, {
 // While the post is being edited, its title/body live in an auto-saved draft instead of
 // being mutated on discussion.doc directly. The draft survives reloads and navigation, and
 // silently restores if the edit is reopened. Dormant until editingPost flips true.
+const originalEdit = ref<{ title: string; content: string; modified: string } | null>(null)
+const savingWatchedEdit = ref(false)
 const postDraft = useDraftSync({
   identity: () => ({
     type: 'Discussion',
@@ -616,8 +659,8 @@ const postDraft = useDraftSync({
   }),
   enabled: editingPost,
   initialPayload: () => ({
-    title: discussion.doc?.title ?? '',
-    content: discussion.doc?.content ?? '',
+    title: originalEdit.value?.title ?? discussion.doc?.title ?? '',
+    content: originalEdit.value?.content ?? discussion.doc?.content ?? '',
   }),
 })
 const postDraftData = postDraft.data
@@ -702,6 +745,7 @@ async function scrollToUnread() {
 
   let doc = discussion.doc
   if (
+    !isAnonymousVisitor() &&
     route.name === 'Discussion' &&
     !route.query.comment &&
     !route.query.poll &&
@@ -723,13 +767,13 @@ async function scrollToUnread() {
     }
   }
 
-  if (route.name === 'Discussion' && route.params.postId === doc?.name) {
-    discussion.trackVisit
-      .submit()
-      .then(() => {
-        refreshUnreadCountForProjects([doc.project])
-      })
-      .catch(() => {})
+  if (!isAnonymousVisitor() && route.name === 'Discussion' && route.params.postId === doc?.name) {
+    whenOnline(() =>
+      discussion.trackVisit
+        .submit()
+        .then(() => refreshUnreadCountForProjects([doc.project]))
+        .catch(() => {}),
+    )
   }
 }
 
@@ -814,10 +858,19 @@ function currentPostContent() {
   return postEditor.value?.editor?.getHTML() ?? discussion.doc?.content ?? ''
 }
 
-function startEditingPost() {
+async function startEditingPost() {
+  try {
+    originalEdit.value = await moderationCall('gameplan.watched_word_edits.original', {
+      doctype: 'GP Discussion',
+      name: props.postId,
+    })
+  } catch (e) {
+    toast.error(extractServerMessage(e) || 'Could not open this edit')
+    return
+  }
   editSnapshot.value = {
-    title: discussion.doc?.title ?? '',
-    content: currentPostContent(),
+    title: originalEdit.value?.title ?? discussion.doc?.title ?? '',
+    content: originalEdit.value?.content ?? currentPostContent(),
   }
   editingPost.value = true
   // The options dropdown restores focus to its trigger as it closes, which would
@@ -853,6 +906,7 @@ function cancelEdit() {
   if (isPostDirty()) {
     dialog.danger({
       title: 'Discard changes',
+      worksOffline: true,
       message: 'You have unsaved changes. Are you sure you want to discard them?',
       confirmLabel: 'Discard changes',
       cancelLabel: 'Keep editing',
@@ -864,7 +918,7 @@ function cancelEdit() {
 }
 
 function updatePost() {
-  if (!editingPost.value || !canSavePost.value) return
+  if (!editingPost.value || !canSavePost.value || savingWatchedEdit.value || refuseOffline()) return
   // Saving without the poll block deletes the poll and its votes, and a stray Backspace is
   // enough to remove the block, so ask first, as editing a reply does.
   const poll = postedPollInContent(discussion.doc?.content)
@@ -880,34 +934,34 @@ function updatePost() {
   savePost()
 }
 
-function savePost() {
+async function savePost() {
   postDiscardError.value = null
-  // Show the new title at once instead of the old one until the server answers.
-  const title = postDraftData.value?.title
-  const previousTitle = discussion.doc?.title
-  if (discussion.doc && title) discussion.doc.title = title
-  discussion.setValue
-    .submit({
-      title,
+  savingWatchedEdit.value = true
+  try {
+    const draftName = await postDraft.flush()
+    const result = await moderationCall<{ doctype: string }>('gameplan.watched_word_edits.submit', {
+      doctype: 'GP Discussion',
+      name: props.postId,
+      expected_modified: originalEdit.value?.modified,
+      title: postDraftData.value?.title,
       content: postDraftData.value?.content,
+      draft: draftName || '',
     })
-    .then(
-      async () => {
-        // Content is saved onto the post; migrate the draft's attachments and delete it.
-        await postDraft.commit()
-        tags.reload()
-        // No poll reload here: a new poll's block mounts with an id the list lacks, and
-        // PollBlockView reloads it then, as it does for a poll in a comment.
-      },
-      () => {
-        // The save failed: put the old title back, unless something newer replaced it.
-        const doc = discussion.doc
-        if (doc && doc.title === title && previousTitle !== undefined) doc.title = previousTitle
-        toast.error('Could not save the discussion')
-      },
-    )
-  editingPost.value = false
-  editSnapshot.value = null
+    if (result.doctype === 'GP Submission') {
+      await postDraft.forget()
+      toast.success('Edit submitted for moderator approval. Find it in My submissions.')
+    } else {
+      await postDraft.commit()
+    }
+    editingPost.value = false
+    editSnapshot.value = null
+    tags.reload()
+    await discussion.reload()
+  } catch (e) {
+    toast.error(extractServerMessage(e) || 'Could not save the post')
+  } finally {
+    savingWatchedEdit.value = false
+  }
 }
 
 // Runs once per visit, when the doc resolves — so if the URL is not ours at that moment,
@@ -969,25 +1023,56 @@ const currentSpaceId = computed(() => {
 })
 
 const spaceOptions = useGroupedSpaceOptions({
-  filterFn: (space) => !space.archived_at && space.name !== discussion.doc?.project,
+  filterFn: (target) =>
+    !target.archived_at &&
+    target.name !== discussion.doc?.project &&
+    canMoveContentToSpace(space.value, target, useSessionUser()),
 })
 
-// Edit and close/re-open change the post itself, so they follow the same business
-// rule as editing: hidden from guests on posts they don't own. Mirrors backend
-// can_edit_content (see utils/permissions.ts).
-const canEditDiscussion = computed(() =>
-  canEditContent(discussion.doc, space.value, useSessionUser()),
-)
-// Pin and move are narrower than edit: a guest may edit their own post but may not
-// move it to another space or pin it.
-const canMoveOrPinDiscussion = computed(() =>
-  canMoveOrPinContent(discussion.doc, space.value, useSessionUser()),
-)
+// What the signed-in member may do to this discussion: edit, retitle (and move), close, pin.
+// Mirrors backend post_actions (see utils/permissions.ts). A guest never moves or pins, and in
+// forum mode only trusted members act on other people's posts (D136).
+const actions = computed(() => postActions(discussion.doc, space.value, useSessionUser()))
+const canEditDiscussion = computed(() => actions.value.includes('edit'))
+const canRetitleDiscussion = computed(() => actions.value.includes('retitle'))
+const canCloseDiscussion = computed(() => actions.value.includes('close'))
+const canPinDiscussion = computed(() => actions.value.includes('pin'))
 const canHighlightComments = computed(() => canHighlightComment(discussion.doc, useSessionUser()))
 const highlightedReply = computed(() => discussion.doc?.highlighted_reply ?? null)
 const activityVersion = computed(
   () => `${discussion.doc?.modified}|${highlightedReply.value?.highlighted_at ?? ''}`,
 )
+
+function moderateDiscussion(spam = false) {
+  const restore = !spam && Boolean(discussion.doc?.hidden_at || discussion.doc?.spam_removed_at)
+  const label = restore ? 'Restore discussion' : spam ? 'Delete spam' : 'Hide discussion'
+  dialog.prompt({
+    title: label,
+    message: restore
+      ? 'Make this discussion visible again?'
+      : 'This discussion and its replies will be unavailable to ordinary readers. You can restore it from Removed content.',
+    fields: restore ? [] : [{ name: 'reason', label: 'Reason', type: 'textarea', required: true }],
+    confirmLabel: label,
+    onConfirm: async ({ values, close }) => {
+      await moderationCall(
+        `/api/v2/document/GP Discussion/${props.postId}/method/${
+          restore ? 'restore' : spam ? 'delete_spam' : 'hide'
+        }`,
+        restore ? {} : { reason: values.reason },
+      )
+      reloadDiscussionLists()
+      await discussion.reload()
+      close()
+      await router.push({
+        name: 'CommunityModeration',
+        params: { communityId: space.value?.team },
+        query: { tab: 'removed' },
+      })
+    },
+  })
+}
+
+const showReport = ref(false)
 
 function highlightComment(comment: string) {
   discussion.highlightComment.submit({ comment })
@@ -1078,7 +1163,7 @@ interface DiscussionAction {
   theme?: 'red'
 }
 
-// Grouped as everyday, management, then destructive. Items that open a dialog end in "…".
+// Grouped as everyday, management, then destructive.
 // Toggles (bookmark, pin, close) keep one slot and switch their label, so an item never
 // jumps to another place in the menu after it is used.
 const actionGroups = computed<DiscussionAction[][]>(() => [
@@ -1087,7 +1172,8 @@ const actionGroups = computed<DiscussionAction[][]>(() => [
       label: 'Edit',
       icon: 'lucide-edit',
       onClick: startEditingPost,
-      condition: () => canEditDiscussion.value && !editingPost.value,
+      condition: () =>
+        (canEditDiscussion.value || canRetitleDiscussion.value) && !editingPost.value,
     },
     { label: 'Copy link', icon: 'lucide-link', onClick: copyLink },
     { label: 'Mark as unread', icon: 'lucide-mail', onClick: markAsUnread },
@@ -1098,47 +1184,90 @@ const actionGroups = computed<DiscussionAction[][]>(() => [
     },
     discussion.doc?.pinned_at
       ? {
-          label: 'Unpin discussion…',
+          label: 'Unpin discussion',
           icon: 'lucide-arrow-down-left',
           onClick: confirmUnpin,
-          condition: () => canMoveOrPinDiscussion.value,
+          condition: () => canPinDiscussion.value,
         }
       : {
-          label: 'Pin discussion…',
+          label: 'Pin discussion',
           icon: 'lucide-arrow-up-left',
           onClick: () => (pinDialog.show = true),
-          condition: () => canMoveOrPinDiscussion.value,
+          condition: () => canPinDiscussion.value,
         },
   ],
   [
     {
-      label: 'Revisions…',
+      label: 'Report',
+      icon: 'lucide-flag',
+      onClick: () => (showReport.value = true),
+      condition: () => canReport(discussion.doc, space.value),
+    },
+    {
+      label: 'Revisions',
       icon: 'lucide-rotate-ccw',
       onClick: () => (showRevisionsDialog.value = true),
     },
     {
-      label: 'Move to…',
+      label: 'Move to',
       icon: 'lucide-folder-input',
       onClick: () => (discussionMoveDialog.show = true),
-      condition: () => canMoveOrPinDiscussion.value,
+      condition: () => canRetitleDiscussion.value,
+    },
+  ],
+  // Moderation, for the Space's moderators.
+  [
+    {
+      label: 'Slow mode',
+      icon: 'lucide-timer',
+      onClick: () => (showSlowMode.value = true),
+      condition: () => canModerateSpace(space.value, useSessionUser()),
+    },
+    {
+      label: 'Moderation history',
+      icon: 'lucide-history',
+      onClick: () =>
+        router.push({
+          name: 'CommunityModeration',
+          params: { communityId: space.value?.team },
+          query: { tab: 'history', kind: 'discussion', target: String(discussion.doc?.name) },
+        }),
+      condition: () => canModerateSpace(space.value, useSessionUser()),
+    },
+    {
+      label:
+        discussion.doc?.hidden_at || discussion.doc?.spam_removed_at
+          ? 'Restore discussion'
+          : 'Hide discussion',
+      icon: 'lucide-eye-off',
+      onClick: () => moderateDiscussion(),
+      condition: () => canModerateSpace(space.value, useSessionUser()),
+    },
+    {
+      label: 'Delete spam',
+      icon: 'lucide-trash',
+      theme: 'red',
+      onClick: () => moderateDiscussion(true),
+      condition: () =>
+        canModerateSpace(space.value, useSessionUser()) && !discussion.doc?.spam_removed_at,
     },
   ],
   [
     discussion.doc?.closed_at
       ? {
-          label: 'Re-open discussion…',
+          label: 'Re-open discussion',
           icon: 'lucide-unlock',
           onClick: confirmReopen,
-          condition: () => canEditDiscussion.value,
+          condition: () => canCloseDiscussion.value,
         }
       : {
-          label: 'Close discussion…',
+          label: 'Close discussion',
           icon: 'lucide-lock',
           onClick: confirmClose,
-          condition: () => canEditDiscussion.value,
+          condition: () => canCloseDiscussion.value,
         },
     {
-      label: 'Delete…',
+      label: 'Delete',
       icon: 'lucide-trash',
       theme: 'red',
       onClick: confirmDeleteDiscussion,
