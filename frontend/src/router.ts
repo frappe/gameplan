@@ -18,7 +18,12 @@ import { isFeedType, type FeedType } from './data/discussionFeeds'
 import { currentShowAllDiscussions } from './data/sidebarPreferences'
 import { tasksAndPagesEnabled } from './data/tasksAndPages'
 import { settingsBackgroundPath } from './components/Settings'
-import { isAnonymousVisitor, loginUrl, publicAccessEnabled } from './utils/publicAccess'
+import {
+  isAnonymousVisitor,
+  isPublicVisitor,
+  loginUrl,
+  publicAccessEnabled,
+} from './utils/publicAccess'
 import {
   isLeavingOverlay,
   isSettingsRoute,
@@ -121,12 +126,8 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/',
     alias: '',
-    component: () => import('@/pages/Teams.vue'),
+    component: RouteGuard,
     meta: { public: true },
-    async beforeEnter() {
-      await ensureCommunityDataLoaded()
-      if (!isAnonymousVisitor()) return getHomeRoute()
-    },
   },
   {
     path: '/home',
@@ -217,8 +218,9 @@ const routes: RouteRecordRaw[] = [
     name: 'AllDiscussions',
     path: '/discussions',
     component: () => import('@/pages/AllDiscussions.vue'),
-    meta: { prefetch: true },
+    meta: { public: true, prefetch: true },
     async beforeEnter() {
+      if (isAnonymousVisitor()) return
       if (currentShowAllDiscussions.value) return
       return redirectToCommunityFeed('recent')
     },
@@ -942,7 +944,7 @@ async function resolveRoute(
   }
 
   if (['/', '/community'].includes(to.path)) {
-    if (to.path === '/' && isAnonymousVisitor() && publicAccessEnabled()) return
+    if (to.path === '/' && isPublicVisitor()) return { name: 'AllDiscussions' }
     return getHomeRoute()
   }
 

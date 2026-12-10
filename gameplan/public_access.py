@@ -28,6 +28,12 @@ def public_access_enabled() -> bool:
 	return bool(cint(frappe.conf.get(PUBLIC_ACCESS_CONFIG_KEY)))
 
 
+def website_home_page(user: str) -> str | None:
+	if user == "Guest" and public_access_enabled():
+		return "g"
+	return None
+
+
 def refuse_generic_routes_for_anonymous():
 	"""Block generic Gameplan routes whose payloads bypass field and identity cleaning.
 
