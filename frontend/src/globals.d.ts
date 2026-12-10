@@ -38,6 +38,10 @@ declare global {
     enable_tasks_and_pages?: boolean
     /** Set from the boot data in `gameplan/www/g.py`; absent when the site has no DSN. */
     gameplan_frontend_sentry_dsn?: string
+    /** Boot data: whether people who are not signed in may read Anonymous-tier spaces. */
+    public_access_enabled?: boolean
+    /** Boot data: whether the site lets people create their own account. */
+    signup_enabled?: boolean
     /** Present only while Cypress drives the app. */
     Cypress?: unknown
     /** The realtime socket, exposed only under Cypress so specs can fake server events. */

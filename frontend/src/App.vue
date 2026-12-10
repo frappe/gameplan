@@ -1,8 +1,10 @@
 <template>
   <FrappeUIProvider>
     <div class="relative isolate h-full overflow-hidden">
-      <router-view v-if="['Onboarding', 'Login'].includes($route.name) || $route.meta.public" />
-      <Layout v-else-if="$session.isLoggedIn">
+      <!-- A signed-out visitor reads public pages inside the layout. The invalid-invitation page
+           stands alone, whoever opens it. -->
+      <router-view v-if="['Onboarding', 'Login', 'InvitationInvalid'].includes($route.name)" />
+      <Layout v-else-if="$session.isLoggedIn || isPublicVisitor()">
         <!-- While on a /settings/* URL, keep rendering the page the dialog was
              opened over (displayedRoute) so it stays visible behind the overlay. -->
         <router-view :route="displayedRoute" />
@@ -22,7 +24,7 @@
 import { computed, defineAsyncComponent, nextTick, ref, shallowRef, watch } from 'vue'
 import { loadRouteLocation, useRoute, useRouter } from 'vue-router'
 import { FrappeUIProvider } from 'frappe-ui'
-import { users, usersReady } from '@/data/users'
+import { settleUsersWithoutFetching, users, usersReady } from '@/data/users'
 import { session } from '@/data/session'
 import { useIsMobile } from '@/utils/useIsMobile'
 import { useTheme } from '@/utils/useTheme'
@@ -33,6 +35,7 @@ import ChangelogDialog from './components/Changelog/ChangelogDialog.vue'
 import { settingsBackgroundPath } from './components/Settings'
 import { isSettingsRoute } from './components/Settings/overlayHistory'
 import { getHomeRoute } from '@/router'
+import { isPublicVisitor } from '@/utils/publicAccess'
 
 const isMobileViewport = useIsMobile()
 const route = useRoute()
@@ -59,9 +62,13 @@ const Layout = computed(() => {
   }
 })
 
-// A signed-out visitor has no user list to load, and its AuthenticationError would send
-// them to /login even on a public route. The router sends them there for every other route.
-if (session.isLoggedIn) users.fetch()
+// Someone reading a public space without signing in has no user list to load: the server
+// refuses it, and the authors on the page are looked up by handle instead.
+if (session.isLoggedIn) {
+  users.fetch()
+} else {
+  settleUsersWithoutFetching()
+}
 
 // Only desktop layers settings over a background page. On a phone the settings
 // route renders its own page, so it is treated like any other route here.

@@ -71,7 +71,8 @@
    "fieldname": "comment",
    "fieldtype": "Link",
    "label": "Comment",
-   "options": "GP Comment"
+   "options": "GP Comment",
+   "search_index": 1
   },
   {
    "default": "0",
@@ -138,6 +139,11 @@
    "role": "Gameplan Guest",
    "share": 1,
    "write": 1
+  },
+  {
+   "read": 1,
+   "role": "Guest",
+   "select": 1
   }
  ],
  "sort_field": "modified",

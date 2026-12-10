@@ -1,3 +1,4 @@
+import { isAnonymousVisitor } from '@/utils/publicAccess'
 /**
  * useDraftSync — keep an in-progress draft synced across reloads, tabs, and devices.
  *
@@ -276,7 +277,7 @@ export function useDraftSync(options: UseDraftSyncOptions) {
     return id.mode === 'Edit' || Boolean(id.referenceName)
   })
 
-  const isEnabled = () => toValue(options.enabled ?? true)
+  const isEnabled = () => !isAnonymousVisitor() && toValue(options.enabled ?? true)
   const isLoading = computed(() => isEnabled() && data.value === null)
 
   const seed = (): DraftPayload => (initialPayload ? initialPayload() : { content: '' })
@@ -409,6 +410,7 @@ export function useDraftSync(options: UseDraftSyncOptions) {
   // older snapshot, so returning its promise would report edits made since as pushed. The
   // chained run is free when nothing changed — persistToServer() bails on `!dirty`.
   function pushToServer(pushOptions: { allowEmptyBody?: boolean } = {}): Promise<void> {
+    if (isAnonymousVisitor()) return Promise.resolve()
     const next = (activePush ?? Promise.resolve()).then(() => persistToServer(pushOptions))
     const push = next.finally(() => {
       if (activePush === push) activePush = null
@@ -450,6 +452,7 @@ export function useDraftSync(options: UseDraftSyncOptions) {
   async function fetchServerDraft(
     local: DraftRecord | null,
   ): Promise<{ doc: ServerDraftDoc | null; known: boolean }> {
+    if (isAnonymousVisitor()) return { doc: null, known: false }
     try {
       if (isSingleton.value) {
         const id = toValue(identity)
