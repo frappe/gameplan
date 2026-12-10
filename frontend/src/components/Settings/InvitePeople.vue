@@ -95,7 +95,7 @@ import { computed, ref, useTemplateRef, watch } from 'vue'
 import { Button, Dialog, ErrorMessage, Select, Tooltip, useCall, useList } from 'frappe-ui'
 import EmailListInput, { parseEmailList } from '@/components/EmailListInput.vue'
 import type { GPInvitation } from '@/types/doctypes'
-import { users } from '@/data/users'
+import { loadMemberCount } from '@/data/users'
 import { errorText } from '@/utils'
 
 type Role = 'Gameplan Admin' | 'Gameplan Member'
@@ -146,11 +146,8 @@ const inviteByEmail = useCall<InviteResult, { emails: string; role: Role; projec
     role.value = 'Gameplan Member'
     emails.value = ''
     pendingInvitations.reload()
-    // Someone granted access holds a role now, so they belong in the members list
-    // behind this dialog. Reloading is safe here: the app gates on the `usersReady`
-    // latch, not on `users.isFinished`, which goes false during any refetch.
     if (data.granted.length) {
-      users.reload()
+      loadMemberCount()
     }
   },
 })

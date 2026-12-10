@@ -11,7 +11,7 @@
           <TextInput
             class="min-w-0 flex-1 md:w-72 md:flex-none"
             placeholder="Search by name or email"
-            @input="search = $event.target.value"
+            v-model="search"
             :debounce="300"
           >
             <template #prefix>
@@ -42,9 +42,16 @@
   </PanelHeader>
 
   <PanelBody>
+    <LoadError
+      v-if="usersError && !filteredUsers.length"
+      class="mt-4"
+      :message="errorText(usersError, 'Could not load users.')"
+      @retry="loadUsers()"
+    />
     <!-- Phones: name and email, the role picker, the action; the "user since" column and
          the column header go, the same way CommunityMembersList does it. -->
     <List
+      v-else
       :columns="{
         base: ['minmax(0,1fr)', 'auto', '2rem'],
         md: ['minmax(0,1fr)', '12.5rem', '7.5rem', '2rem'],
@@ -115,6 +122,9 @@
         </ListRow>
       </ListRows>
     </List>
+    <div class="p-3" v-if="hasMoreUsers">
+      <Button @click="loadMoreUsers" :loading="loadingUsers">Load more</Button>
+    </div>
   </PanelBody>
 
   <InvitePeople v-model:open="showInviteDialog" />
@@ -138,12 +148,13 @@ import {
   ListRows,
 } from 'frappe-ui/list'
 import InvitePeople from './InvitePeople.vue'
-import { users, activeUsers, updateUserInfo, type UserInfo } from '@/data/users'
+import LoadError from '@/components/LoadError.vue'
+import { errorText } from '@/utils'
+import { loadMemberCount, updateUserInfo, useUserSearch, type UserInfo } from '@/data/users'
 import { GPInvitation } from '@/types/doctypes'
 
 type SortField = 'name' | 'role' | 'creation'
 type SortDirection = 'asc' | 'desc'
-type UserRow = (typeof activeUsers.value)[number]
 
 const roleOptions = [
   { label: 'Admin', value: 'Gameplan Admin', icon: 'lucide-shield-check' },
@@ -156,11 +167,6 @@ const roleChangeEffects: Record<string, string> = {
   'Gameplan Member': 'They will be able to join communities and post, but not manage them.',
   'Gameplan Guest': 'They will only see the spaces they are added to.',
 }
-
-// Index used to rank roles (Admin first) when sorting by role.
-const roleRank: Record<string, number> = Object.fromEntries(
-  roleOptions.map((option, index) => [option.value, index]),
-)
 
 const search = ref('')
 const sortField = ref<SortField>('name')
@@ -180,11 +186,12 @@ const pendingInvitesLabel = computed(() => {
 
 // Invites are sent/revoked inside the dialog, so refresh the count on close.
 watch(showInviteDialog, (open, wasOpen) => {
-  if (wasOpen && !open) pendingInvites.reload()
+  if (wasOpen && !open) {
+    pendingInvites.reload()
+    loadUsers()
+  }
 })
 
-// `users` is a useCall resource (no setData); refetch after mutations so the
-// list — role labels and membership — reflects the server-side change.
 const changeUserRoleCall = useCall<UserInfo, { user: string; role: string }>({
   url: '/api/v2/method/gameplan.api.change_user_role',
   method: 'POST',
@@ -195,20 +202,28 @@ const disableUserCall = useCall<string, { user: string }>({
   url: '/api/v2/method/gameplan.api.disable_user',
   method: 'POST',
   immediate: false,
-  onSuccess: () => users.reload(),
+  onSuccess: () => {
+    loadUsers()
+    loadMemberCount()
+  },
 })
 
-const filteredUsers = computed(() => {
-  let list = activeUsers.value
-  if (search.value) {
-    const term = search.value.toLowerCase()
-    list = list.filter(
-      (user) =>
-        user.name.toLowerCase().includes(term) || user.full_name.toLowerCase().includes(term),
-    )
-  }
-  return [...list].sort(compareUsers)
-})
+const {
+  results: filteredUsers,
+  loading: loadingUsers,
+  error: usersError,
+  hasNextPage: hasMoreUsers,
+  reload: loadUsers,
+  next: loadMoreUsers,
+} = useUserSearch(
+  () => ({
+    query: search.value,
+    limit: 50,
+    order_by: sortField.value === 'name' ? 'full_name' : sortField.value,
+    descending: sortDirection.value === 'desc',
+  }),
+  0,
+)
 
 function toggleSort(field: SortField) {
   if (sortField.value === field) {
@@ -224,21 +239,6 @@ function directionFor(field: SortField) {
   return sortField.value === field ? sortDirection.value : null
 }
 
-function compareUsers(a: UserRow, b: UserRow) {
-  let result = 0
-  if (sortField.value === 'role') {
-    const rankA = roleRank[a.role] ?? Number.MAX_SAFE_INTEGER
-    const rankB = roleRank[b.role] ?? Number.MAX_SAFE_INTEGER
-    result = rankA - rankB
-  } else if (sortField.value === 'creation') {
-    result = (a.creation || '').localeCompare(b.creation || '')
-  } else {
-    result = (a.full_name || '').localeCompare(b.full_name || '')
-  }
-
-  return sortDirection.value === 'asc' ? result : -result
-}
-
 function defaultSortDirection(field: SortField): SortDirection {
   return field === 'creation' ? 'desc' : 'asc'
 }
@@ -248,11 +248,11 @@ function sortIcon(direction: SortDirection | null) {
   return direction === 'asc' ? 'lucide-arrow-up' : 'lucide-arrow-down'
 }
 
-function getMemberSince(user: UserRow) {
+function getMemberSince(user: UserInfo) {
   return dayjsLocal(user.creation).format('MMM YYYY')
 }
 
-function changeUserRole(user: UserRow, role: string) {
+function changeUserRole(user: UserInfo, role: string) {
   const label = roleOptions.find((option) => option.value === role)?.label ?? role
   dialog.confirm({
     title: `Change ${user.full_name}'s role to ${label}?`,
@@ -264,7 +264,7 @@ function changeUserRole(user: UserRow, role: string) {
   })
 }
 
-function onRoleChange(user: UserRow, role: unknown) {
+function onRoleChange(user: UserInfo, role: unknown) {
   // Select emits SelectOptionValue | undefined; narrow to the string role id.
   if (typeof role !== 'string') return
   const isValidRole = roleOptions.some((option) => option.value === role)
@@ -272,7 +272,7 @@ function onRoleChange(user: UserRow, role: unknown) {
   changeUserRole(user, role)
 }
 
-function disableUser(user: UserRow) {
+function disableUser(user: UserInfo) {
   dialog.confirm({
     title: `Disable ${user.full_name}?`,
     message: `${user.email} will no longer be able to sign in. You can enable the account again from the Frappe admin.`,

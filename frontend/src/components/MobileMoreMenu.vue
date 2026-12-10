@@ -83,9 +83,12 @@ import { isGameplanAdmin, useSessionUser } from '@/data/users'
 import { hasUnseenEntries, openChangelog } from '@/data/changelog'
 import UnseenDot from '@/components/Changelog/UnseenDot.vue'
 import { session } from '@/data/session'
+import { communities } from '@/data/communities'
+import { canModerateCommunity } from '@/utils/permissions'
 import { tasksAndPagesEnabled } from '@/data/tasksAndPages'
 import { useIsMobile } from '@/utils/useIsMobile'
 import { useTheme, type Theme } from '@/utils/useTheme'
+import { WINDOW_OPTIONS, offlineWindow } from '@/data/offlineDownloads'
 
 interface MoreItem {
   label: string
@@ -135,10 +138,17 @@ const avatarStyle = computed(() => ({
   backgroundColor: sessionUser.image_background_color || undefined,
 }))
 const userBio = computed(() => sessionUser.bio?.trim())
+const offlineLabel = computed(
+  () => WINDOW_OPTIONS.find((option) => option.value === offlineWindow.value)?.label,
+)
 
 const itemGroups = computed<MoreItemGroup[]>(() => {
   const workspaceItems: MoreItem[] = [
+    ...(communities.data?.some((community) => canModerateCommunity(community, sessionUser))
+      ? [{ label: 'Moderation', icon: 'lucide-shield-check', route: { name: 'Moderation' } }]
+      : []),
     { label: 'Drafts', icon: 'lucide-pencil-line', route: { name: 'Drafts' } },
+    { label: 'My submissions', icon: 'lucide-clipboard-check', route: { name: 'MySubmissions' } },
     { label: 'Bookmarks', icon: 'lucide-bookmark', route: { name: 'Bookmarks' } },
     ...(tasksAndPagesEnabled.value
       ? [
@@ -216,6 +226,16 @@ const itemGroups = computed<MoreItemGroup[]>(() => {
           onClick: cycleTheme,
           value: THEME_META[currentTheme.value].label,
         },
+        ...(sessionUser.isGuest
+          ? []
+          : [
+              {
+                label: 'Offline',
+                icon: 'lucide-cloud-download',
+                route: { name: 'OfflineSettings' },
+                value: offlineLabel.value,
+              },
+            ]),
         {
           label: 'Log out',
           icon: 'lucide-log-out',
