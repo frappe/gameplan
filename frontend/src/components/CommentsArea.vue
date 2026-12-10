@@ -378,6 +378,7 @@ const sessionUser = useSessionUser()
 const isMobileViewport = useIsMobile()
 
 const showCommentBox = ref(false)
+const discardError = ref<unknown>(null)
 const composerMinimized = ref(false)
 const mobileComposerFullscreen = ref(false)
 const composerToolbarExpanded = ref(false)
@@ -578,6 +579,9 @@ const pollDraft = computed(() => pollDraftInContent(draftData.value?.content))
 
 // The server text is often "Internal Server Error", which tells the reader nothing.
 const postErrorText = computed(() => {
+  if (discardError.value) {
+    return errorText(discardError.value, "Couldn't discard your draft. Try again.")
+  }
   // Replies go through the approvals endpoint, so a failed post lands in replyError.
   const error = replyError.value || comments.insert.error
   return error
@@ -727,6 +731,7 @@ function highlightComment(id: string) {
 }
 
 function resetCommentState() {
+  discardError.value = null
   showCommentBox.value = false
   composerMinimized.value = false
   mobileComposerFullscreen.value = false
@@ -742,6 +747,7 @@ async function submitComment() {
   if (!canSubmit.value || comments.insert.loading || submittingReply.value) return
   submittingReply.value = true
   replyError.value = null
+  discardError.value = null
   try {
     let queued = false
     let submittedDraft: string | null = null
@@ -867,6 +873,7 @@ function onNewCommentChange(content: string) {
 }
 
 async function discardComment() {
+  discardError.value = null
   if (!editorObject.value?.isEmpty) {
     dialog.danger({
       title: 'Discard comment',
@@ -874,13 +881,15 @@ async function discardComment() {
       confirmLabel: 'Discard comment',
       cancelLabel: 'Keep comment',
       onConfirm: async () => {
-        await draft.clear()
-        resetCommentState()
+        if (await draft.clear()) resetCommentState()
       },
     })
   } else {
-    await draft.clear()
-    resetCommentState()
+    try {
+      if (await draft.clear()) resetCommentState()
+    } catch (error) {
+      discardError.value = error
+    }
   }
 }
 
