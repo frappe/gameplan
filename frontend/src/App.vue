@@ -14,8 +14,10 @@
          Phones have no dialog: a /settings/* URL is an ordinary page there
          (pages/SettingsPage.vue). -->
     <SettingsDialog v-if="$session.isLoggedIn && usersReady && !isMobileViewport" />
-    <OfflineIndicator />
     <ChangelogDialog v-if="$session.isLoggedIn" />
+    <!-- Announces the connection for screen readers; the rail and the mobile tab bar
+         show it. -->
+    <span role="status" class="sr-only">{{ isOnline ? '' : "You're offline" }}</span>
   </FrappeUIProvider>
 </template>
 
@@ -25,12 +27,12 @@ import { loadRouteLocation, useRoute, useRouter } from 'vue-router'
 import { FrappeUIProvider } from 'frappe-ui'
 import { users, usersReady } from '@/data/users'
 import { session } from '@/data/session'
+import { isOnline } from '@/data/online'
 import { useIsMobile } from '@/utils/useIsMobile'
 import { useTheme } from '@/utils/useTheme'
 import { useCursorStyle } from '@/utils/useCursorStyle'
 import { showDialog as showNewTaskDialog } from './components/NewTaskDialog/state'
 import SettingsDialog from './components/Settings/SettingsDialog.vue'
-import OfflineIndicator from './components/OfflineIndicator.vue'
 import ChangelogDialog from './components/Changelog/ChangelogDialog.vue'
 import { settingsBackgroundPath } from './components/Settings'
 import { isSettingsRoute } from './components/Settings/overlayHistory'

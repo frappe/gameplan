@@ -1,8 +1,8 @@
-// Knowing you are offline: the banner appears when the connection drops and goes when it
-// returns, and a write refused because of it says so.
+// Knowing you are offline: the rail marks it when the connection drops and clears it when
+// it returns, and a write refused because of it says so.
 //
-// The banner is matched by its role and exact text rather than anything containing
-// "offline" — the seeded personas and spaces can carry that word themselves.
+// The mark is matched by its exact label rather than anything containing "offline" — the
+// seeded personas and spaces can carry that word themselves.
 import { resetData } from '../../support/seed'
 
 describe('Offline indicator', () => {
@@ -19,25 +19,21 @@ describe('Offline indicator', () => {
     cy.contains('h1', 'Welcome thread').should('be.visible')
   })
 
-  const banner = () => cy.contains('[role="status"]', /^\s*Offline\s*$/)
+  const railMark = () => cy.get('[data-slot="sidebar-rail-item"][aria-label="You\'re offline"]')
 
   it('appears when the connection drops and clears when it returns', () => {
-    banner().should('not.exist')
+    railMark().should('not.exist')
 
     cy.goOffline()
-    banner().should('be.visible')
-    // The shells are pushed down by exactly the banner's height, so it sits above the
-    // header rather than over it (index.css keys off this attribute).
-    cy.get('html').should('have.attr', 'data-offline')
+    railMark().should('be.visible')
 
     cy.goOnline()
-    banner().should('not.exist')
-    cy.get('html').should('not.have.attr', 'data-offline')
+    railMark().should('not.exist')
   })
 
   it('says so when a write is refused', () => {
     cy.goOffline()
-    banner().should('be.visible')
+    railMark().should('be.visible')
     cy.selectDropdownOption('Discussion options', 'Bookmark')
     cy.contains("You're offline. Reconnect to do this.").should('be.visible')
   })

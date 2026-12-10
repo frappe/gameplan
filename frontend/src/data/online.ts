@@ -11,7 +11,7 @@ export const isOnline = network.isOnline
 export const saveData = network.saveData
 
 // A flapping connection flips several times a second. The callbacks are debounced, not
-// the ref, so the banner stays instant while refetches wait for the network to settle.
+// the ref, so the offline mark stays instant while refetches wait for the network to settle.
 const RECONNECT_DEBOUNCE_MS = 1500
 
 type ReconnectCallback = () => void

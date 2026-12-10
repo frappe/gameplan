@@ -7,6 +7,9 @@
 import { resetData } from '../../support/seed'
 import { personas } from '../../support/personas'
 
+// The rail's offline mark (AppRail.vue).
+const offlineMark = '[data-slot="sidebar-rail-item"][aria-label="You\'re offline"]'
+
 describe('Coming back online', () => {
   let community: string
   let space: string
@@ -79,15 +82,14 @@ describe('Coming back online', () => {
         el.scrollTo({ top: Math.floor(el.scrollHeight / 3) })
         expect(el.scrollTop, 'the thread scrolls').to.be.greaterThan(0)
 
-        // Measured once offline: the banner resizes the viewport, and the browser keeps the
-        // reader's place through that on its own. The reconnect is what is under test.
+        // Measured once offline, so only the reconnect is under test.
         cy.goOffline()
-        cy.contains('[role="status"]', 'Offline').should('be.visible')
+        cy.get(offlineMark).should('be.visible')
         cy.wait(500)
         cy.then(() => {
           const before = el.scrollTop
           cy.goOnline()
-          cy.get('[role="status"]').should('not.exist')
+          cy.get(offlineMark).should('not.exist')
 
           // Give the revalidation time to land before reading the position back.
           cy.wait(3000)
