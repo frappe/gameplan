@@ -67,6 +67,7 @@ import UserAvatar from './UserAvatar.vue'
 import UnseenDot from './Changelog/UnseenDot.vue'
 import { hasUnseenEntries } from '@/data/changelog'
 import { readOnlyMode } from '@/data/readOnlyMode'
+import { isPublicVisitor } from '@/utils/publicAccess'
 import { useActiveNavRoute } from '@/utils/navigationTarget'
 
 const route = useRoute()
@@ -80,7 +81,7 @@ const activeRoute = useActiveNavRoute()
 // loaded until then, or the nav shows for a moment on a page that hides it.
 const hideMobileNav = computed(() => {
   const current = route.matched.length ? route : router.resolve(router.options.history.location)
-  return Boolean(current.meta.hideMobileNav)
+  return isPublicVisitor() || Boolean(current.meta.hideMobileNav)
 })
 
 const onCommunityRoute = computed(() =>
