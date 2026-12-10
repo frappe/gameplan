@@ -60,6 +60,11 @@ class TestInvitationCreation(InvitationTestCase):
 		self.assertEqual(invitation.invited_by, self.admin.name)
 		self.assertEqual(invitation.role, "Gameplan Member")
 
+	def test_a_standard_users_email_cannot_be_invited(self):
+		admin_email = frappe.db.get_value("User", "Administrator", "email")
+		with self.as_user(self.admin), self.assertRaises(frappe.ValidationError):
+			self.make_invitation(admin_email)
+
 	def test_guest_invitation_requires_a_space(self):
 		with self.assertRaises(frappe.ValidationError):
 			self.make_invitation("guest-no-space@example.com", role="Gameplan Guest")
