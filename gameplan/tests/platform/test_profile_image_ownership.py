@@ -11,10 +11,10 @@ page, and the profile would then render somebody else's private upload.
 """
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 
-class TestAvatarFileOwnership(FrappeTestCase):
+class TestAvatarFileOwnership(IntegrationTestCase):
 	"""`set_image` accepts a file the profile has a claim on, and nothing else."""
 
 	def setUp(self):
