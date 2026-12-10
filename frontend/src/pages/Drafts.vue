@@ -127,6 +127,9 @@
                     <span class="lucide-calendar-clock size-4 shrink-0 text-ink-gray-5" />
                   </Tooltip>
                 </div>
+                <p v-if="draft.publication_error" class="mt-1 text-base text-ink-gray-6">
+                  Scheduled publication failed. Open this draft to review and reschedule.
+                </p>
                 <div class="flex mt-1.5 items-center min-w-0">
                   <div
                     class="flex min-w-0 items-center overflow-hidden whitespace-nowrap text-base text-ink-gray-5"
@@ -134,7 +137,7 @@
                     <div v-if="draft.space_title" class="inline-flex shrink-0 items-center">
                       <span>{{ placeLabel(draft) }}</span>
                       <span
-                        v-if="draft.is_private"
+                        v-if="isMemberAccess(draft.visibility)"
                         class="lucide-lock h-3 w-3 text-ink-gray-6 ms-0.5"
                       />
                       <span>:&nbsp;</span>
@@ -191,6 +194,7 @@ import { drafts, listLocalDrafts, type DraftRow } from '@/data/drafts'
 import { broadcastDraftChange, deleteDraftRecord, onDraftChange } from '@/data/draftStore'
 import { whenOnline, refuseOffline } from '@/data/online'
 import { captureError } from '@/utils/errorReporting'
+import { isMemberAccess } from '@/utils/visibility'
 
 interface DeleteDraftsResponse {
   deleted: string[]
@@ -291,6 +295,8 @@ let deleteDraftsCall = useCall<DeleteDraftsResponse, { names: string[] }>({
 function confirmDeleteDrafts() {
   const count = selectedDrafts.value.length
   confirmDelete({
+    // Drafts only on this device delete offline. Deleting a saved one is refused below.
+    worksOffline: true,
     title: `Delete ${draftCountLabel(count)}?`,
     message:
       count === 1

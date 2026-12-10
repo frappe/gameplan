@@ -10,6 +10,7 @@ import pkgutil
 from unittest.mock import patch
 
 import frappe
+from frappe.search.sqlite_search import index_docs_in_queue
 from frappe.utils import add_days, now
 
 import gameplan
@@ -17,6 +18,7 @@ from gameplan.api import (
 	CLIENT_ERROR_FIELD_LIMIT,
 	CLIENT_ERROR_QUOTA,
 	can_access_gameplan,
+	get_search_author_counts,
 	get_search_filter_options,
 	get_user_info,
 	invite_by_email,
@@ -24,6 +26,7 @@ from gameplan.api import (
 	onboarding,
 	search_sqlite,
 )
+from gameplan.permissions import can_view_space
 from gameplan.search_sqlite import GameplanSearch
 from gameplan.tests.base import GameplanTestCase
 from gameplan.tests.fixtures import (
@@ -36,7 +39,12 @@ from gameplan.tests.fixtures import (
 	declared_http_methods,
 )
 from gameplan.tests.search_isolation import IsolatedSearchIndex
-from gameplan.ui_test_helpers import create_invitation, rebuild_search_index, reset
+from gameplan.ui_test_helpers import PERSONAS, _reset_personas, create_invitation, rebuild_search_index, reset
+from gameplan.visibility import (
+	VISIBILITY_ANONYMOUS,
+	VISIBILITY_GENERAL,
+	VISIBILITY_MEMBER_ACCESS,
+)
 
 EMPTY_FILTER_OPTIONS = {
 	"authors": {},
@@ -84,6 +92,25 @@ class TestWhitelistedMethodsAreTyped(GameplanTestCase):
 REAL_IS_NEW_SITE = gameplan.is_new_site
 
 
+class TestUITestPersonas(GameplanTestCase):
+	def test_reset_removes_roles_retained_from_an_earlier_scenario(self):
+		guest = frappe.get_doc("User", self.guest.name)
+		guest.append_roles("Gameplan Admin", "Gameplan Member")
+		guest.save(ignore_permissions=True)
+		member = frappe.get_doc("User", self.member.name)
+		member.append_roles("Gameplan Guest")
+		member.save(ignore_permissions=True)
+
+		# Test role restoration without deleting unrelated users in the test suite.
+		with patch("gameplan.ui_test_helpers.frappe.delete_doc"):
+			_reset_personas()
+
+		for email, _, role in PERSONAS:
+			with self.subTest(user=email):
+				user = frappe.get_doc("User", email)
+				self.assertEqual([row.role for row in user.roles], [role])
+
+
 class TestOnboardingEndpoint(APIEndpointTestCase):
 	def setUp(self):
 		super().setUp()
@@ -94,6 +121,46 @@ class TestOnboardingEndpoint(APIEndpointTestCase):
 		self.is_new_site = patcher.start()
 		self.addCleanup(patcher.stop)
 
+	def test_onboarding_uses_visibility_through_rpc_argument_matching(self):
+		for visibility in (VISIBILITY_GENERAL, VISIBILITY_MEMBER_ACCESS):
+			with self.subTest(visibility=visibility), self.as_user(self.member):
+				result = frappe.call(
+					onboarding,
+					community=f"Onboarding {visibility}",
+					space="First Space",
+					icon="lucide-users",
+					emails="[]",
+					visibility=visibility,
+				)
+				self.assertEqual(frappe.db.get_value("GP Project", result["space"], "visibility"), visibility)
+
+	def test_legacy_positional_private_request_is_rejected(self):
+		with self.as_user(self.member), self.assertRaises(TypeError):
+			onboarding("Legacy Positional Community", "Private Space", "lucide-lock", "[]", 1)
+		self.assertFalse(frappe.db.exists("GP Team", {"title": "Legacy Positional Community"}))
+
+	def test_legacy_http_privacy_is_rejected_before_rpc_can_silently_ignore_it(self):
+		for legacy in (0, 1, "1", "invalid"):
+			with (
+				self.subTest(legacy=legacy),
+				self.as_request(
+					"/api/method/gameplan.api.onboarding",
+					user=self.member.name,
+					method="POST",
+				),
+				patch.dict(frappe.form_dict, is_private=legacy),
+				self.assertRaises(frappe.ValidationError),
+			):
+				frappe.call(
+					onboarding,
+					community="Rejected Legacy Community",
+					space="Space",
+					icon="lucide-lock",
+					emails="[]",
+					**frappe.form_dict,
+				)
+		self.assertFalse(frappe.db.exists("GP Team", {"title": "Rejected Legacy Community"}))
+
 	def test_returns_the_created_community_and_space_route_identifiers(self):
 		with self.as_user(self.member):
 			result = onboarding(
@@ -101,7 +168,7 @@ class TestOnboardingEndpoint(APIEndpointTestCase):
 				space="API Onboarding Space",
 				icon="lucide-users",
 				emails="[]",
-				is_private=1,
+				visibility=VISIBILITY_MEMBER_ACCESS,
 			)
 
 		self.assertEqual(set(result), {"team", "space"})
@@ -113,10 +180,10 @@ class TestOnboardingEndpoint(APIEndpointTestCase):
 		self.assertEqual(space.title, "API Onboarding Space")
 		self.assertEqual(space.team, community.name)
 		self.assertEqual(space.icon, "lucide-users")
-		self.assertEqual(space.is_private, 1)
+		self.assertEqual(space.visibility, VISIBILITY_MEMBER_ACCESS)
 
-	def test_the_first_space_is_public_unless_the_signup_asks_for_privacy(self):
-		"""Signup omits is_private, and the default decides whether a brand-new
+	def test_the_first_space_defaults_to_general_not_anonymous(self):
+		"""Signup omits visibility, and the default decides whether a brand-new
 		community's first space is visible to the teammates invited alongside it."""
 		with self.as_user(self.member):
 			result = onboarding(
@@ -126,7 +193,23 @@ class TestOnboardingEndpoint(APIEndpointTestCase):
 				emails="[]",
 			)
 
-		self.assertEqual(frappe.db.get_value("GP Project", result["space"], "is_private"), 0)
+		self.assertEqual(frappe.db.get_value("GP Project", result["space"], "visibility"), VISIBILITY_GENERAL)
+		with patch.dict(frappe.conf, gameplan_public_access_enabled=1, gameplan_demo_enabled=0):
+			self.assertFalse(can_view_space("Guest", result["space"]))
+
+	def test_signup_cannot_publish_its_first_space(self):
+		# Only a Gameplan Admin publishes. Someone signing up is not one yet.
+		with self.as_user(self.member), self.assertRaises(frappe.ValidationError):
+			frappe.call(
+				onboarding,
+				community="API Anonymous Onboarding Community",
+				space="API Anonymous Onboarding Space",
+				icon="lucide-users",
+				emails="[]",
+				visibility=VISIBILITY_ANONYMOUS,
+			)
+
+		self.assertFalse(frappe.db.exists("GP Team", {"title": "API Anonymous Onboarding Community"}))
 
 	def test_runs_only_on_a_new_site(self):
 		create_community("Existing Community")
@@ -189,16 +272,22 @@ class TestSearchFilterOptionsEndpoint(IsolatedSearchIndex, APIEndpointTestCase):
 		)
 		hidden_user = create_user("api-filter-hidden@example.com", "Hidden Filter Author", "Gameplan Member")
 		visible_community = create_community(
-			"API Visible Filter Community", is_private=1, members=[visible_user]
+			"API Visible Filter Community", visibility=VISIBILITY_MEMBER_ACCESS, members=[visible_user]
 		)
 		hidden_community = create_community(
-			"API Hidden Filter Community", is_private=1, members=[hidden_user]
+			"API Hidden Filter Community", visibility=VISIBILITY_MEMBER_ACCESS, members=[hidden_user]
 		)
 		visible_space = create_space(
-			"API Visible Filter Space", visible_community, is_private=1, members=[visible_user]
+			"API Visible Filter Space",
+			visible_community,
+			visibility=VISIBILITY_MEMBER_ACCESS,
+			members=[visible_user],
 		)
 		hidden_space = create_space(
-			"API Hidden Filter Space", hidden_community, is_private=1, members=[hidden_user]
+			"API Hidden Filter Space",
+			hidden_community,
+			visibility=VISIBILITY_MEMBER_ACCESS,
+			members=[hidden_user],
 		)
 		visible_tag = "api-visible-filter-tag"
 		hidden_tag = "api-hidden-filter-tag"
@@ -231,8 +320,68 @@ class TestSearchFilterOptionsEndpoint(IsolatedSearchIndex, APIEndpointTestCase):
 		self.assertNotIn(hidden_community.name, result["teams"])
 		self.assertNotIn(hidden_tag, result["tags"])
 
+	def test_lists_the_most_active_authors_and_counts_anyone_else_on_request(self):
+		busy = create_user("api-filter-busy@example.com", "Busy Author", "Gameplan Member")
+		quiet = create_user("api-filter-quiet@example.com", "Quiet Author", "Gameplan Member")
+		outsider = create_user("api-filter-outsider@example.com", "Outsider Author", "Gameplan Member")
+		community = create_community(
+			"API Author Filter Community", visibility=VISIBILITY_MEMBER_ACCESS, members=[busy, quiet]
+		)
+		space = create_space(
+			"API Author Filter Space", community, visibility=VISIBILITY_MEMBER_ACCESS, members=[busy, quiet]
+		)
+		hidden_community = create_community(
+			"API Author Hidden Community", visibility=VISIBILITY_MEMBER_ACCESS, members=[outsider]
+		)
+		hidden_space = create_space(
+			"API Author Hidden Space",
+			hidden_community,
+			visibility=VISIBILITY_MEMBER_ACCESS,
+			members=[outsider],
+		)
+		create_discussion("Busy one", space, owner=busy)
+		create_discussion("Busy two", space, owner=busy)
+		create_discussion("Quiet one", space, owner=quiet)
+		create_discussion("Hidden one", hidden_space, owner=outsider)
+		self.search.build_index()
+
+		with self.as_user(busy), patch("gameplan.search_sqlite.AUTHOR_OPTION_LIMIT", 1):
+			options = get_search_filter_options()
+			counts = get_search_author_counts(json.dumps([busy.name, quiet.name, outsider.name]))
+
+		self.assertEqual(len(options["authors"]), 1)
+		self.assertEqual(counts, {busy.name: 2, quiet.name: 1})
+
+	def test_counts_follow_the_index_when_it_changes(self):
+		community = create_community(
+			"API Cached Filter Community", visibility=VISIBILITY_MEMBER_ACCESS, members=[self.member]
+		)
+		space = create_space(
+			"API Cached Filter Space", community, visibility=VISIBILITY_MEMBER_ACCESS, members=[self.member]
+		)
+		create_discussion("First cached", space, owner=self.member)
+		self.search.build_index()
+
+		def count():
+			with self.as_user(self.member):
+				return get_search_author_counts(json.dumps([self.member.name]))[self.member.name]
+
+		before = count()
+		discussion = create_discussion("Second cached", space, owner=self.member)
+		index_docs_in_queue()
+		self.assertEqual(count(), before + 1)
+
+		self.search.remove_doc("GP Discussion", discussion.name)
+		self.assertEqual(count(), before)
+
+	def test_author_counts_refuse_more_than_a_batch(self):
+		with self.as_user(self.member), self.assertRaises(frappe.ValidationError):
+			get_search_author_counts(json.dumps([f"user{i}@example.com" for i in range(101)]))
+
 	def test_anonymous_caller_is_denied(self):
-		self.assert_anonymous_denied(get_search_filter_options)
+		with self.as_user("Guest"), patch.dict(frappe.conf, gameplan_public_access_enabled=0):
+			with self.assertRaises(frappe.PermissionError):
+				get_search_filter_options()
 
 
 class TestCanAccessGameplan(APIEndpointTestCase):
@@ -318,7 +467,7 @@ class TestGetUserInfoEndpoint(APIEndpointTestCase):
 		promoted.add_roles("Gameplan Admin")
 
 		with self.as_user(self.member):
-			rows = get_user_info()
+			rows = get_user_info(users=[promoted.name])
 
 		matches = [row for row in rows if row.name == promoted.name]
 		self.assertEqual(len(matches), 1)
@@ -453,7 +602,9 @@ class TestSearchEndpoint(IsolatedSearchIndex, APIEndpointTestCase):
 		)
 
 	def test_anonymous_caller_is_denied(self):
-		self.assert_anonymous_denied(search_sqlite)
+		with self.as_user("Guest"), patch.dict(frappe.conf, gameplan_public_access_enabled=0):
+			with self.assertRaises(frappe.PermissionError):
+				search_sqlite("apisearchneedle")
 
 
 class TestLogClientErrorEndpoint(APIEndpointTestCase):

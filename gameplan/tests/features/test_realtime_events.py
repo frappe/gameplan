@@ -43,6 +43,26 @@ class TestRealtimeEvents(GameplanTestCase):
 			read=read,
 		).insert(ignore_permissions=True)
 
+	def test_a_large_audience_gets_one_broadcast_instead_of_one_event_each(self):
+		from gameplan import realtime as gameplan_realtime
+
+		users = [f"user{i}@example.com" for i in range(gameplan_realtime.BROADCAST_ABOVE + 1)]
+		with patch("frappe.realtime.publish_realtime") as publish:
+			gameplan_realtime.notify_unread_counts_changed(users)
+			gameplan_realtime.notify_notification_counts_refresh(users)
+		self.assertEqual(publish.call_count, 2)
+		self.assertTrue(all(call.kwargs.get("room") for call in publish.call_args_list))
+		self.assertTrue(all("user" not in call.kwargs for call in publish.call_args_list))
+
+	def test_a_small_audience_still_gets_its_own_events(self):
+		from gameplan import realtime as gameplan_realtime
+
+		with patch("frappe.realtime.publish_realtime") as publish:
+			gameplan_realtime.notify_unread_counts_changed(["a@example.com", "b@example.com"])
+		self.assertEqual(
+			{call.kwargs.get("user") for call in publish.call_args_list}, {"a@example.com", "b@example.com"}
+		)
+
 	def test_a_new_notification_tells_its_recipient(self):
 		with patch("frappe.realtime.publish_realtime") as publish_realtime:
 			frappe.get_doc(
@@ -141,11 +161,12 @@ class TestRealtimeEvents(GameplanTestCase):
 		nobody here — the same silent-no-op shape this whole module exists to prevent.
 		"""
 		with patch("frappe.realtime.publish_realtime") as publish_realtime:
-			notify_users_changed()
+			notify_users_changed("some-profile")
 
 		[call] = events_named(publish_realtime, USERS_CHANGED)
 		self.assertEqual(call.kwargs.get("room"), frappe.realtime.get_website_room())
 		self.assertIsNone(call.kwargs.get("user"))
+		self.assertEqual(call.args[1], {"profile": "some-profile"})
 
 	def test_renaming_a_user_reaches_every_session_not_just_their_own(self):
 		"""A rename changes what *other* people render: their avatars, their mention lists,
@@ -161,6 +182,8 @@ class TestRealtimeEvents(GameplanTestCase):
 		[call] = events_named(publish_realtime, USERS_CHANGED)
 		self.assertEqual(call.kwargs.get("room"), frappe.realtime.get_website_room())
 		self.assertIsNone(call.kwargs.get("user"))
+		profile = frappe.db.get_value("GP User Profile", {"user": self.member.name})
+		self.assertEqual(call.args[1], {"profile": profile})
 
 	def test_disabling_a_user_reaches_every_session_not_just_their_own(self):
 		"""A disabled member drops out of the shared user list everyone else renders from,
@@ -203,7 +226,7 @@ class TestRealtimeEvents(GameplanTestCase):
 		"""A rolled-back request must not tell the browser about a change that never landed."""
 		with patch("frappe.realtime.publish_realtime") as publish_realtime:
 			notify_unread_counts_changed(self.member.name)
-			notify_users_changed()
+			notify_users_changed("some-profile")
 
 		for call in publish_realtime.call_args_list:
 			self.assertTrue(call.kwargs.get("after_commit"), f"{call.args[0]} is not after_commit")

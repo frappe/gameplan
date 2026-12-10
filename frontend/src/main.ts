@@ -13,10 +13,14 @@ import router, { prefetchPages } from './router'
 import App from './App.vue'
 import './index.css'
 import { getPlatform } from './utils'
-import { useUser, users } from './data/users'
+import { sessionUserInfo, useUser } from './data/users'
 import { isSessionUser, session } from './data/session'
 import { initSocket } from './socket'
+import { loadSiteSettings } from './data/siteSettings'
 import { installErrorReporting } from './utils/errorReporting'
+import { clearCachesOnUserSwitch, setupOfflineSupport } from './offline'
+import { setupOfflineDownloads } from './data/offlineDownloads'
+import CleanupFailure from './components/CleanupFailure.vue'
 
 // Not FormControl: it imports every input frappe-ui has (date, time, combobox,
 // multi-select), so registering it here put all of them in the first download.
@@ -38,7 +42,7 @@ for (let [key, component] of Object.entries(globalComponents)) {
 
 app.config.globalProperties.$log = console.log.bind(console)
 app.config.globalProperties.$user = useUser
-app.config.globalProperties.$users = users
+app.config.globalProperties.$sessionUserInfo = sessionUserInfo
 app.config.globalProperties.$session = session
 app.config.globalProperties.$readOnlyMode = window.read_only_mode
 app.config.globalProperties.$platform = getPlatform()
@@ -67,7 +71,25 @@ function setupApp() {
   // this is unset. A long list formats several timestamps per row, so resolve it once.
   setConfig('localTimezone', Intl.DateTimeFormat().resolvedOptions().timeZone)
   setConfig('maxFileSize', window.max_file_size ? Number(window.max_file_size) : null)
+  loadSiteSettings()
+  // A switched user's data goes before the first component can read it. If it could not be
+  // cleared, this browser still holds the previous account's content, so nothing is shown.
+  clearCachesOnUserSwitch().then((safe) => (safe ? mountApp() : showCleanupFailure()))
+}
+
+/**
+ * Isolated recovery UI using Frappe UI, because the main app must not mount: another account's
+ * discussions are still in this browser's storage, and every list would be free to read them.
+ */
+function showCleanupFailure() {
+  if (!document.getElementById('app')) return
+  createApp(CleanupFailure).mount('#app')
+}
+
+function mountApp() {
   app.mount('#app')
+  setupOfflineSupport()
+  if (session.isLoggedIn) setupOfflineDownloads()
   // The first page draws without the realtime connection, so its code downloads after.
   router.isReady().then(connectSocket)
 }
@@ -91,7 +113,7 @@ function connectSocket() {
 if (import.meta.env.DEV) {
   Object.assign(window, {
     $user: useUser,
-    $users: users,
+    $sessionUserInfo: sessionUserInfo,
     $session: session,
     $frappeRequest: frappeRequest,
     $router: router,
