@@ -1,5 +1,5 @@
 import { reactive, ref, watch } from 'vue'
-import { call } from 'frappe-ui'
+import { call, toast } from 'frappe-ui'
 import type { Router } from 'vue-router'
 import { onSocketEvent, onSocketReconnect, type ReadCursor } from '@/socket'
 import { isAnonymousVisitor } from '@/utils/publicAccess'
@@ -90,7 +90,8 @@ export async function loadConversations(more = false) {
     inbox.hasMore = page.has_more
     inbox.loaded = true
   } catch (error) {
-    inbox.error = error
+    if (more || inbox.loaded) toast.error('Could not load your messages')
+    else inbox.error = error
   } finally {
     inbox.loading = false
   }
