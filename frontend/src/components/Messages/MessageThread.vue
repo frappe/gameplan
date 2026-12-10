@@ -41,11 +41,6 @@
               :mine="row.mine"
               :last="row.last"
               :seen-at="row.message.name === messages.at(-1)?.name ? seenAt : null"
-              :sender="
-                people.length > 1 && !row.mine && !row.grouped
-                  ? useUser(row.message.owner).full_name
-                  : ''
-              "
               :highlighted="row.message.name === highlighted"
               @edit="startEditing(row.message)"
               @delete="confirmDelete(row.message)"
@@ -179,7 +174,7 @@ const loadError = ref<unknown>(null)
 
 const seenAt = computed(() => {
   const newest = visible.value.at(-1)
-  if (!newest || hasNewer.value || props.people.length !== 1) return null
+  if (!newest || hasNewer.value) return null
   if (newest.owner !== sessionUser.name || newest.deleted_at) return null
   const cursor = seen.value.find((item) => item.user === props.people[0])
   return cursor?.at && cursor.message >= newest.name ? cursor.at : null
@@ -206,7 +201,7 @@ const viewerStart = computed(() =>
 const viewport = computed(() => scrollArea.value?.viewportElement ?? null)
 const isNew = computed(() => props.conversationId === 'new')
 const canSend = computed(() => !isGuest(sessionUser) && (!isNew.value || Boolean(props.to)))
-const recipient = computed(() => (props.people.length === 1 ? props.people[0] : props.to))
+const recipient = computed(() => props.people[0] || props.to)
 const recipientBlocked = computed(
   () => Boolean(recipient.value) && Boolean(useUser(recipient.value).blocked),
 )

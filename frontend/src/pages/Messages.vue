@@ -6,7 +6,7 @@
     <template v-if="conversationId && title" #default>
       <PageHeaderMobileTitle :title="title">
         <template v-if="people[0]" #prefix>
-          <ConversationAvatar :people="people" size="sm" />
+          <UserAvatar :user="people[0]" size="sm" />
         </template>
       </PageHeaderMobileTitle>
     </template>
@@ -105,14 +105,14 @@
                 class="-ms-1.5 flex min-w-0 items-center gap-2 rounded-5 py-1 ps-1.5 pe-1 transition"
                 :class="open ? 'bg-surface-gray-3' : 'hover:bg-surface-gray-2'"
               >
-                <ConversationAvatar v-if="people[0]" :people="people" size="md" class="shrink-0" />
+                <UserAvatar v-if="people[0]" :user="people[0]" size="md" class="shrink-0" />
                 <span class="truncate text-lg font-semibold text-ink-gray-9">{{ title }}</span>
                 <span class="lucide-chevron-down size-4 shrink-0 text-ink-gray-5" />
               </button>
             </template>
           </Dropdown>
           <span v-else class="flex min-w-0 items-center gap-2">
-            <ConversationAvatar v-if="people[0]" :people="people" size="md" class="shrink-0" />
+            <UserAvatar v-if="people[0]" :user="people[0]" size="md" class="shrink-0" />
             <span class="truncate text-lg font-semibold text-ink-gray-9">{{ title }}</span>
           </span>
         </header>
@@ -164,12 +164,12 @@ import {
 } from 'frappe-ui'
 import DropdownMoreOptions from '@/components/DropdownMoreOptions.vue'
 import EmptyStateBox from '@/components/EmptyStateBox.vue'
-import ConversationAvatar from '@/components/Messages/ConversationAvatar.vue'
 import ConversationList from '@/components/Messages/ConversationList.vue'
 import ConversationPanel from '@/components/Messages/ConversationPanel.vue'
 import MessageThread from '@/components/Messages/MessageThread.vue'
 import NewMessageDialog from '@/components/Messages/NewMessageDialog.vue'
 import { conversationActions } from '@/components/Messages/conversationActions'
+import UserAvatar from '@/components/UserAvatar.vue'
 import {
   getConversation,
   inbox,
@@ -211,9 +211,10 @@ const conversation = computed(
   () => inbox.conversations.find((item) => item.name === props.conversationId) ?? fetched.value,
 )
 const people = computed(() => (to.value ? [to.value] : (conversation.value?.people ?? [])))
-const title = computed(() => people.value.map((user) => useUser(user).full_name).join(', '))
+const person = computed(() => (people.value[0] ? useUser(people.value[0]) : null))
+const title = computed(() => person.value?.full_name ?? '')
 const profileRoute = computed(() => {
-  const profile = people.value.length === 1 ? useUser(people.value[0]).user_profile : null
+  const profile = person.value?.user_profile
   return profile ? { name: 'PersonProfileProfile', params: { personId: profile } } : undefined
 })
 const hasUnread = computed(

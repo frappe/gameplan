@@ -39,7 +39,7 @@
               <div class="min-w-0 flex-1">
                 <div class="flex items-baseline justify-between gap-2">
                   <span class="truncate text-base text-ink-gray-8">
-                    {{ hit.people.map((user) => useUser(user).full_name).join(', ') }}
+                    {{ hit.people[0] ? useUser(hit.people[0]).full_name : '' }}
                   </span>
                   <span class="shrink-0 text-sm text-ink-gray-5">
                     {{ relativeTimestamp(hit.creation) }}

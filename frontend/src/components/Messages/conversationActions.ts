@@ -63,7 +63,7 @@ async function toggleMuted(row: Conversation) {
 }
 
 function confirmClear(row: Conversation, router: Router) {
-  const name = row.people.map((user) => useUser(user).full_name).join(', ')
+  const name = useUser(row.people[0]).full_name
   dialog.danger({
     title: 'Delete chat',
     message: `This removes the chat and its messages from your list. ${name} still keeps their copy. New messages will bring the chat back.`,
