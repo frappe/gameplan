@@ -138,7 +138,8 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 	def sync_unread_records_on_move(self):
 		# When a discussion moves to another space, realign its unread records so the count
 		# follows it instead of staying attributed to (and stuck in) the old space.
-		if self.has_value_changed("project"):
+		before = self.get_doc_before_save()
+		if before and cstr(before.project) != cstr(self.project):
 			GPUnreadRecord.update_project_for_discussion(self.name, self.project)
 
 	def before_save(self):
