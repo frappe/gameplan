@@ -73,6 +73,8 @@ website_redirects = [
 	{"source": r"/teams(/.*)?", "target": r"/g\1"},
 ]
 
+get_website_user_home_page = "gameplan.public_access.website_home_page"
+
 # Generators
 # ----------
 
