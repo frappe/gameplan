@@ -185,3 +185,62 @@ class TestSlowMode(GameplanTestCase):
 			older.delete()
 			newer.delete()
 		self.assertEqual(self.wait(), 25)
+
+	def test_slow_mode_ends_on_time_and_history_records_the_end_once(self):
+		from gameplan.restrictions import utc_now
+		from gameplan.slow_mode import expire_due
+
+		name = str(self.discussion.name)
+		with self.as_user(self.outsider):
+			self.assertTrue(set_mode(name, 60, "Calm down for an hour", 0, duration_seconds=3600)["ends_at"])
+		self.reply()
+		self.assertGreater(self.wait(), 0)
+		later = utc_now() + timedelta(hours=2)
+		with patch("gameplan.restrictions.utc_now", return_value=later):
+			self.assertEqual(self.wait(), 0)
+			with self.as_user(self.member):
+				self.assertIsNone(status(name)["ends_at"])
+			self.reply()
+			expire_due()
+			expire_due()
+		ended = frappe.get_all(
+			"GP Moderation Log", filters={"discussion": name, "action": "Slow Mode Expired"}
+		)
+		self.assertEqual(len(ended), 1)
+		self.assertEqual(frappe.db.get_value("GP Discussion", name, "slow_mode_seconds"), 0)
+
+	def test_open_ended_slow_modes_do_not_hide_an_elapsed_one_from_the_job(self):
+		from gameplan.restrictions import utc_now
+		from gameplan.slow_mode import expire_due
+		from gameplan.tests.fixtures import create_discussion
+
+		# `<=` on a date matches an empty one too, and they sort first: 100 slow modes with no end
+		# kept the job from reaching an elapsed one, and it re-queued itself forever.
+		for index in range(100):
+			other = create_discussion(f"Open ended {index}", self.space)
+			frappe.db.set_value("GP Discussion", other.name, "slow_mode_seconds", 60, update_modified=False)
+		name = str(self.discussion.name)
+		frappe.db.set_value(
+			"GP Discussion",
+			name,
+			{"slow_mode_seconds": 60, "slow_mode_until": utc_now() - timedelta(seconds=1)},
+			update_modified=False,
+		)
+		with patch("frappe.enqueue") as enqueue:
+			expire_due()
+		enqueue.assert_not_called()
+		self.assertEqual(frappe.db.get_value("GP Discussion", name, "slow_mode_seconds"), 0)
+
+	def test_end_time_choices_are_validated(self):
+		from gameplan.restrictions import utc_now
+
+		name = str(self.discussion.name)
+		ends_at = (utc_now() + timedelta(days=2)).isoformat() + "+00:00"
+		with self.as_user(self.outsider):
+			for kwargs in ({"duration_seconds": 5}, {"duration_seconds": 3600, "ends_at": ends_at}):
+				with self.subTest(**kwargs), self.assertRaises(frappe.ValidationError):
+					set_mode(name, 60, "Bad end", 0, **kwargs)
+			set_mode(name, 60, "Until the weekend", 0, ends_at=ends_at)
+		self.assertTrue(frappe.db.get_value("GP Discussion", name, "slow_mode_until"))
+		self.setting(0)
+		self.assertIsNone(frappe.db.get_value("GP Discussion", name, "slow_mode_until"))

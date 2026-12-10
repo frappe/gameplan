@@ -4,15 +4,15 @@ import frappe
 from frappe.query_builder.functions import Count
 from frappe.utils import strip_html
 
-from gameplan.community_bans import can_moderate_community
+from gameplan.community_bans import moderation_scope
 from gameplan.permissions import accessible_project_query
 from gameplan.reporting import version
 
 
 @frappe.whitelist(methods=["POST"])
-def preview(community: str, reviews: list):
-	if not can_moderate_community(community):
-		frappe.throw("Only Community moderators can review reports", frappe.PermissionError)
+def preview(community: str = "", reviews: list | None = None, all_communities: int = 0):
+	"""Check up to 50 reports before deciding them together, in one Community or all of the moderator's."""
+	communities = moderation_scope(community, all_communities, "Only Community moderators can review reports")
 	if (
 		not isinstance(reviews, list)
 		or not 1 <= len(reviews) <= 50
@@ -33,7 +33,7 @@ def preview(community: str, reviews: list):
 		)
 	}
 	Project = frappe.qb.DocType("GP Project")
-	projects = accessible_project_query().where(Project.team == community)
+	projects = accessible_project_query().where(Project.team.isin(communities))
 	discussion_names = {
 		row.reference_name for row in reviews_by_name.values() if row.reference_doctype == "GP Discussion"
 	}
@@ -118,6 +118,17 @@ def preview(community: str, reviews: list):
 				poll.options = by_poll.get(str(poll.name), [])
 				comment_poll_rows.setdefault(str(poll.comment), []).append(poll)
 
+	found = [doc.project for doc in (*discussions.values(), *comments.values())]
+	teams = (
+		{
+			str(name): team
+			for name, team in frappe.get_all(
+				"GP Project", filters={"name": ["in", found]}, fields=["name", "team"], as_list=True
+			)
+		}
+		if found
+		else {}
+	)
 	for item in items:
 		review = reviews_by_name.get(item["review"])
 		doc = None
@@ -148,6 +159,7 @@ def preview(community: str, reviews: list):
 		item.update(
 			reference_doctype=doc.doctype,
 			reference_name=str(doc.name),
+			community=teams.get(str(doc.project)),
 			title=doc.get("title") or f"Reply #{doc.name}",
 			excerpt=" ".join(" ".join(content).split())[:300],
 			version=version(doc, polls),

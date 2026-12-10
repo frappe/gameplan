@@ -215,3 +215,38 @@ class TestCommunityModerators(GameplanTestCase):
 		target.reload()
 		self.assertIsNotNone(target.get_member(self.second_member.name))
 		self.assertFalse(is_community_moderator(self.second_member.name, target.name))
+
+
+class TestAdminModeratorRole(GameplanTestCase):
+	def setUp(self):
+		super().setUp()
+		self.first = create_community("Role First", members=[self.second_member])
+		self.second = create_community("Role Second", members=[self.second_member])
+		self.other = create_community("Role Other", members=[self.member])
+
+	def test_admin_sets_exactly_the_communities_a_member_moderates(self):
+		from gameplan.moderators import moderator_communities, moderators, set_moderated_communities
+
+		user = self.second_member.name
+		with self.as_user(self.admin):
+			set_moderated_communities(user, [self.first.name, self.second.name])
+			self.assertEqual(moderators([user, self.member.name]), [user])
+			set_moderated_communities(user, [self.second.name])
+			rows = {row.name: row.is_moderator for row in moderator_communities(user)}
+			self.assertEqual((rows[self.first.name], rows[self.second.name]), (0, 1))
+			set_moderated_communities(user, [])
+			self.assertEqual(moderators([user]), [])
+			self.assertRaises(frappe.ValidationError, set_moderated_communities, user, [self.other.name])
+
+	def test_only_admins_manage_the_moderator_role(self):
+		from gameplan.moderators import moderator_communities, moderators, set_moderated_communities
+
+		user = self.second_member.name
+		with self.as_user(self.member):
+			for call, args in (
+				(moderators, ([user],)),
+				(moderator_communities, (user,)),
+				(set_moderated_communities, (user, [self.first.name])),
+			):
+				with self.subTest(call=call.__name__), self.assertRaises(frappe.PermissionError):
+					call(*args)

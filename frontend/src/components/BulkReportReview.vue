@@ -65,11 +65,14 @@ import { Button, ErrorMessage, Select, Textarea, call } from 'frappe-ui'
 import ModerationDialog from './ModerationDialog.vue'
 import { extractServerMessage } from '@/utils'
 import type { Review } from '@/data/reporting'
+import { communityScope } from '@/data/moderationActivity'
 
 const props = defineProps<{ communityId: string; reviews: string[] }>()
 const emit = defineEmits<{
   complete: []
-  inspect: [review: Pick<Review, 'name' | 'reference_doctype' | 'reference_name'>]
+  inspect: [
+    review: Pick<Review, 'name' | 'reference_doctype' | 'reference_name'> & { community?: string },
+  ]
 }>()
 const open = defineModel<boolean>('open', { default: false })
 type Preview = {
@@ -80,6 +83,7 @@ type Preview = {
   excerpt?: string
   version?: string
   reasons?: { reason: string; count: number }[]
+  community?: string
   error?: string
   outcome?: string
 }
@@ -110,7 +114,7 @@ watch(open, async (value) => {
   loading.value = true
   try {
     const result = await call<Preview[]>('gameplan.reporting_bulk.preview', {
-      community: props.communityId,
+      ...communityScope(props.communityId),
       reviews: props.reviews,
     })
     if (current === request) items.value = result
@@ -126,6 +130,7 @@ function inspect(item: Preview) {
     name: item.review,
     reference_doctype: item.reference_doctype,
     reference_name: item.reference_name,
+    community: item.community,
   })
 }
 async function applyDecision() {
@@ -139,7 +144,7 @@ async function applyDecision() {
     if (disposed) break
     try {
       await call('gameplan.reporting.resolve', {
-        community,
+        community: item.community || community,
         review: item.review,
         decision: action,
         note: reason,

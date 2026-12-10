@@ -62,6 +62,7 @@ PUBLIC_FIELDS = {
 		"pinned_at",
 		"pin_scope",
 		"hidden_at",
+		"auto_hidden",
 		"spam_removed_at",
 	},
 	"GP Comment": {
@@ -71,6 +72,7 @@ PUBLIC_FIELDS = {
 		"edited_at",
 		"deleted_at",
 		"hidden_at",
+		"auto_hidden",
 		"spam_removed_at",
 		"highlighted_at",
 	},
@@ -125,6 +127,8 @@ PRIVATE_FIELDS = {
 		**VISIBILITY_PRIVATE_FIELDS,
 		"approval_post_count": "Community moderation policy, not public content",
 		"approval_min_level": "Community moderation policy, not public content",
+		"auto_hide_enabled": "Community moderation policy, not public content",
+		"auto_hide_threshold": "Community moderation policy, not public content",
 	},
 	"GP Project": {
 		**VISIBILITY_PRIVATE_FIELDS,
@@ -133,6 +137,7 @@ PRIVATE_FIELDS = {
 	"GP Discussion": {
 		"modified_by": "who last touched it, not who wrote it",
 		"slow_mode_seconds": "posting policy; signed-in readers fetch their own cooldown separately",
+		"slow_mode_until": "posting policy; signed-in readers fetch their own cooldown separately",
 	},
 	"GP Comment": {"modified_by": "who last touched it, not who wrote it"},
 	"GP Poll": {"modified_by": "who last touched it, not who wrote it"},

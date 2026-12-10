@@ -2,22 +2,27 @@ import frappe
 from frappe.query_builder.functions import Count
 from pypika.terms import ExistsCriterion
 
-from gameplan.community_bans import can_moderate_community
+from gameplan.community_bans import can_moderate_community, moderation_scope
+from gameplan.mixins.moderation import REMOVAL_ACTIONS
 from gameplan.moderation_logs import latest_logs
 from gameplan.paging import page_start
-from gameplan.permissions import moderatable_project_names
+from gameplan.permissions import accessible_project_query
 
 BAN_CANDIDATE_PAGE_SIZE = 20
 
 
 @frappe.whitelist(methods=["GET", "POST"])
-def removed_content(community: str, doctype: str = "GP Discussion", start: int = 0):
-	"""List removed content in Spaces the moderator can access."""
-	if not can_moderate_community(community):
-		frappe.throw("Only community moderators can perform this action", frappe.PermissionError)
+def removed_content(
+	community: str = "", doctype: str = "GP Discussion", start: int = 0, all_communities: int = 0
+):
+	"""List removed content in Spaces the moderator can access, in one Community or all of theirs."""
+	communities = moderation_scope(
+		community, all_communities, "Only community moderators can perform this action"
+	)
 	if doctype not in {"GP Discussion", "GP Comment"}:
 		frappe.throw("Unsupported moderation target")
-	projects = moderatable_project_names(community)
+	Project = frappe.qb.DocType("GP Project")
+	projects = accessible_project_query().where(Project.team.isin(communities))
 	Target = frappe.qb.DocType(doctype)
 	Discussion = frappe.qb.DocType("GP Discussion")
 	query = frappe.qb.from_(Target)
@@ -46,7 +51,7 @@ def removed_content(community: str, doctype: str = "GP Discussion", start: int =
 	field = "comment" if doctype == "GP Comment" else "discussion"
 	Log = frappe.qb.DocType("GP Moderation Log")
 	logs = (
-		latest_logs([field], ["Hide", "Delete Spam"])
+		latest_logs([field], REMOVAL_ACTIONS)
 		.select(Log[field], Log.reason, Log.title)
 		.where(Log[field].isin([str(row.name) for row in rows]))
 		.run(as_dict=True)
@@ -56,20 +61,39 @@ def removed_content(community: str, doctype: str = "GP Discussion", start: int =
 	latest = {}
 	for log in logs:
 		latest.setdefault(log.get(field), log)
+	teams = (
+		{
+			str(name): team
+			for name, team in frappe.get_all(
+				"GP Project",
+				filters={"name": ["in", [row.project for row in rows]]},
+				fields=["name", "team"],
+				as_list=True,
+			)
+		}
+		if rows
+		else {}
+	)
 	for row in rows:
 		log = latest.get(str(row.name), {})
-		row.update(doctype=doctype, title=log.get("title") or "Reply", reason=log.get("reason"))
+		row.update(
+			doctype=doctype,
+			title=log.get("title") or "Reply",
+			reason=log.get("reason"),
+			community=teams.get(str(row.project)),
+		)
 	return {"items": rows[:40], "has_more": len(rows) > 40}
 
 
 @frappe.whitelist(methods=["GET", "POST"])
-def community_bans(community: str, start: int = 0):
-	"""List one page of active bans for an authorized Community moderator."""
-	if not can_moderate_community(community):
-		frappe.throw("Only community moderators can perform this action", frappe.PermissionError)
+def community_bans(community: str = "", start: int = 0, all_communities: int = 0):
+	"""List one page of active bans in one Community, or in every Community the moderator moderates."""
+	communities = moderation_scope(
+		community, all_communities, "Only community moderators can perform this action"
+	)
 	from gameplan.restriction_queries import active_rows
 
-	return active_rows(community, start)
+	return active_rows(communities, start)
 
 
 @frappe.whitelist(methods=["GET", "POST"])
@@ -130,9 +154,7 @@ def ban_candidates(community: str, query: str = "", after: str = ""):
 	if query:
 		escaped_query = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 		prefix = f"{escaped_query}%"
-		users = users.where(
-			(User.full_name.like(prefix)) | (User.name.like(prefix))
-		)
+		users = users.where((User.full_name.like(prefix)) | (User.name.like(prefix)))
 	if after:
 		users = users.where(User.name > after)
 

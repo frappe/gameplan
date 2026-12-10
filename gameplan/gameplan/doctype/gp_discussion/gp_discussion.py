@@ -381,6 +381,10 @@ class GPDiscussion(Moderatable, HasActivity, HasAttachments, HasMentions, HasRea
 		return {"discussion": str(self.name), "user": frappe.session.user, "comment": ("is", "not set")}
 
 	def check_can_highlight_comment(self):
+		from gameplan.community_bans import require_participation
+
+		self.check_permission("read")
+		require_participation(self)
 		if not can_highlight_comment(frappe.session.user, self):
 			frappe.throw(
 				_("Only the author of this discussion can accept an answer."), frappe.PermissionError
@@ -394,6 +398,8 @@ class GPDiscussion(Moderatable, HasActivity, HasAttachments, HasMentions, HasRea
 				"reference_doctype": self.doctype,
 				"reference_name": str(self.name),
 				"deleted_at": ("is", "not set"),
+				"hidden_at": ("is", "not set"),
+				"spam_removed_at": ("is", "not set"),
 			},
 			["owner", "highlighted_at"],
 			as_dict=True,
@@ -418,6 +424,8 @@ class GPDiscussion(Moderatable, HasActivity, HasAttachments, HasMentions, HasRea
 				"reference_name": str(self.name),
 				"deleted_at": ("is", "not set"),
 				"highlighted_at": ("is", "set"),
+				"hidden_at": ("is", "not set"),
+				"spam_removed_at": ("is", "not set"),
 			},
 			["name", "owner", "content", "highlighted_by", "highlighted_at"],
 			as_dict=True,

@@ -199,6 +199,7 @@ doc_events = {
 	"GP Discussion": {
 		"on_update": [
 			"gameplan.watched_word_actions.flag",
+			"gameplan.auto_hide.recheck_moved",
 			"gameplan.badges.on_post_change",
 		],
 		"on_trash": [
@@ -316,6 +317,7 @@ scheduler_events = {
 	"all": [
 		"gameplan.gameplan.doctype.gp_draft.gp_draft.publish_due_drafts",
 		"gameplan.restrictions.expire_due",
+		"gameplan.slow_mode.expire_due",
 		"gameplan.posting_limits.prune",
 		"gameplan.badges.engine.process_queue",
 	],

@@ -47,7 +47,7 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Type",
-   "options": "Mention\nReaction\nRich Quote\nTrust Level\nBadge",
+   "options": "Mention\nReaction\nRich Quote\nTrust Level\nModeration\nBadge",
    "reqd": 1
   },
   {

@@ -162,6 +162,11 @@ export interface GPNotification extends DocType {
 export interface GPDiscussion extends DocType {
   hidden_at?: string
   spam_removed_at?: string
+  auto_hidden?: 0 | 1
+  /** Slow Mode Seconds: Int */
+  slow_mode_seconds?: number
+  /** Slow mode until: Datetime */
+  slow_mode_until?: string
   /** Project: Link (GP Project) */
   project: string
   /** Content: Text Editor */
@@ -323,6 +328,7 @@ export interface GPComment extends DocType {
   /** Hidden At: Datetime */
   hidden_at?: string
   spam_removed_at?: string
+  auto_hidden?: 0 | 1
   /** Highlighted By: Link (User) */
   highlighted_by?: string
   /** Highlighted At: Datetime */

@@ -150,7 +150,7 @@
                   <span class="lucide-lock me-2 h-4 w-4 text-ink-gray-6" />
                 </Tooltip>
                 <span class="text-ink-gray-8">
-                  {{ discussion.doc.title }}
+                  <CensoredText :text="discussion.doc.title" />
                 </span>
               </h1>
             </div>
@@ -503,6 +503,7 @@ import {
 import { useCommandPaletteCommands } from './CommandPalette/registry'
 import { useOwnedRouteWrites } from '@/composables/useOwnedRouteWrites'
 import { isAnonymousVisitor } from '@/utils/publicAccess'
+import CensoredText from '@/components/CensoredText.vue'
 
 const props = defineProps<{
   postId: string
@@ -1046,12 +1047,19 @@ const activityVersion = computed(
 function moderateDiscussion(spam = false) {
   const restore = !spam && Boolean(discussion.doc?.hidden_at || discussion.doc?.spam_removed_at)
   const label = restore ? 'Restore discussion' : spam ? 'Delete spam' : 'Hide discussion'
+  const automatic = restore && Boolean(discussion.doc?.auto_hidden)
   dialog.prompt({
     title: label,
     message: restore
-      ? 'Make this discussion visible again?'
+      ? automatic
+        ? 'Member reports hid this discussion automatically. Restoring it dismisses those reports, and it will not hide automatically again.'
+        : 'Make this discussion visible again?'
       : 'This discussion and its replies will be unavailable to ordinary readers. You can restore it from Removed content.',
-    fields: restore ? [] : [{ name: 'reason', label: 'Reason', type: 'textarea', required: true }],
+    fields: restore
+      ? automatic
+        ? [{ name: 'reason', label: 'Note for the review', type: 'textarea' }]
+        : []
+      : [{ name: 'reason', label: 'Reason', type: 'textarea', required: true }],
     confirmLabel: label,
     onConfirm: async ({ values, close }) => {
       await moderationCall(

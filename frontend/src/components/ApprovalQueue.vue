@@ -1,44 +1,85 @@
 <template>
-  <div class="my-4 flex flex-wrap items-end justify-between gap-3">
-    <Select
-      v-model="status"
-      class="w-full max-w-xs"
-      label="Submission status"
-      :options="['Pending', 'Approved', 'Rejected', 'Withdrawn']"
-    />
-    <slot name="actions" />
-  </div>
-  <p v-if="loading" role="status" class="my-4 text-base">Loading submissions…</p>
-  <ErrorMessage
-    v-if="error"
-    :message="extractServerMessage(error) || 'Could not load submissions'"
-  />
-  <div
-    v-for="item in items"
-    :key="item.name"
-    class="flex items-center justify-between gap-4 border-b border-outline-gray-2 py-5 text-ink-gray-9"
-  >
-    <div>
-      <p class="text-base-medium">
-        {{ item.edit_name ? 'Edit: ' : ''
-        }}{{ item.title || `Reply to discussion #${item.discussion}` }}
-      </p>
-      <p class="mt-1 text-base text-ink-gray-5">
-        {{ useUser(item.owner).full_name }} ·
-        {{ dayjsLocal(item.creation).format('D MMM YYYY [at] h:mm A') }}
-      </p>
+  <template v-if="!dialogOnly">
+    <Teleport v-if="communityId" defer to="#moderation-review-toolbar">
+      <slot name="actions" />
+    </Teleport>
+    <div v-else class="flex items-center justify-between gap-3 pb-3">
+      <TabButtons
+        v-model="status"
+        :options="
+          ['Pending', 'Approved', 'Rejected', 'Withdrawn'].map((v) => ({ label: v, value: v }))
+        "
+      />
+      <slot name="actions" />
     </div>
-    <Button @click="inspect(item.name)">{{
-      communityId && status === 'Pending' ? 'Review' : 'View submission'
-    }}</Button>
-  </div>
-  <p v-if="!loading && !error && !items.length" class="mt-5 text-base text-ink-gray-5">
-    No {{ status.toLowerCase() }} submissions.
-  </p>
-  <div class="mt-4 flex gap-2">
-    <Button v-if="start" @click="changePage(-40)">Previous</Button>
-    <Button v-if="hasMore" @click="changePage(40)">Next</Button>
-  </div>
+    <ErrorMessage
+      v-if="error"
+      class="py-3"
+      :message="extractServerMessage(error) || 'Could not load submissions'"
+    />
+    <p v-if="loading" role="status" class="py-6 text-base text-ink-gray-5">Loading submissions…</p>
+    <div v-else-if="items.length" :class="{ 'border-t border-outline-gray-1': !communityId }">
+      <ModerationRow
+        v-for="item in items"
+        :key="item.name"
+        :class="
+          communityId && [
+            'cursor-pointer px-3',
+            open && active === item.name ? 'bg-surface-gray-3' : 'hover:bg-surface-gray-1',
+          ]
+        "
+        @click="communityId && inspect(item.name)"
+      >
+        <template #lead
+          ><Avatar
+            :image="useUser(item.owner).user_image"
+            :label="useUser(item.owner).full_name"
+            size="2xl"
+        /></template>
+        <template #title>
+          <CensoredText
+            :text="
+              item.title ||
+              (item.discussion_title
+                ? `Reply in “${item.discussion_title}”`
+                : `Reply to #${item.discussion}`)
+            "
+          />
+        </template>
+        <template v-if="item.excerpt" #detail><CensoredText :text="item.excerpt" /></template>
+        <template #meta>
+          {{ useUser(item.owner).full_name }} ·
+          <template v-if="item.community">{{ getCommunity(item.community)?.title }} · </template>
+          <span :title="dayjsLocal(item.creation).format('D MMM YYYY [at] h:mm A')">{{
+            dayjsLocal(item.creation).fromNow()
+          }}</span>
+        </template>
+        <template #status>
+          <Badge v-if="item.edit_name" label="Edit" />
+          <Badge v-else :label="item.discussion ? 'Reply' : 'Discussion'" />
+        </template>
+        <template v-if="!communityId" #actions>
+          <Button variant="subtle" @click="inspect(item.name)">View</Button>
+        </template>
+      </ModerationRow>
+    </div>
+    <ModerationEmpty
+      v-else-if="!error"
+      icon="lucide-check-check"
+      :title="`No ${status.toLowerCase()} submissions`"
+      :description="
+        communityId && status === 'Pending'
+          ? 'Posts from new members appear here before they are published.'
+          : undefined
+      "
+    />
+    <ModerationPager
+      :previous="start > 0"
+      :next="hasMore"
+      @previous="changePage(-40)"
+      @next="changePage(40)"
+    />
+  </template>
   <ModerationDialog
     v-model:open="open"
     title="Review submission"
@@ -54,29 +95,21 @@
       </p>
       <CommentEditor :key="details.name" :value="details.content" :editable="false" />
     </template>
+    <template v-if="details?.status === 'Pending' && communityId" #decision>
+      <Textarea
+        v-model="note"
+        label="Feedback visible to the author"
+        placeholder="Required to reject"
+        :maxlength="500"
+        :disabled="saving"
+      />
+    </template>
     <template v-if="details" #sidebar>
       <div class="space-y-4 text-ink-gray-9">
         <p class="text-base-medium">{{ useUser(details.owner).full_name }}</p>
         <p class="text-base text-ink-gray-6">
           {{ details.status }} · {{ dayjsLocal(details.creation).format('D MMM YYYY') }}
         </p>
-        <template v-if="details.status === 'Pending' && communityId">
-          <Select
-            v-model="decision"
-            class="mt-4"
-            label="Decision"
-            :disabled="saving"
-            :options="['Approve', 'Reject']"
-          />
-          <Textarea
-            v-model="note"
-            class="mt-3"
-            label="Feedback visible to the author"
-            :required="decision === 'Reject'"
-            :maxlength="500"
-            :disabled="saving"
-          />
-        </template>
         <p v-if="details.decision_note" class="mt-4 whitespace-pre-wrap text-base">
           {{ details.decision_note }}
         </p>
@@ -94,14 +127,21 @@
       <Button v-if="detailError" :disabled="saving" @click="inspect(active)"
         >Refresh submission</Button
       >
-      <Button
-        v-if="details?.status === 'Pending' && communityId"
-        variant="solid"
-        :loading="saving"
-        :disabled="decision === 'Reject' && !note.trim()"
-        @click="resolve(decision)"
-        >{{ decision }}</Button
-      >
+      <template v-if="details?.status === 'Pending' && communityId">
+        <Button
+          :loading="saving && decision === 'Reject'"
+          :disabled="saving || !note.trim()"
+          @click="resolve('Reject')"
+          >Reject</Button
+        >
+        <Button
+          variant="solid"
+          :loading="saving && decision === 'Approve'"
+          :disabled="saving"
+          @click="resolve('Approve')"
+          >Approve</Button
+        >
+      </template>
       <Button
         v-if="details?.status === 'Pending' && !communityId"
         :loading="saving"
@@ -113,19 +153,39 @@
 </template>
 
 <script setup lang="ts">
+import CensoredText from '@/components/CensoredText.vue'
 import { computed, ref, watch } from 'vue'
-import { Button, ErrorMessage, Select, Textarea, call, dayjsLocal, dialog } from 'frappe-ui'
+import {
+  Avatar,
+  Badge,
+  Button,
+  ErrorMessage,
+  TabButtons,
+  Textarea,
+  call,
+  dayjsLocal,
+  dialog,
+} from 'frappe-ui'
+import ModerationEmpty from './moderation/ModerationEmpty.vue'
+import ModerationPager from './moderation/ModerationPager.vue'
+import ModerationRow from './moderation/ModerationRow.vue'
 import ModerationDialog from './ModerationDialog.vue'
 import CommentEditor from '@/components/editor/CommentEditor.vue'
 import { useUser } from '@/data/users'
+import { getCommunity } from '@/data/communities'
+import { communityScope } from '@/data/moderationActivity'
 import { reloadDiscussionLists } from '@/data/discussions'
 import { extractServerMessage } from '@/utils'
-const props = defineProps<{ communityId?: string }>()
+const props = defineProps<{ communityId?: string; dialogOnly?: boolean }>()
+const emit = defineEmits<{ changed: [] }>()
+const open = ref(false)
 type Submission = {
   name: string
   edit_name?: string
   title?: string
   discussion?: string
+  discussion_title?: string
+  excerpt?: string
   owner: string
   creation: string
   status: string
@@ -136,6 +196,7 @@ type Submission = {
   published_name?: string
   current_project: string
   current_community: string
+  community?: string
 }
 const items = ref<Submission[]>([]),
   details = ref<Submission | null>(null)
@@ -143,7 +204,6 @@ const status = ref('Pending'),
   start = ref(0),
   hasMore = ref(false),
   loading = ref(false),
-  open = ref(false),
   saving = ref(false)
 const error = ref<unknown>(null),
   detailError = ref<unknown>(null)
@@ -169,7 +229,11 @@ async function load() {
   try {
     const result = await call<{ items: Submission[]; has_more: boolean }>(
       'gameplan.approvals.queue',
-      { community: props.communityId || '', status: status.value, start: start.value },
+      {
+        ...communityScope(props.communityId || ''),
+        status: status.value,
+        start: start.value,
+      },
     )
     if (current === listRequest) {
       items.value = result.items
@@ -187,7 +251,7 @@ watch(
     start.value = 0
     open.value = false
     detailRequest++
-    load()
+    if (!props.dialogOnly) load()
   },
   { immediate: true },
 )
@@ -213,7 +277,9 @@ async function inspect(name: string) {
 async function resolve(action: string) {
   if (!details.value || saving.value) return
   saving.value = true
+  decision.value = action
   detailError.value = null
+  const index = items.value.findIndex((item) => item.name === active.value)
   try {
     await call('gameplan.approvals.decide', {
       name: details.value.name,
@@ -221,15 +287,20 @@ async function resolve(action: string) {
       expected_modified: details.value.modified,
       note: note.value,
     })
-    open.value = false
     reloadDiscussionLists()
+    emit('changed')
     await load()
+    const next =
+      props.communityId && index >= 0 ? items.value[index] || items.value.at(-1) : undefined
+    if (next) inspect(next.name)
+    else open.value = false
   } catch (e) {
     detailError.value = e
   } finally {
     saving.value = false
   }
 }
+defineExpose({ inspect })
 function withdraw() {
   dialog.confirm({
     title: 'Withdraw submission',

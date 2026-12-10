@@ -59,20 +59,7 @@ class TestPublicSEO(GameplanTestCase):
 		self.assertNotIn(self.second_member.name, head + body)
 		self.assertNotIn("Secret", head + body)
 
-	def test_moderated_content_stays_out_of_public_html_and_sitemaps(self):
-		self.comment.hide("Hidden reply")
-		seo = self.page(discussion_path(self.post))
-		body = frappe.render_template("gameplan/templates/public/body.html", {"seo": seo})
-		self.assertNotIn("Public reply", body)
-		self.assertIn("Public <b>body</b>", body)
-		self.post.hide("Hidden discussion")
-		with self.assertRaises(frappe.DoesNotExistError):
-			self.page(discussion_path(self.post))
-		feed = self.page(space_path(self.space))
-		self.assertEqual(feed.rows, [])
-		self.assertEqual(self.sitemap(section="discussions")["links"], [])
-
-	def test_share_image_is_served_only_for_public_discussions(self):
+	def test_share_image_requires_current_public_access_even_after_caching(self):
 		with public_access(), self.as_request("/api/method/gameplan.share_cards.image", user="Guest"):
 			response = share_image(str(self.post.name))
 			self.assertEqual(response.mimetype, "image/png")
@@ -80,6 +67,10 @@ class TestPublicSEO(GameplanTestCase):
 			self.assertEqual(Image.open(BytesIO(response.data)).size, (1200, 630))
 			with self.assertRaises(frappe.DoesNotExistError):
 				share_image(str(self.hidden.name))
+		self.post.hide("Hidden discussion")
+		with public_access(), self.as_request("/api/method/gameplan.share_cards.image", user="Guest"):
+			with self.assertRaises(frappe.DoesNotExistError):
+				share_image(str(self.post.name))
 
 	def test_share_image_is_disabled_with_public_access(self):
 		with public_access(False), self.as_request("/api/method/gameplan.share_cards.image", user="Guest"):
@@ -105,6 +96,19 @@ class TestPublicSEO(GameplanTestCase):
 		self.assertNotEqual(before, after)
 		self.assertNotEqual(first, second)
 
+	def test_share_image_applies_censor_rules_before_rendering(self):
+		from gameplan.watched_words import add
+
+		frappe.db.set_value("GP Discussion", self.post.name, "title", f"secret title {self.post.name}")
+		add(self.community.name, "Censor", "secret")
+		with (
+			public_access(),
+			self.as_request("/api/method/gameplan.share_cards.image", user="Guest"),
+			patch("gameplan.share_cards.render_card", return_value=b"image") as render,
+		):
+			share_image(str(self.post.name))
+			self.assertNotIn("secret", render.call_args.kwargs["title"].lower())
+
 	def test_share_card_font_fallback_never_draws_missing_glyph_boxes(self):
 		for text in ("हिन्दी में चर्चा", "中文讨论", "مرحبا", "Hello 😊"):
 			rendered, face = text_font(text, "Regular", 36)
@@ -112,6 +116,28 @@ class TestPublicSEO(GameplanTestCase):
 		with patch("gameplan.share_cards.fallback_font", return_value=None):
 			rendered, face = text_font("中文", "Regular", 36)
 			self.assertTrue(all(supports(face, char) for char in rendered))
+
+	def test_moderated_content_stays_out_of_public_html_and_sitemaps(self):
+		self.comment.hide("Hidden reply")
+		seo = self.page(discussion_path(self.post))
+		body = frappe.render_template("gameplan/templates/public/body.html", {"seo": seo})
+		self.assertNotIn("Public reply", body)
+		self.assertIn("Public <b>body</b>", body)
+		self.post.hide("Hidden discussion")
+		with self.assertRaises(frappe.DoesNotExistError):
+			self.page(discussion_path(self.post))
+		feed = self.page(space_path(self.space))
+		self.assertEqual(feed.rows, [])
+		self.assertEqual(self.sitemap(section="discussions")["links"], [])
+
+	def test_share_image_is_served_only_for_public_discussions(self):
+		with public_access(), self.as_request("/api/method/gameplan.share_cards.image", user="Guest"):
+			response = share_image(str(self.post.name))
+			self.assertEqual(response.mimetype, "image/png")
+			self.assertEqual(response.headers["Cache-Control"], "private, no-store")
+			self.assertEqual(Image.open(BytesIO(response.data)).size, (1200, 630))
+			with self.assertRaises(frappe.DoesNotExistError):
+				share_image(str(self.hidden.name))
 
 	def test_signed_in_private_pages_have_no_public_payload(self):
 		self.assertIsNone(self.page(discussion_path(self.hidden), user=self.admin.name))

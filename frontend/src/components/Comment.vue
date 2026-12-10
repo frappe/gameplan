@@ -89,7 +89,9 @@
             {{
               comment.spam_removed_at
                 ? 'This reply was removed by a moderator.'
-                : 'This reply was hidden by a moderator.'
+                : comment.auto_hidden
+                  ? 'This reply was hidden after member reports and is waiting for review.'
+                  : 'This reply was hidden by a moderator.'
             }}
           </p>
           <Button v-if="canModerate" class="mt-2" variant="ghost" @click="toggleHiddenContent">
