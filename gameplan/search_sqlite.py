@@ -1,8 +1,10 @@
 # Copyright (c) 2022, Frappe Technologies Pvt. Ltd. and Contributors
 # MIT License. See license.txt
+import hashlib
 import re
 import sqlite3
 import time
+from collections import Counter
 
 import frappe
 from frappe import _
@@ -21,6 +23,7 @@ from frappe.search.sqlite_search import (
 )
 from frappe.utils import cint, cstr, escape_html, get_datetime
 
+import gameplan
 from gameplan.gameplan.doctype.gp_discussion.api import SORT_DIRECTIONS
 from gameplan.permissions import project_access_criterion
 
@@ -35,6 +38,11 @@ DEFAULT_SORT_BY = "last_post_at desc"
 CONTENT_PREVIEW_LENGTH = 300
 # Fields the search page can filter on. Any other key is refused.
 SEARCH_FILTER_FIELDS = frozenset({"owner", "project", "team", "doctype", "tags"})
+# Filter counts cover the newest rows a member can see, and are kept for a few minutes.
+FACET_SAMPLE_ROWS = 200_000
+FACET_CACHE_SECONDS = 300
+# A filter list longer than this is not usable, and the browser has to download all of it.
+FACET_MAX_OPTIONS = 1000
 MARK_START = "\x02"
 MARK_END = "\x03"
 
@@ -60,6 +68,7 @@ class GameplanSearch(SQLiteSearch):
 			"owner",
 			"reference_doctype",
 			"reference_name",
+			"content_hash",
 			"creation",
 			"comments_count",
 		],
@@ -105,8 +114,9 @@ class GameplanSearch(SQLiteSearch):
 				"reference_doctype",
 				"reference_name",
 				"owner",
+				"hidden_at",
 			],
-			"filters": {"deleted_at": ("is", "not set")},
+			"filters": {"deleted_at": ("is", "not set"), "hidden_at": ("is", "not set")},
 		},
 	}
 
@@ -115,16 +125,29 @@ class GameplanSearch(SQLiteSearch):
 		disabled = frappe.conf.get("disable_gameplan_search", False)
 		return not disabled
 
+	def index_exists(self):
+		# Frappe's after-migrate job rebuilds indexes that lack the content fingerprint.
+		if not super().index_exists():
+			return False
+		return any(
+			row["name"] == "content_hash" for row in self.sql("PRAGMA table_info(search_fts)", read_only=True)
+		)
+
 	def raise_if_not_indexed(self):
 		if not self.index_exists():
 			raise GameplanSearchIndexMissingError
 
 	def prepare_document(self, doc):
 		"""Prepare a document for indexing with Gameplan-specific handling."""
+		from gameplan.mixins.moderation import discussion_is_removed, is_removed, parent_discussion
+
+		if is_removed(doc) or discussion_is_removed(parent_discussion(doc)):
+			return None
 		# Get base document from parent class
 		document = super().prepare_document(doc)
 		if not document:
 			return None
+		document["content_hash"] = content_fingerprint(document.get("title"), document.get("content"))
 
 		if doc.doctype == "GP Comment":
 			# For comments, we need to resolve the project from the reference
@@ -224,6 +247,19 @@ class GameplanSearch(SQLiteSearch):
 				pass
 
 		return {"project": list(set(project_filters))}  # Remove duplicates
+
+	def _removed_discussions(self, projects):
+		Discussion = frappe.qb.DocType("GP Discussion")
+		return [
+			str(name)
+			for name in frappe.qb.from_(Discussion)
+			.select(Discussion.name)
+			.where(
+				Discussion.project.isin(projects)
+				& (Discussion.hidden_at.isnotnull() | Discussion.spam_removed_at.isnotnull())
+			)
+			.run(pluck=True)
+		]
 
 	def _get_accessible_projects(self):
 		"""Get list of projects accessible to current user."""
@@ -352,6 +388,10 @@ class GameplanSearch(SQLiteSearch):
 			return True
 		return len(query_word) > 2 and title_word == f"{query_word}s"
 
+	def _expand_query_with_corrections(self, query):
+		# The shared vocabulary retains removed text, including hidden replies.
+		return query, None
+
 	def search(self, query, title_only=False, filters=None, sort_by=None):
 		"""
 		Enhanced search method that handles tag filtering using LIKE operations.
@@ -376,7 +416,6 @@ class GameplanSearch(SQLiteSearch):
 					filters["tags"] = ["LIKE", tag_filters]
 
 			if query:
-				# Call parent search with the converted filters
 				result = super().search(query, title_only, filters)
 			elif not self._has_filters(filters) and not self._sort[0]:
 				# With no query, a filter or an explicit sort browses; neither returns nothing.
@@ -385,6 +424,20 @@ class GameplanSearch(SQLiteSearch):
 				if not self._sort[0]:
 					self._sort = self._parse_sort_by(DEFAULT_SORT_BY)
 				result = self._search_without_query(title_only, filters)
+			# The async index may still contain text removed by moderation.
+			if not (gameplan.is_anonymous() or gameplan.is_guest()):
+				from gameplan.moderation import filter_removed_search_results
+
+				result["results"] = filter_removed_search_results(result["results"])
+				# Counts come from raw index rows, which can include removed posts.
+				matches = len(result["results"])
+				result["summary"].update(
+					total_matches=matches, returned_matches=matches, filtered_matches=matches
+				)
+			if not (gameplan.is_anonymous() or gameplan.is_guest()):
+				from gameplan.watched_word_payload import clean
+
+				result["results"] = clean(result["results"])
 		finally:
 			del self._requested_projects
 			del self._sort
@@ -573,92 +626,69 @@ class GameplanSearch(SQLiteSearch):
 		if not accessible_projects:
 			return {"authors": {}, "projects": {}, "teams": {}, "doctypes": {}, "tags": {}}
 
+		cache_key = f"gameplan:search_facets:{frappe.session.user}"
+		if self._facet_cache_enabled() and (cached := frappe.cache.get_value(cache_key)):
+			return cached
+
+		# Rows of removed discussions and their replies can outlive the removal in the index:
+		# replies stay indexed so a restore can reuse them. Index rows store names as numbers
+		# or text depending on the doctype, so compare them as text. Both lists go in as JSON,
+		# because SQLite refuses more than 32,766 bound values.
+		removed_list = "(SELECT value FROM json_each(?))"
+		scope = (
+			"CAST(project AS TEXT) IN (SELECT value FROM json_each(?)) AND NOT ("
+			f"(doctype IS 'GP Discussion' AND CAST(name AS TEXT) IN {removed_list}) OR "
+			f"(reference_doctype IS 'GP Discussion' AND CAST(reference_name AS TEXT) IN {removed_list}))"
+		)
+		removed = frappe.as_json(self._removed_discussions(accessible_projects))
+		params = [frappe.as_json([str(project) for project in accessible_projects]), removed, removed]
+		# One pass over the newest rows the member can see. Counting every row took minutes
+		# on millions of posts and ran on each visit to the search page.
+		sample = f"""
+			SELECT owner, CAST(project AS TEXT) AS project, team, doctype, tags
+			FROM search_fts
+			WHERE {scope}
+			ORDER BY rowid DESC
+			LIMIT {FACET_SAMPLE_ROWS}
+		"""
 		conn = self._get_connection(read_only=True)
 		try:
-			# Get authors
-			authors_query = """
-                SELECT owner, COUNT(*) as count
-                FROM search_fts
-                WHERE project IN ({})
-                GROUP BY owner
-                ORDER BY count DESC
-            """.format(",".join(["?"] * len(accessible_projects)))
-			authors = conn.execute(authors_query, accessible_projects).fetchall()
-
-			# Get projects
-			projects_query = """
-                SELECT project, COUNT(*) as count
-                FROM search_fts
-                WHERE project IN ({})
-                GROUP BY project
-                ORDER BY count DESC
-            """.format(",".join(["?"] * len(accessible_projects)))
-
-			projects_with_count = conn.execute(projects_query, accessible_projects).fetchall()
-
-			# Get teams
-			teams_query = """
-                SELECT team, COUNT(*) as count
-                FROM search_fts
-                WHERE team IS NOT NULL AND project IN ({})
-                GROUP BY team
-                ORDER BY count DESC
-            """.format(",".join(["?"] * len(accessible_projects)))
-			teams = conn.execute(teams_query, accessible_projects).fetchall()
-
-			# Get doctypes
-			doctypes_query = """
-                SELECT doctype, COUNT(*) as count
-                FROM search_fts
-                WHERE project IN ({})
-                GROUP BY doctype
-                ORDER BY count DESC
-            """.format(",".join(["?"] * len(accessible_projects)))
-			doctypes = conn.execute(doctypes_query, accessible_projects).fetchall()
-
-			# Get tags - split the tags field and count individual tags
-			tags_query = """
-                SELECT tags
-                FROM search_fts
-                WHERE tags IS NOT NULL AND tags != '' AND project IN ({})
-            """.format(",".join(["?"] * len(accessible_projects)))
-			tags_result = conn.execute(tags_query, accessible_projects).fetchall()
-
+			rows = conn.execute(sample, params).fetchall()
 		finally:
 			conn.close()
 
-		# Process tags - count individual tags from space-separated strings
-		tag_counts = {}
-		for row in tags_result:
-			if row["tags"]:
-				individual_tags = row["tags"].split()
-				for tag in individual_tags:
-					tag_counts[tag] = tag_counts.get(tag, 0) + 1
+		author_counts, project_counts, team_counts, doctype_counts, tag_counts = (Counter() for _ in range(5))
+		for row in rows:
+			author_counts[row["owner"]] += 1
+			project_counts[row["project"]] += 1
+			doctype_counts[row["doctype"]] += 1
+			if row["team"] is not None:
+				team_counts[row["team"]] += 1
+			# Tags are one space-separated string per row.
+			tag_counts.update((row["tags"] or "").split())
 
-		# Get project names for accessible projects with counts
-		projects = []
-		if accessible_projects:
-			project_counts = {p["project"]: p["count"] for p in projects_with_count}
-			project_details = frappe.get_all(
-				"GP Project", filters={"name": ("in", accessible_projects)}, fields=["name", "title"]
-			)
-			for p in project_details:
-				if p.name in project_counts:
-					projects.append({"value": p.name, "label": p.title, "count": project_counts[p.name]})
+		def ranked(counts):
+			return dict(counts.most_common(FACET_MAX_OPTIONS))
 
-		# Create count dictionaries for authors, teams, projects, and doctypes (frontend has the full data)
-		author_counts = {a["owner"]: a["count"] for a in authors}
-		team_counts = {t["team"]: t["count"] for t in teams}
-		project_counts = {p["project"]: p["count"] for p in projects_with_count}
-		doctype_counts = {dt["doctype"]: dt["count"] for dt in doctypes}
-
-		return {
-			"authors": author_counts,
-			"projects": project_counts,
-			"teams": team_counts,
-			"doctypes": doctype_counts,
-			"tags": tag_counts,
+		options = {
+			"authors": ranked(author_counts),
+			"projects": ranked(project_counts),
+			"teams": ranked(team_counts),
+			"doctypes": ranked(doctype_counts),
+			"tags": ranked(tag_counts),
 		}
+		if self._facet_cache_enabled():
+			frappe.cache.set_value(cache_key, options, expires_in_sec=FACET_CACHE_SECONDS)
+		return options
+
+	def _facet_cache_enabled(self):
+		# Tests change the index and read the counts straight away.
+		return not frappe.in_test
+
+
+def content_fingerprint(title, content):
+	"""Identify the exact normalized text stored with an indexed search result."""
+	return hashlib.sha256(frappe.as_json([title or "", content or ""]).encode()).hexdigest()
 
 
 class GameplanSearchIndexMissingError(SQLiteSearchIndexMissingError):

@@ -1,11 +1,18 @@
-import { computed, MaybeRefOrGetter, ref, toValue } from 'vue'
-import { useCall, useList, useDoctype, dialog, toast } from 'frappe-ui'
+import { computed, MaybeRefOrGetter, ref, toValue, watch } from 'vue'
+import { call, dialog, toast, useCall, useDoctype, useList } from 'frappe-ui'
 import { GPProject, GPMember } from '@/types/doctypes'
 import { reloadDiscussionLists } from './discussions'
 import { getProjectUnreadCount, markSpacesAsRead } from './unreadCount'
 import { useSessionUser } from './users'
-import { canManageSpace, isGuest } from '@/utils/permissions'
+import {
+  canManageSpace,
+  canMoveContentToSpace,
+  isCommunityBanned,
+  isGuest,
+} from '@/utils/permissions'
 import { readOnlyMode } from './readOnlyMode'
+import { isMemberAccess } from '@/utils/visibility'
+import { isAnonymousVisitor, publicListUrl } from '@/utils/publicAccess'
 import { errorText } from '@/utils'
 
 interface Member extends Pick<GPMember, 'user'> {}
@@ -17,7 +24,7 @@ export interface Space extends Pick<
   | 'icon'
   | 'team'
   | 'archived_at'
-  | 'is_private'
+  | 'visibility'
   | 'modified'
   | 'tasks_count'
   | 'discussions_count'
@@ -28,22 +35,23 @@ export interface Space extends Pick<
 
 export let spaces = useList<Space>({
   doctype: 'GP Project',
+  url: publicListUrl('GP Project'),
   fields: [
     'name',
     'title',
     'icon',
     'team',
     'archived_at',
-    'is_private',
+    'visibility',
     'modified',
-    'tasks_count',
     'discussions_count',
-    'team.title as team_title',
+    // Anonymous lists cannot read task counts or joined community titles.
+    ...(!isAnonymousVisitor() ? (['tasks_count', 'team.title as team_title'] as const) : []),
     { members: ['user'] },
   ],
   initialData: [],
   orderBy: 'title asc',
-  limit: 99999,
+  limit: isAnonymousVisitor() ? 1000 : 99999,
   cacheKey: 'spaces',
   transform(data) {
     for (let space of data) {
@@ -54,6 +62,18 @@ export let spaces = useList<Space>({
   immediate: true,
 })
 
+// Anonymous visitors read from gameplan.public_lists.spaces, which clamps pages to 1,000.
+// Load remaining pages sequentially so links, sidebars, and searches cover all public spaces.
+if (isAnonymousVisitor()) {
+  watch(
+    () => [spaces.isFinished, spaces.hasNextPage] as const,
+    ([isFinished, hasNextPage]) => {
+      if (isFinished && hasNextPage && !spaces.loading) {
+        spaces.next()
+      }
+    },
+  )
+}
 /**
  * A failed request leaves the list empty, which reads the same as a community with no
  * spaces. Callers check this before saying a space is missing or that there are none.
@@ -79,11 +99,15 @@ export function useSpace(name: MaybeRefOrGetter<string | undefined>) {
  * about who may edit vs. manage a space. `canEditSpace` only says the space is writable at all
  * (live, and not read-only mode); `canManageAccess` mirrors the backend `can_manage_space`;
  * `canEditSettings` is both, and gates everything that writes GP Project itself (rename, change
- * community, merge, archive, delete); `canMoveDiscussions` gates the bulk move, which is neither
- * an edit nor an admin action.
+ * community, merge, archive, delete); `canChangeMembership` gates joining and leaving, and
+ * `canMoveDiscussions` the bulk move. The last two are neither edits nor admin actions, and both
+ * are closed to guests.
  *
- * The move is kept off `canEditSpace` because a guest may edit content in a space they were
- * granted, but the backend refuses a move from a guest outright.
+ * They are kept off `canEditSpace` because a guest may edit content in a space they were
+ * granted while being unable to do either of these. For membership, `get_joined_spaces` unions
+ * GP Member rows with GP Guest Access rows, so a granted space looks "joined" to a guest while
+ * `leave_spaces` only touches member rows; for the move, the backend refuses it outright.
+ * Either way, offering the control produces a button that can never do anything.
  */
 export function useSpacePermissions(spaceId: MaybeRefOrGetter<string | undefined>) {
   const space = useSpace(spaceId)
@@ -92,11 +116,18 @@ export function useSpacePermissions(spaceId: MaybeRefOrGetter<string | undefined
   const isGuestUser = computed(() => isGuest(sessionUser))
   const canEditSpace = computed(() => !readOnlyMode && !isArchived.value)
   const canManageAccess = computed(() => !readOnlyMode && canManageSpace(space.value, sessionUser))
+  const canUnarchive = computed(
+    () =>
+      canManageAccess.value &&
+      Boolean(space.value) &&
+      canMoveContentToSpace(null, { ...space.value!, archived_at: undefined }, sessionUser),
+  )
   // Renaming a space, moving it, merging it, archiving or deleting it are all writes
   // on GP Project, which the backend gates with can_manage_space. canEditSpace only
   // says the space is writable at all (not archived, not read-only), so it is never
   // enough on its own — every member can read a public space they do not manage.
   const canEditSettings = computed(() => canEditSpace.value && canManageAccess.value)
+  const canChangeMembership = computed(() => canEditSpace.value && !isGuestUser.value)
   const canMoveDiscussions = computed(() => canEditSpace.value && !isGuestUser.value)
   return {
     space,
@@ -104,6 +135,8 @@ export function useSpacePermissions(spaceId: MaybeRefOrGetter<string | undefined
     canEditSpace,
     canEditSettings,
     canManageAccess,
+    canUnarchive,
+    canChangeMembership,
     canMoveDiscussions,
   }
 }
@@ -119,17 +152,63 @@ export function useSpacePermissions(spaceId: MaybeRefOrGetter<string | undefined
  * they were granted. Pages and tasks stay closed to guests; they are gated separately.
  */
 export function canPostInSpace(space: Space | null | undefined) {
-  return Boolean(space && !readOnlyMode && !space.archived_at)
+  return Boolean(
+    space &&
+    !readOnlyMode &&
+    !space.archived_at &&
+    !isCommunityBanned(space.team, useSessionUser()),
+  )
 }
 
 export function getSpace(name: string) {
   return spaces.data?.find((space) => space.name.toString() === name.toString()) ?? null
 }
 
+const spaceRequests = new Map<string, Promise<Space | null>>()
+
+export async function fetchSpace(name: string): Promise<Space | null> {
+  const existing = getSpace(name)
+  if (existing) return existing
+
+  const key = String(name)
+  const inFlight = spaceRequests.get(key)
+  if (inFlight) return inFlight
+
+  const request = (async () => {
+    try {
+      let doc: Space | undefined
+      if (isAnonymousVisitor()) {
+        const response = await fetch(`/api/v2/document/GP%20Project/${encodeURIComponent(name)}`)
+        if (!response.ok) return null
+        doc = (await response.json()).data
+      } else {
+        doc = await call<Space>('frappe.client.get', { doctype: 'GP Project', name })
+      }
+      if (!doc?.name) return null
+      doc.name = doc.name.toString()
+      if (!doc.members) doc.members = []
+      if (spaces.data && !spaces.data.some((s) => s.name.toString() === doc.name.toString())) {
+        spaces.data.push(doc)
+      }
+      return doc
+    } catch {
+      return null
+    }
+  })()
+
+  spaceRequests.set(key, request)
+  request.finally(() => {
+    window.setTimeout(() => spaceRequests.delete(key), 1000)
+  })
+  return request
+}
+
 export const joinedSpaces = useCall<string[]>({
   url: '/api/v2/method/GP Project/get_joined_spaces',
   cacheKey: 'joinedSpaces',
   initialData: [],
+  // Nobody signed in has joined anything.
+  immediate: !isAnonymousVisitor(),
 })
 
 export function getSpaceUnreadCount(spaceId: string) {
@@ -147,6 +226,49 @@ const spaceDoctype = useDoctype<GPProject>('GP Project')
 // Mount-time visit tracking can overlap a menu action. Keep it off spaceDoctype's single
 // shared runMethod request so the two calls cannot cross-resolve each other's state.
 const spaceVisitApi = useDoctype<GPProject>('GP Project')
+
+export function hasJoined(spaceId: MaybeRefOrGetter<string>) {
+  return joinedSpaces.data?.includes(toValue(spaceId))
+}
+
+export function joinSpace(space: Space) {
+  return spaceDoctype.runMethod
+    .submit({
+      method: 'join_spaces',
+      params: { spaces: [space.name] },
+    })
+    .then(() => {
+      joinedSpaces.reload()
+    })
+}
+
+export function leaveSpace(space: Space) {
+  return spaceDoctype.runMethod
+    .submit({
+      method: 'leave_spaces',
+      params: { spaces: [space.name] },
+    })
+    .then(() => {
+      joinedSpaces.reload()
+    })
+}
+
+/**
+ * Ask before leaving. Leaving a public space is reversible from the space itself, but a
+ * private space's view permission *is* its membership (backend `can_view_space`), so the
+ * moment you leave you can no longer see the space — or the Join action on it. Getting back
+ * in needs another member (or a global admin) to add you, which is worth a warning up front.
+ */
+export function confirmLeaveSpace(space: Space) {
+  dialog.confirm({
+    title: `Leave "${space.title}"?`,
+    message: isMemberAccess(space.visibility)
+      ? "Only its members can see this space. You won't be able to rejoin unless a member adds you back."
+      : 'You can rejoin at any time.',
+    confirmLabel: 'Leave',
+    onConfirm: () => leaveSpace(space),
+  })
+}
 
 /**
  * The space just archived from its own page. The sidebar drops archived spaces, so it keeps
