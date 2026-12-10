@@ -19,13 +19,14 @@
       <SpaceBreadcrumbs
         class="flex print:hidden"
         :spaceId="currentSpaceId"
-        :items="[{ label: discussion.doc?.title || postId, onClick: scrollToTop }]"
+        :items="[{ label: discussion.doc?.title || 'Discussion', onClick: scrollToTop }]"
       />
       <span class="hidden text-md-medium text-ink-gray-8 print:inline">
         {{ [communityTitle, space?.title].filter(Boolean).join(' / ') }}
       </span>
     </PageHeader>
     <div class="discussion-container">
+      <!-- Only when nothing is cached: a refresh keeps the current copy on screen. -->
       <div v-if="discussion.loading && !discussion.doc">
         <div
           class="sticky -top-px z-[1] flex w-full items-center bg-surface-base pb-2 pt-2 sm:top-0 sm:pt-14"
@@ -353,6 +354,13 @@
           fieldname="content"
         />
       </template>
+      <!-- Offline and never cached: say so and offer a Retry, not the catch-all below. -->
+      <OfflineContentFallback
+        v-else-if="discussion.isFinished && isOfflineFailure"
+        class="mx-auto mt-14 max-w-2xl px-6"
+        v-bind="loadFailureCopy('this discussion')"
+        @retry="discussion.reload()"
+      />
       <!-- Fetch finished, but there is no doc and no recognised not-found/forbidden error.
            Fail visibly instead of rendering a blank page. Gated on isFinished so the
            pre-fetch tick (useFetch defers its first execute by a microtask) doesn't flash
@@ -422,8 +430,10 @@ import UserProfileLink from './UserProfileLink.vue'
 const RevisionsDialog = defineAsyncComponent(() => import('./RevisionsDialog.vue'))
 import SpaceBreadcrumbs from './SpaceBreadcrumbs.vue'
 import LoadError from './LoadError.vue'
+import OfflineContentFallback from './OfflineContentFallback.vue'
 import StickyRowFade from './StickyRowFade.vue'
 import NotFound from '@/pages/NotFound.vue'
+import { isOfflineError, loadFailureCopy } from '@/data/loadFailure'
 import {
   copyToClipboard,
   errorText,
@@ -433,6 +443,8 @@ import {
   relativeTimestamp,
 } from '@/utils'
 import { confirmDelete } from '@/utils/confirmDelete'
+import { whenOnline } from '@/data/online'
+import { refuseOffline } from '@/data/offline/requests'
 import { getSpace, useSpace } from '@/data/spaces'
 import { useCommunity } from '@/data/communities'
 import { useGroupedSpaceOptions } from '@/data/groupedSpaces'
@@ -462,6 +474,7 @@ import {
   postedPollInContent,
   threadPollsKey,
 } from '@/components/PollBlock/poll-draft'
+import { openingPollCacheKey } from '@/data/discussionTimeline'
 import { useCommandPaletteCommands } from './CommandPalette/registry'
 import { useOwnedRouteWrites } from '@/composables/useOwnedRouteWrites'
 
@@ -555,6 +568,7 @@ function isMissingOrForbidden(error: unknown): boolean {
   const type = (error as { type?: string } | null)?.type
   return type === 'DoesNotExistError' || type === 'PermissionError'
 }
+const isOfflineFailure = computed(() => isOfflineError(discussion.error))
 const showTitleInMobileHeader = ref(false)
 const mobileHeaderTitle = computed(() =>
   showTitleInMobileHeader.value ? discussion.doc?.title || 'Discussion' : 'Discussion',
@@ -593,6 +607,7 @@ const showRevisionsDialog = ref(false)
 // one renders inside the post, so the post's own editor needs it provided here.
 const openingPolls = useList<GPPoll>({
   doctype: 'GP Poll',
+  cacheKey: openingPollCacheKey(props.postId),
   fields: POLL_FIELDS,
   filters: { discussion: props.postId, opening_post: 1 },
   limit: 1,
@@ -724,12 +739,12 @@ async function scrollToUnread() {
   }
 
   if (route.name === 'Discussion' && route.params.postId === doc?.name) {
-    discussion.trackVisit
-      .submit()
-      .then(() => {
-        refreshUnreadCountForProjects([doc.project])
-      })
-      .catch(() => {})
+    whenOnline(() =>
+      discussion.trackVisit
+        .submit()
+        .then(() => refreshUnreadCountForProjects([doc.project]))
+        .catch(() => {}),
+    )
   }
 }
 
@@ -853,6 +868,7 @@ function cancelEdit() {
   if (isPostDirty()) {
     dialog.danger({
       title: 'Discard changes',
+      worksOffline: true,
       message: 'You have unsaved changes. Are you sure you want to discard them?',
       confirmLabel: 'Discard changes',
       cancelLabel: 'Keep editing',
@@ -864,7 +880,7 @@ function cancelEdit() {
 }
 
 function updatePost() {
-  if (!editingPost.value || !canSavePost.value) return
+  if (!editingPost.value || !canSavePost.value || refuseOffline()) return
   // Saving without the poll block deletes the poll and its votes, and a stray Backspace is
   // enough to remove the block, so ask first, as editing a reply does.
   const poll = postedPollInContent(discussion.doc?.content)

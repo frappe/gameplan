@@ -67,6 +67,25 @@
          avatar pinned to the bottom of the rail. -->
     <div v-else class="flex-1" />
 
+    <!-- Offline sits just above the avatar: out of the way, but in the same place every
+         time. It opens Preferences, where saving for offline reading is set. -->
+    <Transition
+      enter-active-class="transition duration-150 ease-out"
+      enter-from-class="opacity-0 scale-90"
+      leave-active-class="transition duration-150 ease-in"
+      leave-to-class="opacity-0 scale-90"
+    >
+      <SidebarRailItem
+        v-if="!isOnline"
+        class="mb-2"
+        label="You're offline"
+        :description="offlineDescription"
+        icon="lucide-wifi-off"
+        variant="ghost"
+        @click="router.push({ name: 'SettingsTab', params: { tab: 'preferences' } })"
+      />
+    </Transition>
+
     <UserDropdown>
       <template #trigger="{ open }">
         <button
@@ -104,6 +123,8 @@ import UnseenDot from '../Changelog/UnseenDot.vue'
 import { activeCommunities } from '@/data/communities'
 import type { Community } from '@/data/communities'
 import { draftCount } from '@/data/drafts'
+import { isOnline } from '@/data/online'
+import { offlineDownloadsEnabled } from '@/data/offlineDownloads'
 import { unreadNotifications } from '@/data/notifications'
 import { currentShowAllDiscussions, currentSidebarBadgeStyle } from '@/data/sidebarPreferences'
 import { getSpaceUnreadCount, spaces } from '@/data/spaces'
@@ -187,6 +208,12 @@ const shortcuts = computed<RailShortcut[]>(() => [
     description: countLabel(draftCount.value, 'draft'),
   },
 ])
+
+const offlineDescription = computed(() =>
+  offlineDownloadsEnabled.value
+    ? 'Showing what is saved on this device'
+    : 'Saving for offline reading is off',
+)
 
 /** "3 drafts", "1 draft", or nothing at all when there is no count worth showing. */
 function countLabel(count: number, noun: string) {
