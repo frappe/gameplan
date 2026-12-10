@@ -7,7 +7,11 @@
             <span class="lucide-search h-4 w-4 text-ink-gray-4" />
           </template>
         </TextInput>
-        <Select :options="visibilityOptions" v-model="visibilityFilter" />
+        <Select
+          v-if="canManageCommunity(community, useSessionUser())"
+          :options="visibilityOptions"
+          v-model="visibilityFilter"
+        />
       </div>
       <slot name="action" />
     </div>
@@ -17,34 +21,18 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Select, TextInput } from 'frappe-ui'
+import { useCommunity } from '@/data/communities'
+import { useSessionUser } from '@/data/users'
+import { canManageCommunity } from '@/utils/permissions'
 import { useCommunitySpaceData } from './useCommunitySpaceData'
-
-type VisibilityFilter = 'All' | 'Public' | 'Private' | 'Archived'
+import { visibilityFilterOptions, type VisibilityFilter } from '@/utils/visibility'
 
 const props = defineProps<{ communityId: string }>()
 const search = defineModel<string>('search', { default: '' })
 const visibilityFilter = defineModel<VisibilityFilter>('visibilityFilter', { default: 'All' })
 
+const community = useCommunity(() => props.communityId)
 const { communitySpaces } = useCommunitySpaceData(() => props.communityId)
 
-const activeSpaces = computed(() => communitySpaces.value.filter((space) => !space.archived_at))
-const archivedCount = computed(() => communitySpaces.value.length - activeSpaces.value.length)
-
-const visibilityOptions = computed(() => {
-  const options = [
-    { label: `All (${activeSpaces.value.length})`, value: 'All' },
-    {
-      label: `Public (${activeSpaces.value.filter((s) => !s.is_private).length})`,
-      value: 'Public',
-    },
-    {
-      label: `Private (${activeSpaces.value.filter((s) => s.is_private).length})`,
-      value: 'Private',
-    },
-  ]
-  if (archivedCount.value) {
-    options.push({ label: `Archived (${archivedCount.value})`, value: 'Archived' })
-  }
-  return options
-})
+const visibilityOptions = computed(() => visibilityFilterOptions(communitySpaces.value))
 </script>

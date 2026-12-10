@@ -1,0 +1,152 @@
+{
+ "actions": [],
+ "allow_bulk_edit": 0,
+ "allow_rename": 0,
+ "creation": "2026-11-04 20:24:33.144947",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "enabled",
+  "discussions_hour",
+  "discussions_day",
+  "replies_hour",
+  "replies_day",
+  "content_caps_section",
+  "caps_enabled",
+  "max_links",
+  "max_images",
+  "max_attachments",
+  "max_mentions",
+  "daily_section",
+  "daily_enabled",
+  "reactions_day",
+  "edits_day",
+  "reports_day"
+ ],
+ "fields": [
+  {
+   "default": "0",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Enable posting limits"
+  },
+  {
+   "default": "5",
+   "fieldname": "discussions_hour",
+   "fieldtype": "Int",
+   "label": "Discussions per hour"
+  },
+  {
+   "default": "20",
+   "fieldname": "discussions_day",
+   "fieldtype": "Int",
+   "label": "Discussions per 24 hours"
+  },
+  {
+   "default": "30",
+   "fieldname": "replies_hour",
+   "fieldtype": "Int",
+   "label": "Replies per hour"
+  },
+  {
+   "default": "200",
+   "fieldname": "replies_day",
+   "fieldtype": "Int",
+   "label": "Replies per 24 hours"
+  },
+  {
+   "fieldname": "content_caps_section",
+   "fieldtype": "Section Break",
+   "label": "Per-post limits"
+  },
+  {
+   "default": "0",
+   "fieldname": "caps_enabled",
+   "fieldtype": "Check",
+   "label": "Enable per-post limits"
+  },
+  {
+   "default": "20",
+   "fieldname": "max_links",
+   "fieldtype": "Int",
+   "label": "Links per post"
+  },
+  {
+   "default": "20",
+   "fieldname": "max_images",
+   "fieldtype": "Int",
+   "label": "Images per post"
+  },
+  {
+   "default": "10",
+   "fieldname": "max_attachments",
+   "fieldtype": "Int",
+   "label": "Files and videos per post"
+  },
+  {
+   "default": "10",
+   "fieldname": "max_mentions",
+   "fieldtype": "Int",
+   "label": "Mentions per post"
+  },
+  {
+   "fieldname": "daily_section",
+   "fieldtype": "Section Break",
+   "label": "Daily action limits"
+  },
+  {
+   "default": "0",
+   "fieldname": "daily_enabled",
+   "fieldtype": "Check",
+   "label": "Enable daily action limits"
+  },
+  {
+   "default": "50",
+   "fieldname": "reactions_day",
+   "fieldtype": "Int",
+   "label": "Reactions per 24 hours",
+   "non_negative": 1
+  },
+  {
+   "default": "30",
+   "fieldname": "edits_day",
+   "fieldtype": "Int",
+   "label": "Edits per 24 hours",
+   "non_negative": 1
+  },
+  {
+   "default": "20",
+   "fieldname": "reports_day",
+   "fieldtype": "Int",
+   "label": "Reports per 24 hours",
+   "non_negative": 1
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 0,
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-11-23 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Gameplan",
+ "name": "GP Posting Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "read": 1,
+   "role": "System Manager",
+   "write": 1
+  },
+  {
+   "read": 1,
+   "role": "Gameplan Admin",
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

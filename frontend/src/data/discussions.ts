@@ -1,8 +1,10 @@
-import { ref, watch } from 'vue'
-import { useDoc, useList } from 'frappe-ui'
-import { UseListOptions } from 'frappe-ui'
+import { type MaybeRefOrGetter, ref, watch } from 'vue'
+import { revalidateOnReconnect } from '@/data/offline/resources'
+import { type CacheKey, UseListOptions, useCall, useDoc, useList } from 'frappe-ui'
 import { useDocumentVisibility } from '@vueuse/core'
+import { isAnonymousVisitor } from '@/utils/publicAccess'
 import { GPDiscussion } from '@/types/doctypes'
+import type { FeedType } from './discussionFeeds'
 import { createSharedDoc } from './sharedDoc'
 
 // Reload the feed when the tab is re-activated after sitting in the background
@@ -36,9 +38,56 @@ export interface Discussion extends GPDiscussion {
   bookmarked_post_at?: string
 }
 
+export const FEED_LIMIT = 50
+export const discussionFeedKey = (name: CacheKey) => ['Discussions', name]
+export const pinnedFeedKey = (name: CacheKey) => ['pinned', name]
+// Community pins also appear in their own Space.
+export const pinScopes = (space: boolean) => (space ? ['Space', 'Category'] : ['Category'])
+
+export interface DiscussionFeedRow {
+  project?: string | number
+  team?: string
+  last_post_at?: string
+  pinned_at?: string | null
+  pin_scope?: string
+}
+
+export type { FeedType }
+
+const FEED_TYPES: FeedType[] = ['recent', 'unread', 'participating']
+
+/**
+ * Where each feed caches its rows. Shared with offline downloads, which fills the same
+ * entries so a Space the device has never opened still lists its discussions offline.
+ */
+export const spaceFeedKey = (spaceId: string | number, feedType: FeedType = 'recent') =>
+  `SpaceDiscussions-${spaceId}-${feedType}`
+export const communityFeedKey = (communityId: string, feedType: FeedType = 'recent') =>
+  `Discussions-${communityId}-${feedType}`
+
+export interface DiscussionFeed {
+  key: string
+  space?: string
+  community?: string
+  pinned: boolean
+  filtered?: boolean
+}
+
+/** Scope and pin rules of a cached feed, shared by online feeds and downloads. */
+export function feedScope(key: unknown): Omit<DiscussionFeed, 'key'> | null {
+  const inner = Array.isArray(key) ? key[1] : key
+  const pinned = Array.isArray(inner) && inner[0] === 'pinned'
+  const name = pinned ? inner[1] : inner
+  if (typeof name !== 'string') return null
+  const space = new RegExp(`^SpaceDiscussions-(.+)-(${FEED_TYPES.join('|')})$`).exec(name)
+  if (space) return { space: space[1], pinned, filtered: space[2] !== 'recent' }
+  const community = new RegExp(`^Discussions-(.+)-(${FEED_TYPES.join('|')})$`).exec(name)
+  return community ? { community: community[1], pinned, filtered: community[2] !== 'recent' } : null
+}
+
 export type UseDiscussionOptions = Pick<
   UseListOptions<Discussion>,
-  'cacheKey' | 'filters' | 'limit' | 'orderBy' | 'immediate'
+  'cacheKey' | 'filters' | 'limit' | 'start' | 'orderBy' | 'immediate'
 >
 
 export function useDiscussions(options: UseDiscussionOptions) {
@@ -48,9 +97,11 @@ export function useDiscussions(options: UseDiscussionOptions) {
   const discussions = useList<Discussion>({
     url: '/api/v2/method/gameplan.gameplan.doctype.gp_discussion.api.get_discussions',
     doctype: 'GP Discussion',
-    cacheKey: options.cacheKey ? ['Discussions', options.cacheKey] : undefined,
+    cacheKey:
+      !isAnonymousVisitor() && options.cacheKey ? discussionFeedKey(options.cacheKey) : undefined,
     filters: options.filters,
-    limit: options.limit || 50,
+    limit: options.limit || FEED_LIMIT,
+    start: options.start,
     orderBy: options.orderBy,
     immediate: options.immediate ?? true,
     onSuccess() {
@@ -91,8 +142,6 @@ interface DiscussionDoc extends GPDiscussion {
 }
 
 interface DiscussionMethods {
-  trackVisit: () => void
-  markAsUnread: () => void
   closeDiscussion: () => void
   reopenDiscussion: () => void
   pinDiscussion: (data: { pin_scope: 'Category' | 'Space' }) => void
@@ -104,14 +153,12 @@ interface DiscussionMethods {
   unhighlightComment: (data: { comment: string }) => void
 }
 
-/** The discussion behind `discussionId`, followed as that id changes. */
-export const useDiscussion = createSharedDoc((name: string) =>
-  useDoc<DiscussionDoc, DiscussionMethods>({
+// One document per discussion, shared across mounts (see sharedDoc).
+const sharedDiscussion = createSharedDoc((name: string) => {
+  const discussion = useDoc<DiscussionDoc, DiscussionMethods>({
     doctype: 'GP Discussion',
     name,
     methods: {
-      trackVisit: 'track_visit',
-      markAsUnread: 'mark_as_unread',
       closeDiscussion: 'close_discussion',
       reopenDiscussion: 'reopen_discussion',
       pinDiscussion: 'pin_discussion',
@@ -122,5 +169,27 @@ export const useDiscussion = createSharedDoc((name: string) =>
       highlightComment: 'highlight_comment',
       unhighlightComment: 'unhighlight_comment',
     },
-  }),
-)
+  })
+  // Read markers belong to the reader, so they skip the write check: a banned member can
+  // still mark a discussion read.
+  return Object.assign(discussion, {
+    trackVisit: useCall({
+      url: '/api/method/gameplan.api.set_discussion_read_state',
+      method: 'POST',
+      immediate: false,
+      params: () => ({ discussion: name }),
+    }),
+    markAsUnread: useCall({
+      url: '/api/method/gameplan.api.set_discussion_read_state',
+      method: 'POST',
+      immediate: false,
+      params: () => ({ discussion: name, unread: true }),
+    }),
+  })
+})
+
+/** The discussion behind `name`, followed as that id changes. It reloads on reconnect while
+ *  the caller is mounted. */
+export function useDiscussion(name: MaybeRefOrGetter<string>) {
+  return revalidateOnReconnect(sharedDiscussion(name))
+}

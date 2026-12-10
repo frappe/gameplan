@@ -1,19 +1,21 @@
 import { ref, computed, onMounted, provide, inject, watch, type InjectionKey } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
-import { call, useDoctype, dayjsLocal, toast } from 'frappe-ui'
+import { call, dialog, dayjsLocal, toast } from 'frappe-ui'
 import { useOwnedRouteWrites } from '@/composables/useOwnedRouteWrites'
 import { useDraftSync } from '@/data/useDraftSync'
 import { hasContent } from '@/data/draftStore'
 import { drafts } from '@/data/drafts'
 import { useGroupedSpaceOptions } from '@/data/groupedSpaces'
 import { canPostInSpace, getSpace } from '@/data/spaces'
+import { refuseOffline } from '@/data/offline/requests'
 import { useSessionUser, useUser } from '@/data/users'
 import { tags } from '@/data/tags'
-import type { GPDiscussion } from '@/types/doctypes'
 import { errorText, hasPendingUpload, isEditorContentEmpty, toSiteTime } from '@/utils'
 import { isPollDraftReady, pollDraftInContent } from '@/components/PollBlock/poll-draft'
 import { captureError } from '@/utils/errorReporting'
+import { createRequestKey } from '@/utils/requestKey'
 import { confirmDelete } from '@/utils/confirmDelete'
+import { usePostingLimit } from '@/data/postingLimits'
 
 const PUBLISH_DRAFT = 'gameplan.gameplan.doctype.gp_draft.gp_draft.publish_draft'
 const SCHEDULE_DRAFT = 'gameplan.gameplan.doctype.gp_draft.gp_draft.schedule_draft'
@@ -35,14 +37,20 @@ export function useNewDiscussion() {
   const route = useRoute()
   const router = useRouter()
   const sessionUser = useSessionUser()
-  const discussions = useDoctype<GPDiscussion>('GP Discussion')
 
   // The canonical composer route carries the community; the legacy route does not.
   const communityId = computed(() => optionalParam(route.params.communityId))
 
+  const {
+    remaining: postingWait,
+    message: postingMessage,
+    refresh: refreshPostingLimit,
+  } = usePostingLimit('discussion')
+  const publicationError = ref('')
   const errorMessage = ref<string | null>(null)
   const submitError = ref<SubmitError | null>(null)
   const publishing = ref(false)
+  const submissionKey = createRequestKey()
   const isPublishingSuccessfully = ref(false)
   const isDeletingDraft = ref(false)
   const hasInteracted = ref(false)
@@ -82,17 +90,24 @@ export function useNewDiscussion() {
     async (name) => {
       const version = ++scheduleVersion
       if (!name) {
+        publicationError.value = ''
         scheduledAt.value = null
         return
       }
       scheduledAt.value = drafts.data?.find((row) => row.name === name)?.scheduled_at || null
       try {
-        const row = await call<{ scheduled_at: string | null } | null>('frappe.client.get_value', {
-          doctype: 'GP Draft',
-          filters: { name },
-          fieldname: 'scheduled_at',
-        })
-        if (version === scheduleVersion) scheduledAt.value = row?.scheduled_at || null
+        const row = await call<{ scheduled_at: string | null; publication_error: string } | null>(
+          'frappe.client.get_value',
+          {
+            doctype: 'GP Draft',
+            filters: { name },
+            fieldname: ['scheduled_at', 'publication_error'],
+          },
+        )
+        if (version === scheduleVersion) {
+          scheduledAt.value = row?.scheduled_at || null
+          publicationError.value = row?.publication_error || ''
+        }
       } catch (error) {
         captureError(error, { action: 'read-draft-schedule', draft: name })
       }
@@ -128,7 +143,12 @@ export function useNewDiscussion() {
   const pollReady = computed(() => !pollDraft.value || isPollDraftReady(pollDraft.value))
   const uploading = computed(() => hasPendingUpload(draftData.value?.content))
   const canPublish = computed(() =>
-    Boolean(draftData.value?.project && draftData.value?.title?.trim() && pollReady.value),
+    Boolean(
+      draftData.value?.project &&
+      canPostInSpace(getSpace(draftData.value.project)) &&
+      draftData.value.title?.trim() &&
+      pollReady.value,
+    ),
   )
 
   // Keep fast IndexedDB/server restores visually quiet, but expose a real status when a
@@ -147,9 +167,7 @@ export function useNewDiscussion() {
     { immediate: true },
   )
 
-  // `canPostInSpace` is the same predicate the space dialog filters on, so the composer
-  // cannot offer a space the dialog would not: it also rules out read-only mode and guests,
-  // who may comment but never start a discussion anywhere.
+  // Use the same posting rules for the composer, Space pages, and the space dialog.
   const spaceOptions = useGroupedSpaceOptions({ filterFn: canPostInSpace })
 
   // Typing the composer URL is the one way into it without going through the dialog, so
@@ -280,7 +298,9 @@ export function useNewDiscussion() {
   async function publish() {
     hasInteracted.value = true
     submitError.value = null
-    if (!validateDraft(true) || uploading.value) return
+    // Offline the draft stays; publishing waits for the connection.
+    if (refuseOffline()) return
+    if (postingWait.value || !validateDraft(true) || uploading.value) return
 
     publishing.value = true
     try {
@@ -295,18 +315,26 @@ export function useNewDiscussion() {
       }
 
       let discussionId: string | undefined
+      let queued = false
       const draftRowName = draft.saved.value ? draft.name.value : null
       if (draftRowName) {
         isPublishingSuccessfully.value = true
-        discussionId = await call(PUBLISH_DRAFT, { name: draftRowName })
+        const result = await call<string | { doctype: string; name: string }>(PUBLISH_DRAFT, {
+          name: draftRowName,
+        })
+        queued = typeof result === 'object' && result.doctype === 'GP Submission'
+        discussionId = typeof result === 'object' ? result.name : result
       } else {
         // No server row (e.g. the flush failed) — publish directly so nothing is lost.
         isPublishingSuccessfully.value = true
-        const doc = await discussions.insert.submit({
+        const doc = await call<{ doctype: string; name: string }>('gameplan.approvals.submit', {
+          doctype: 'GP Discussion',
+          request_key: submissionKey,
           title: draftData.value?.title,
           content: draftData.value?.content,
-          project: draftData.value?.project || undefined,
+          project: String(draftData.value?.project || ''),
         })
+        queued = doc?.doctype === 'GP Submission'
         discussionId = doc?.name
       }
 
@@ -327,6 +355,11 @@ export function useNewDiscussion() {
       // drop it from the drafts list here.
       if (draftRowName) drafts.removeRow(draftRowName)
 
+      if (queued) {
+        toast.success('Submitted for moderator approval.')
+        await router.replace({ name: 'MySubmissions' })
+        return
+      }
       const spaceId = draftData.value?.project
       const targetCommunityId = communityId.value || (spaceId ? getSpace(spaceId)?.team : null)
       await router.replace({
@@ -339,11 +372,13 @@ export function useNewDiscussion() {
       submitError.value = { message: errorText(error, PUBLISH_FAILED), retry: publish }
       publishing.value = false
     } finally {
+      refreshPostingLimit()
       isPublishingSuccessfully.value = false
     }
   }
 
   async function scheduleDraft(localDateTime: string) {
+    if (refuseOffline()) return false
     hasInteracted.value = true
     submitError.value = null
     if (!validateDraft(true)) return false
@@ -357,6 +392,7 @@ export function useNewDiscussion() {
       const serverTime = toSiteTime(localDateTime)
       await call(SCHEDULE_DRAFT, { name, scheduled_at: serverTime })
       scheduleVersion++
+      publicationError.value = ''
       scheduledAt.value = serverTime
       toast.success(`Scheduled for ${scheduledAtLabel.value}`)
       drafts.reload()
@@ -372,6 +408,7 @@ export function useNewDiscussion() {
   }
 
   async function unscheduleDraft() {
+    if (refuseOffline()) return
     if (!draft.saved.value) return
     scheduling.value = true
     try {
@@ -395,6 +432,7 @@ export function useNewDiscussion() {
     }
 
     confirmDelete({
+      worksOffline: true,
       title: 'Delete this draft?',
       message: "The draft will be deleted. This can't be undone.",
       // A refusal shows in the dialog, and the draft is kept.
@@ -449,6 +487,9 @@ export function useNewDiscussion() {
 
   return {
     // Data
+    postingWait,
+    postingMessage,
+    publicationError,
     draftData,
     selectedSpace,
     canPublish,

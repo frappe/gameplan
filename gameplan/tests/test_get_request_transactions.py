@@ -46,18 +46,53 @@ READ_ONLY_ENDPOINTS = frozenset(
 	{
 		# Directory and notification reads.
 		"gameplan.api.get_user_info",
+		"gameplan.api.search_users",
+		"gameplan.api.get_member_count",
 		"gameplan.api.unread_notifications",
 		# Unsplash proxy. Talks to a third party with our key and writes nothing of ours.
 		"gameplan.unsplash.search_photos",
 		# Search. The SQLite index lives outside the transaction, but these only query it.
 		"gameplan.api.search_sqlite",
 		"gameplan.api.get_search_filter_options",
+		"gameplan.api.get_search_author_counts",
 		"gameplan.command_palette.search_sqlite",
 		# Permission-checked list/report queries.
 		"gameplan.extends.client.get_list",
 		"gameplan.gameplan.doctype.gp_discussion.api.get_discussions",
 		"gameplan.gameplan.doctype.gp_task.gp_task.get_list",
-		"gameplan.gameplan.doctype.gp_user_profile.gp_user_profile.get_list",
+		# Scoped moderation reads.
+		"gameplan.moderation.community_bans",
+		"gameplan.moderation.ban_candidates",
+		"gameplan.restriction_queries.account_suspensions",
+		"gameplan.restriction_queries.candidates",
+		"gameplan.restriction_queries.account_history",
+		"gameplan.restriction_queries.restriction_history",
+		"gameplan.restriction_queries.my_bans",
+		"gameplan.reporting.queue",
+		"gameplan.approvals.queue",
+		"gameplan.approvals.detail",
+		"gameplan.approval_policy.get_policy",
+		"gameplan.trust_levels.get_settings",
+		"gameplan.badges.api.list_badges",
+		"gameplan.badges.api.badge_holders",
+		"gameplan.badges.api.user_badges",
+		"gameplan.badges.api.get_settings",
+		"gameplan.trust_levels.member_levels",
+		"gameplan.approval_policy.get_level_policy",
+		"gameplan.trust_levels.community_levels",
+		"gameplan.auto_hide.get_settings",
+		"gameplan.reporting.detail",
+		"gameplan.moderation_history.history",
+		"gameplan.slow_mode.status",
+		"gameplan.posting_limits.status",
+		"gameplan.posting_limits.settings",
+		"gameplan.moderation_history.ban_users",
+		"gameplan.moderation.removed_content",
+		"gameplan.moderation_activity.activity",
+		"gameplan.watched_words.rules",
+		"gameplan.watched_words.download",
+		"gameplan.watched_word_edits.original",
+		"gameplan.api.get_people",
 		# Revision history.
 		"gameplan.gameplan.doctype.gp_comment.gp_comment.GPComment.get_revisions",
 		"gameplan.gameplan.doctype.gp_discussion.gp_discussion.GPDiscussion.get_revisions",
@@ -73,6 +108,22 @@ READ_ONLY_ENDPOINTS = frozenset(
 		# The Drafts list. Collapses duplicate reply drafts in its response but writes nothing;
 		# find_my_draft is what destroys the stale sibling, on its own POST path.
 		"gameplan.gameplan.doctype.gp_draft.gp_draft.get_my_drafts",
+		# Public access: profiles of authors of public content, and the socket permission check.
+		"gameplan.api.get_public_user_info",
+		"gameplan.public_access.realtime_has_permission",
+		"gameplan.guest_payload.can_view_presence",
+		"gameplan.site_settings.get_guidelines",
+		# Streams one file the caller may read.
+		"gameplan.api.public_file",
+		# The public view's lists: permission-checked, cleaned reads.
+		"gameplan.public_lists.communities",
+		"gameplan.public_lists.spaces",
+		"gameplan.public_lists.comments",
+		"gameplan.public_lists.polls",
+		# Renders the share image of one public discussion.
+		"gameplan.share_cards.image",
+		# The counts a visibility confirmation shows. Measures inside a savepoint it rolls back.
+		"gameplan.mixins.visibility.HasVisibility.get_visibility_change_impact",
 		# Profile reads.
 		"gameplan.gameplan.doctype.gp_user_profile.gp_user_profile.get_last_post",
 		"gameplan.gameplan.doctype.gp_user_profile.gp_user_profile.get_my_bento_cards",

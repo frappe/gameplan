@@ -50,7 +50,7 @@ describe('Failed requests keep the right UI state', () => {
   })
 
   it('shows a failed People request instead of an empty list', () => {
-    cy.intercept('GET', '**/api/v2/method/*gp_user_profile.get_list*', {
+    cy.intercept('GET', '**/api/v2/method/gameplan.api.get_people*', {
       statusCode: 500,
       body: { errors: [{ message: 'People request failed', type: 'ValidationError' }] },
     }).as('people')
