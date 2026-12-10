@@ -1,14 +1,14 @@
 import threading
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from gameplan.reporting import detail, resolve, submit
 from gameplan.tests.fixtures import create_community, create_discussion, create_member, create_space
 from gameplan.tests.search_isolation import guard_real_index
 
 
-class TestReportingConcurrency(FrappeTestCase):
+class TestReportingConcurrency(IntegrationTestCase):
 	def setUp(self):
 		if frappe.db.db_type != "mariadb":
 			self.skipTest("Tests MariaDB row locks")
