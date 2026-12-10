@@ -4,7 +4,7 @@
 """Tests for the Phase 08 community-scope migration patches."""
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from gameplan.gameplan.doctype.gp_discussion.api import get_discussions
 from gameplan.gameplan.doctype.gp_project.patches.assign_default_team_to_uncategorized_spaces import (
@@ -29,7 +29,7 @@ def _make_orphan_project(title):
 	return project.name
 
 
-class TestAssignDefaultTeamMigration(FrappeTestCase):
+class TestAssignDefaultTeamMigration(IntegrationTestCase):
 	def setUp(self):
 		create_member("test_migration_member@example.com")
 		frappe.set_user("Administrator")
@@ -107,7 +107,7 @@ class TestAssignDefaultTeamMigration(FrappeTestCase):
 		self.assertIn(discussion.name, [d.name for d in after])
 
 
-class TestFetchFromTeam(FrappeTestCase):
+class TestFetchFromTeam(IntegrationTestCase):
 	def tearDown(self):
 		frappe.set_user("Administrator")
 		frappe.db.rollback()
@@ -127,7 +127,7 @@ class TestFetchFromTeam(FrappeTestCase):
 		self.assertEqual(discussion.team, team.name)
 
 
-class TestJoinActiveUsersMigration(FrappeTestCase):
+class TestJoinActiveUsersMigration(IntegrationTestCase):
 	def tearDown(self):
 		frappe.set_user("Administrator")
 		frappe.db.rollback()
@@ -198,7 +198,7 @@ class TestJoinActiveUsersMigration(FrappeTestCase):
 		self.assertEqual(_team_member_count(team.name, member.name), 1)
 
 
-class TestBackfillCommunityOrderMigration(FrappeTestCase):
+class TestBackfillCommunityOrderMigration(IntegrationTestCase):
 	def tearDown(self):
 		frappe.set_user("Administrator")
 		frappe.db.rollback()

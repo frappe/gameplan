@@ -164,7 +164,7 @@ const allDiscussionsShortcut = computed<RailShortcut>(() => ({
   icon: 'lucide-message-square-text',
   isActive: isRoute('AllDiscussions', 'AllDiscussionsTab'),
   route: { name: 'AllDiscussions' },
-  description: 'From every community you have joined',
+  description: isAnonymousVisitor() ? undefined : 'From every community you have joined',
 }))
 
 const shortcuts = computed<RailShortcut[]>(() => [
@@ -215,7 +215,9 @@ const shortcuts = computed<RailShortcut[]>(() => [
 ])
 
 const visibleShortcuts = computed(() =>
-  shortcuts.value.filter((item) => !isAnonymousVisitor() || item.label === 'Search'),
+  isAnonymousVisitor()
+    ? [...shortcuts.value.filter((item) => item.label === 'Search'), allDiscussionsShortcut.value]
+    : shortcuts.value,
 )
 
 /** "3 drafts", "1 draft", or nothing at all when there is no count worth showing. */

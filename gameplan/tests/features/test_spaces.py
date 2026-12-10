@@ -8,7 +8,7 @@ import inspect
 from unittest.mock import patch
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from gameplan.extends.client import get_list
 from gameplan.gameplan.doctype.gp_project import gp_project as gp_project_module
@@ -41,7 +41,7 @@ from gameplan.visibility import (
 )
 
 
-class TestSpaces(FrappeTestCase):
+class TestSpaces(IntegrationTestCase):
 	def tearDown(self):
 		frappe.set_user("Administrator")
 		frappe.db.rollback()

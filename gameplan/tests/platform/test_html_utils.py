@@ -10,12 +10,12 @@ blind to text nodes, so a <br> followed by plain text looked "trailing" and got
 extracted. The function should only remove genuinely-trailing empty <br>/<p>.
 """
 
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import UnitTestCase
 
 from gameplan.utils.utils import remove_empty_trailing_paragraphs
 
 
-class TestRemoveEmptyTrailingParagraphs(FrappeTestCase):
+class TestRemoveEmptyTrailingParagraphs(UnitTestCase):
 	def test_preserves_hardbreaks_followed_by_text(self):
 		# the exact shape from the bug report: <br>s after the last child element
 		# (the link) must survive because real text follows them
