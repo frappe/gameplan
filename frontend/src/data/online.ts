@@ -45,6 +45,8 @@ watchDebounced(
   isOnline,
   (online) => {
     if (!online) return
+    // Its "Reconnect to do this" is out of date, and it can sit over the button it refused.
+    toast.dismiss('offline-action')
     for (const callback of callbacks) {
       try {
         callback()

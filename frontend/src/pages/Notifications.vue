@@ -26,7 +26,7 @@
     </template>
 
     <LoadError
-      v-else-if="activeList.error && !notifications?.length"
+      v-else-if="activeList.error && !notifications?.length && !loadFailure"
       class="mx-4 sm:mx-3"
       :message="errorText(activeList.error, 'Could not load notifications.')"
       @retry="activeList.reload()"

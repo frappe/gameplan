@@ -19,7 +19,7 @@
       <SpaceBreadcrumbs
         class="flex print:hidden"
         :spaceId="currentSpaceId"
-        :items="[{ label: discussion.doc?.title || postId, onClick: scrollToTop }]"
+        :items="[{ label: discussion.doc?.title || 'Discussion', onClick: scrollToTop }]"
       />
       <span class="hidden text-md-medium text-ink-gray-8 print:inline">
         {{ [communityTitle, space?.title].filter(Boolean).join(' / ') }}
@@ -474,6 +474,7 @@ import {
   postedPollInContent,
   threadPollsKey,
 } from '@/components/PollBlock/poll-draft'
+import { openingPollCacheKey } from '@/data/discussionTimeline'
 import { useCommandPaletteCommands } from './CommandPalette/registry'
 import { useOwnedRouteWrites } from '@/composables/useOwnedRouteWrites'
 
@@ -606,6 +607,7 @@ const showRevisionsDialog = ref(false)
 // one renders inside the post, so the post's own editor needs it provided here.
 const openingPolls = useList<GPPoll>({
   doctype: 'GP Poll',
+  cacheKey: openingPollCacheKey(props.postId),
   fields: POLL_FIELDS,
   filters: { discussion: props.postId, opening_post: 1 },
   limit: 1,

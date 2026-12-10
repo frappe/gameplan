@@ -47,3 +47,8 @@ export function activitiesCacheKey(doctype: string, name: string) {
 export function pollsCacheKey(discussion: string) {
   return ['Polls', discussion]
 }
+
+/** The poll written into the opening post, kept apart from the thread's polls. */
+export function openingPollCacheKey(discussion: string) {
+  return ['Opening Poll', discussion]
+}

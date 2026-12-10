@@ -19,7 +19,7 @@ export function isOfflineError(error: unknown) {
 export function loadFailureCopy(what: string) {
   return {
     title: `Can't load ${what} while offline`,
-    message: "It hasn't been saved for offline use yet. Reconnect and retry to load it.",
+    message: "It isn't saved on this device yet. Reconnect to load it.",
   }
 }
 

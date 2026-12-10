@@ -1,6 +1,7 @@
 import { computed } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
 import type { DropdownOptions, OrderBy } from 'frappe-ui'
+import { refuseOffline } from './online'
 
 const defaultDiscussionOrderBy: OrderBy = 'last_post_at desc'
 
@@ -30,7 +31,10 @@ export const discussionSortMenuOptions = computed<DropdownOptions>(() => [
     options: discussionSortChoices.map((choice) => ({
       label: choice.label,
       icon: discussionOrderBy.value === choice.value ? 'lucide-check' : null,
-      onClick: () => (discussionOrderBy.value = choice.value),
+      // Another order is a new request, so offline it would keep the label and not the rows.
+      onClick: () => {
+        if (!refuseOffline()) discussionOrderBy.value = choice.value
+      },
     })),
   },
 ])
