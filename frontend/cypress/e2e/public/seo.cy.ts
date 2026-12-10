@@ -10,14 +10,24 @@ describe('Public search indexing', () => {
     cy.clearCookies()
   })
 
+  const CRAWLER = 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)'
+
   function threadPath() {
     return `/g/community/${ids.community}/space/${ids.space}/discussion/${ids.discussion}/${ids.discussion_slug}`
   }
 
-  it('serves readable content, metadata and navigation before JavaScript runs', () => {
+  function blockScripts() {
     cy.intercept('GET', '**/assets/**/*.js', {
       body: '',
       headers: { 'content-type': 'text/javascript' },
+    })
+  }
+
+  it('serves crawlers readable content, metadata and navigation before JavaScript runs', () => {
+    blockScripts()
+    // Every page the crawler opens, including the links it follows, carries its User-Agent.
+    cy.intercept({ method: 'GET', pathname: /^\/g(\/|$)/ }, (req) => {
+      req.headers['user-agent'] = CRAWLER
     })
     cy.visit(threadPath())
     cy.get('[data-public-content]').within(() => {
@@ -41,6 +51,13 @@ describe('Public search indexing', () => {
       expect(body).not.to.match(/[\w.+-]+@example\.com/)
       expect(body).not.to.include('Members-only thread')
     })
+  })
+
+  it('gives a browser the metadata but not the unstyled page body', () => {
+    blockScripts()
+    cy.visit(threadPath())
+    cy.get('[data-public-content]').should('not.exist')
+    cy.get('meta[property="og:title"]').should('have.attr', 'content').and('include', 'Welcome')
   })
 
   it('opens All discussions once Vue starts', () => {
@@ -100,7 +117,7 @@ describe('Public search indexing', () => {
     cy.contains('SEO pagination reply 50').should('be.visible')
     cy.contains('Glad to be here.').should('not.exist')
     cy.get('link[rel="canonical"]').should('have.attr', 'href').and('include', '?page=2')
-    cy.request(threadPath() + '?page=2')
+    cy.request({ url: threadPath() + '?page=2', headers: { 'user-agent': CRAWLER } })
       .its('body')
       .should('include', 'SEO pagination reply 50')
     cy.then(() =>

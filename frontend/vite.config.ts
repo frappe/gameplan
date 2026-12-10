@@ -39,7 +39,7 @@ export default defineConfig({
           .replace('<title>Gameplan</title>', '{% include "gameplan/templates/public/head.html" %}')
           .replace(
             '<!-- public-content -->',
-            '{% if seo %}{% include "gameplan/templates/public/body.html" %}{% endif %}',
+            '{% if render_public_body %}{% include "gameplan/templates/public/body.html" %}{% endif %}',
           )
       },
     },

@@ -66,9 +66,9 @@ class GameplanTestCase(IntegrationTestCase):
 			frappe.set_user(previous)
 
 	@contextmanager
-	def as_request(self, path, *, user="Guest", method="GET", **attributes):
+	def as_request(self, path, *, user="Guest", method="GET", headers=None, **attributes):
 		"""Mock an HTTP request and restore its session and local attributes afterwards."""
-		request = Request(EnvironBuilder(path=path, method=method).get_environ())
+		request = Request(EnvironBuilder(path=path, method=method, headers=headers).get_environ())
 		with patch.multiple(frappe.local, request=request, create=True, **attributes), self.as_user(user):
 			yield
 
