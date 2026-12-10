@@ -63,18 +63,13 @@ class TestPublicPageBody(GameplanTestCase):
 		self.path = discussion_path(create_discussion("Crawler thread", space, owner=self.member))
 
 	def context(self, user_agent):
-		# Set and restore by hand: patching a frappe.local attribute deletes it on exit.
-		previous = getattr(frappe.local, "response_headers", None)
-		frappe.local.response_headers = {}
-		try:
-			with (
-				public_access(),
-				self.as_request(self.path, headers={"User-Agent": user_agent}),
-				patch.object(frappe.db, "commit"),
-			):
-				return g.get_context(), frappe.local.response_headers
-		finally:
-			frappe.local.response_headers = previous
+		headers = {}
+		with (
+			public_access(),
+			self.as_request(self.path, headers={"User-Agent": user_agent}, response_headers=headers),
+			patch.object(frappe.db, "commit"),
+		):
+			return g.get_context(), headers
 
 	def test_crawler_gets_the_page_body(self):
 		context, headers = self.context(CRAWLERS[0])
