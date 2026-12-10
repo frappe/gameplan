@@ -87,6 +87,8 @@ export interface GPUserProfile extends DocType {
   space_sidebar_sort?: 'Recent activity' | 'Alphabetical'
   /** Hide Inactive Spaces: Check */
   hide_inactive_spaces: 0 | 1
+  /** Direct Messages Enabled: Check */
+  direct_messages_enabled?: 0 | 1
   /** Email Digest Frequency: Select */
   email_digest_frequency?: 'Off' | 'Daily' | 'Weekly'
   /** Email Digest Day of Week: Select */
@@ -102,6 +104,8 @@ export interface GPUserProfile extends DocType {
   email_digest_last_sent_on?: string
   /** Follow Discussions: Check - Follow a discussion when you start it or reply to it */
   follow_discussions?: 0 | 1
+  /** Direct Message Notifications: Check - Off stops bell notifications for direct messages; unread counts keep working. */
+  direct_message_notifications?: 0 | 1
 }
 
 // Last updated: 2024-02-06 12:18:02.871772
@@ -141,7 +145,14 @@ export interface GPNotification extends DocType {
   /** To User: Link (User) */
   to_user: string
   /** Type: Select */
-  type: 'Mention' | 'Reaction' | 'Rich Quote' | 'Trust Level' | 'Badge' | 'Comment'
+  type:
+    | 'Mention'
+    | 'Reaction'
+    | 'Rich Quote'
+    | 'Trust Level'
+    | 'Badge'
+    | 'Comment'
+    | 'Direct Message'
   /** Message: Text Editor */
   message?: string
   /** Read: Check */
@@ -154,6 +165,8 @@ export interface GPNotification extends DocType {
   poll?: string
   /** Task: Link (GP Task) */
   task?: string
+  /** Conversation: Link (GP Conversation) */
+  conversation?: string
   /** Project: Link (GP Project) */
   project?: string
   /** Team: Link (GP Team) */

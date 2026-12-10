@@ -22,6 +22,8 @@ GP_FIELDS = (
 	"tags_enabled",
 	"tag_create_role",
 	"polls_enabled",
+	"direct_messages_enabled",
+	"direct_message_role",
 	"everyone_mention_role",
 	"search_enabled",
 	"unsplash_access_key",
@@ -33,6 +35,7 @@ CHECKS = {
 	"restrict_content_management",
 	"tags_enabled",
 	"polls_enabled",
+	"direct_messages_enabled",
 	"search_enabled",
 }
 INTS = {"min_title_length", "max_title_length", "min_post_length"}
@@ -42,6 +45,7 @@ MASK = "********"
 MB = 1024 * 1024
 MAX_QUICK_REACTIONS = 20
 ALL_MEMBERS = "All members"
+STAFF = "Community staff and up"
 
 
 def settings_doc():
@@ -256,7 +260,9 @@ def boot_settings():
 		"default_quick_reactions": json_list(doc.default_quick_reactions),
 		"tags_enabled": feature_enabled("tags_enabled"),
 		"polls_enabled": feature_enabled("polls_enabled"),
+		"direct_messages_enabled": feature_enabled("direct_messages_enabled"),
 		"search_enabled": feature_enabled("search_enabled"),
+		"can_start_conversations": can_start_conversations(),
 		"can_invite_people": can_invite_people(),
 		"min_title_length": cint(doc.min_title_length),
 		"max_title_length": cint(doc.max_title_length),
@@ -286,6 +292,37 @@ def has_community_role(role, team, user=None):
 	if is_community_admin(user, team):
 		return True
 	return role == "Community staff and up" and is_community_moderator(user, team)
+
+
+def is_community_staff_anywhere(user):
+	return bool(
+		frappe.get_all(
+			"GP Member",
+			filters={"user": user, "parenttype": "GP Team"},
+			or_filters={"is_admin": 1, "is_moderator": 1},
+			limit=1,
+		)
+	)
+
+
+def can_start_conversations(user=None):
+	from gameplan.trust_levels import level_of
+
+	user = user or frappe.session.user
+	role = settings_doc().direct_message_role or ALL_MEMBERS
+	if role == ALL_MEMBERS or gameplan.is_admin(user):
+		return True
+	if role == STAFF:
+		return is_community_staff_anywhere(user)
+	level = level_of(user)
+	if level is None:
+		return True
+	return level >= (1 if role == "Trust level 1 and up" else 2)
+
+
+def require_can_start_conversation():
+	if not can_start_conversations():
+		frappe.throw("You cannot start new conversations yet", frappe.PermissionError)
 
 
 def can_invite_people(user=None):

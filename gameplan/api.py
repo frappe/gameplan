@@ -119,6 +119,7 @@ def user_info_rows(names):
 			"pinned_spaces",
 			"quick_reaction_emojis",
 			"sidebar_badge_style",
+			"direct_messages_enabled",
 			"show_all_discussions",
 			"space_sidebar_sort",
 			"hide_inactive_spaces",
@@ -126,12 +127,15 @@ def user_info_rows(names):
 			"email_digest_day_of_week",
 			"email_digest_last_sent_on",
 			"follow_discussions",
+			"direct_message_notifications",
 		],
 		filters={"user": ["in", [u.name for u in users]]},
 	)
 	user_profile_map = {u.user: u for u in user_profiles}
 	from gameplan.badges.api import favorites as favorite_badges
+	from gameplan.direct_messages import blocks_with
 
+	blocked, blocked_me = blocks_with(frappe.session.user, [u.name for u in users])
 	favorites = favorite_badges([u.name for u in users])
 	for user in users:
 		if frappe.session.user == user.name:
@@ -146,6 +150,7 @@ def user_info_rows(names):
 			user.image_background_color = user_profile.image_background_color
 			user.is_image_background_removed = user_profile.is_image_background_removed
 			user.bio = user_profile.bio
+			user.direct_messages_enabled = user_profile.direct_messages_enabled
 			if frappe.session.user == user.name:
 				user.community_order = user_profile.community_order
 				user.pinned_spaces = user_profile.pinned_spaces
@@ -158,7 +163,11 @@ def user_info_rows(names):
 				user.email_digest_day_of_week = user_profile.email_digest_day_of_week
 				user.email_digest_last_sent_on = user_profile.email_digest_last_sent_on
 				user.follow_discussions = user_profile.follow_discussions
+				user.direct_message_notifications = user_profile.direct_message_notifications
 		user.role = role_map.get(user.name)
+		if user.name in blocked_me:
+			user.direct_messages_enabled = 0
+		user.blocked = int(user.name in blocked)
 
 		if user.name == frappe.session.user:
 			from gameplan.community_bans import banned_communities
@@ -259,6 +268,7 @@ def search_users(
 	community: str | None = None,
 	exclude_community: str | None = None,
 	exclude_space: str | int | None = None,
+	direct_messages: bool = False,
 	trust_level: str = "",
 ):
 	"""Page through Gameplan users whose name or email matches `query`, in get_user_info's shape."""
@@ -279,6 +289,8 @@ def search_users(
 	q = user_search_query(
 		query, include_guests, include_disabled, community, exclude_community, exclude_space
 	)
+	if direct_messages:
+		q = q.where(accepts_direct_messages(User.name)).where(not_blocked_with(User.name))
 	if trust_level:
 		from gameplan.trust_levels import level_condition
 
@@ -304,6 +316,33 @@ def search_users(
 		q = q.orderby(User[order_by], order=order)
 	q = q.orderby(User.name).offset(max(start, 0)).limit(min(max(limit, 1), USER_INFO_BATCH_LIMIT))
 	return user_info_rows([row.name for row in q.run(as_dict=1)])
+
+
+def accepts_direct_messages(user):
+	Profile = frappe.qb.DocType("GP User Profile")
+	counts = dict(
+		frappe.qb.from_(Profile)
+		.select(Profile.direct_messages_enabled, Count("*"))
+		.groupby(Profile.direct_messages_enabled)
+		.run()
+	)
+	if counts.get(1, 0) < counts.get(0, 0):
+		return user.isin(
+			frappe.qb.from_(Profile).select(Profile.user).where(Profile.direct_messages_enabled == 1)
+		)
+	return user.notin(
+		frappe.qb.from_(Profile)
+		.select(Profile.user)
+		.where((Profile.direct_messages_enabled == 0) & Profile.user.isnotnull())
+	)
+
+
+def not_blocked_with(user):
+	Block = frappe.qb.DocType("GP User Block")
+	me = frappe.session.user
+	return user.notin(frappe.qb.from_(Block).select(Block.blocked_user).where(Block.user == me)) & user.notin(
+		frappe.qb.from_(Block).select(Block.user).where(Block.blocked_user == me)
+	)
 
 
 MEMBER_COUNT_CACHE_KEY = "gameplan:member_count"

@@ -12,6 +12,14 @@
             <Switch v-model="followDiscussions" />
           </SettingsRow>
 
+          <SettingsRow
+            v-if="sessionUser.direct_messages_enabled"
+            title="Direct messages"
+            description="Get notified when someone messages you. Unread counts show either way"
+          >
+            <Switch v-model="directMessageNotifications" />
+          </SettingsRow>
+
           <SettingsRow title="Email digest" description="A summary of what you missed">
             <Select :options="emailDigestFrequencyOptions" v-model="selectedDigestFrequency" />
           </SettingsRow>
@@ -84,6 +92,10 @@ const followDiscussions = computed({
   get: () => Boolean(sessionUser.follow_discussions),
   set: saveFollowDiscussions,
 })
+const directMessageNotifications = computed({
+  get: () => sessionUser.direct_message_notifications !== 0,
+  set: saveDirectMessageNotifications,
+})
 // A writable computed keeps the Select's wide `SelectOptionValue | undefined` emit
 // from leaking into our narrow handler — v-model narrows it to the typed union.
 const selectedDigestDayOfWeek = computed({
@@ -122,6 +134,21 @@ async function saveFollowDiscussions(follow: boolean) {
   } catch {
     sessionUser.follow_discussions = previous
     toast.error('Could not save follow preference')
+  }
+}
+
+async function saveDirectMessageNotifications(notify: boolean) {
+  if (!sessionUser.user_profile) return
+  const previous = sessionUser.direct_message_notifications
+  sessionUser.direct_message_notifications = notify ? 1 : 0
+  try {
+    await userProfiles.setValue.submit({
+      name: sessionUser.user_profile,
+      direct_message_notifications: sessionUser.direct_message_notifications,
+    })
+  } catch {
+    sessionUser.direct_message_notifications = previous
+    toast.error('Could not save direct message notifications')
   }
 }
 

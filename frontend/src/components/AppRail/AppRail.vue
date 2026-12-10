@@ -120,6 +120,7 @@ import { canModerateCommunity, isGlobalAdmin } from '@/utils/permissions'
 import type { Community } from '@/data/communities'
 import { draftCount } from '@/data/drafts'
 import { moderationAttention, reloadModerationAttention } from '@/data/moderationActivity'
+import { messagesEnabled, unreadConversations } from '@/data/messages'
 import { siteSettings } from '@/data/siteSettings'
 import { unreadNotifications } from '@/data/notifications'
 import { currentShowAllDiscussions, currentSidebarBadgeStyle } from '@/data/sidebarPreferences'
@@ -203,6 +204,17 @@ const shortcuts = computed<RailShortcut[]>(() => [
     route: { name: 'Notifications' },
     unreadCount: unreadNotifications.data || 0,
   },
+  ...(!messagesEnabled()
+    ? []
+    : [
+        {
+          label: 'Messages',
+          icon: 'lucide-message-circle',
+          isActive: isRoute('Messages', 'Conversation'),
+          route: { name: 'Messages' },
+          unreadCount: unreadConversations.value,
+        },
+      ]),
   {
     label: 'Drafts',
     icon: 'lucide-pencil-line',

@@ -19,6 +19,7 @@
   "pinned_spaces",
   "quick_reaction_emojis",
   "sidebar_badge_style",
+  "direct_messages_enabled",
   "show_all_discussions",
   "space_sidebar_sort",
   "hide_inactive_spaces",
@@ -26,6 +27,7 @@
   "email_digest_day_of_week",
   "email_digest_last_sent_on",
   "follow_discussions",
+  "direct_message_notifications",
   "bio",
   "readme",
   "bento_section",
@@ -206,6 +208,12 @@
   },
   {
    "default": "0",
+   "fieldname": "direct_messages_enabled",
+   "fieldtype": "Check",
+   "label": "Direct Messages Enabled"
+  },
+  {
+   "default": "0",
    "fieldname": "show_all_discussions",
    "fieldtype": "Check",
    "label": "Show All Discussions"
@@ -249,11 +257,18 @@
    "fieldname": "follow_discussions",
    "fieldtype": "Check",
    "label": "Follow Discussions"
+  },
+  {
+   "default": "1",
+   "description": "Off stops bell notifications for direct messages; unread counts keep working.",
+   "fieldname": "direct_message_notifications",
+   "fieldtype": "Check",
+   "label": "Direct Message Notifications"
   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-01 12:00:00.000000",
+ "modified": "2026-12-10 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Gameplan",
  "name": "GP User Profile",

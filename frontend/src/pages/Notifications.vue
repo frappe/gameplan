@@ -208,6 +208,7 @@ const notificationFields: (keyof NotificationRow)[] = [
   'discussion',
   'poll',
   'task',
+  'conversation',
   'project',
   'team',
 ]
@@ -308,6 +309,9 @@ function markAsRead(name: string) {
 }
 
 function notificationRoute(notification: NotificationRow): RouteLocationRaw | null {
+  if (notification.conversation) {
+    return { name: 'Conversation', params: { conversationId: notification.conversation } }
+  }
   if (notification.type === 'Trust Level') return { name: 'MySubmissions' }
   if (notification.type === 'Badge') return { name: 'Badges' }
   if (notification.discussion) {
@@ -341,6 +345,7 @@ function notificationRoute(notification: NotificationRow): RouteLocationRaw | nu
 
 function notificationIcon(notification: NotificationRow) {
   if (notification.type === 'Rich Quote') return 'lucide-text-quote'
+  if (notification.type === 'Direct Message') return 'lucide-message-circle'
   if (notification.type === 'Trust Level') return 'lucide-award'
   if (notification.type === 'Moderation') return 'lucide-shield'
   if (notification.type === 'Badge') return 'lucide-medal'
@@ -355,6 +360,7 @@ function notificationTargetTitle(notification: NotificationRow) {
 }
 
 function notificationLocation(notification: NotificationRow) {
+  if (notification.conversation) return 'Messages'
   const community = notification.team ? getCommunity(notification.team)?.title : null
   const space = notification.project ? getSpace(notification.project)?.title : null
   return [community, space].filter(Boolean).join(' / ')
@@ -426,7 +432,7 @@ function shortTimestamp(timestamp: string) {
 function showAvatar(notification: NotificationRow) {
   return Boolean(
     notification.from_user &&
-      !['Reaction', 'Trust Level', 'Moderation', 'Badge'].includes(notification.type),
+    !['Reaction', 'Trust Level', 'Moderation', 'Badge'].includes(notification.type),
   )
 }
 

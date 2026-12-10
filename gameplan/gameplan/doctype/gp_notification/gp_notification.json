@@ -15,10 +15,12 @@
   "discussion",
   "poll",
   "task",
+  "conversation",
   "project",
   "team",
   "badge",
-  "read"
+  "read",
+  "event_count"
  ],
  "fields": [
   {
@@ -47,7 +49,7 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Type",
-   "options": "Mention\nReaction\nRich Quote\nTrust Level\nModeration\nBadge\nComment",
+   "options": "Mention\nReaction\nRich Quote\nTrust Level\nModeration\nBadge\nComment\nDirect Message",
    "reqd": 1
   },
   {
@@ -60,6 +62,14 @@
    "fieldname": "read",
    "fieldtype": "Check",
    "label": "Read"
+  },
+  {
+   "default": "1",
+   "description": "How many messages this row stands for. A new message in the same conversation bumps it while the row is unread.",
+   "fieldname": "event_count",
+   "fieldtype": "Int",
+   "label": "Event Count",
+   "read_only": 1
   },
   {
    "fieldname": "comment",
@@ -86,6 +96,12 @@
    "options": "GP Task"
   },
   {
+   "fieldname": "conversation",
+   "fieldtype": "Link",
+   "label": "Conversation",
+   "options": "GP Conversation"
+  },
+  {
    "fetch_from": "discussion.project",
    "fieldname": "project",
    "fieldtype": "Link",
@@ -110,7 +126,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-01 12:00:00.000000",
+ "modified": "2026-12-10 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Gameplan",
  "name": "GP Notification",

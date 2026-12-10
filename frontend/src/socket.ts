@@ -37,6 +37,38 @@ export type GameplanSocketEvents = {
   'gameplan:notification_count_changed': { count: number | null; force_refresh?: boolean }
   'gameplan:users_changed': { profile: string }
   'gameplan:restrictions_changed': void
+  'gameplan:message_received': {
+    conversation: string
+    message: SocketDirectMessage
+    unread_conversations: number
+  }
+  'gameplan:messages_read': { conversation: string | null; unread_conversations: number }
+  'gameplan:messages_seen': { conversation: string } & ReadCursor
+  'gameplan:conversation_cleared': { conversation: string; unread_conversations: number }
+  'gameplan:message_updated': { conversation: string; message: SocketDirectMessage }
+  'gameplan:conversation_muted': {
+    conversation: string
+    muted: 0 | 1
+    unread_conversations: number
+  }
+}
+
+export interface ReadCursor {
+  user: string
+  message: number
+  at: string | null
+}
+
+interface SocketDirectMessage {
+  name: number
+  owner: string
+  content: string
+  creation: string
+  edited_at: string | null
+  deleted_at: string | null
+  reply_to: number | null
+  reply: { name: number; owner: string; snippet: string; deleted: boolean } | null
+  reactions: Record<string, string[]>
 }
 
 type SocketEventName = keyof GameplanSocketEvents

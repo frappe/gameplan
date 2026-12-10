@@ -22,6 +22,8 @@
   "tags_enabled",
   "tag_create_role",
   "polls_enabled",
+  "direct_messages_enabled",
+  "direct_message_role",
   "everyone_mention_role",
   "search_enabled",
   "enable_tasks_and_pages",
@@ -112,6 +114,19 @@
    "label": "Polls"
   },
   {
+   "default": "1",
+   "fieldname": "direct_messages_enabled",
+   "fieldtype": "Check",
+   "label": "Direct messages"
+  },
+  {
+   "default": "All members",
+   "fieldname": "direct_message_role",
+   "fieldtype": "Select",
+   "label": "Who can start a conversation",
+   "options": "All members\nTrust level 1 and up\nTrust level 2 and up\nCommunity staff and up"
+  },
+  {
    "default": "All members",
    "fieldname": "everyone_mention_role",
    "fieldtype": "Select",
@@ -164,7 +179,7 @@
  "index_web_pages_for_search": 0,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-03 15:00:00.000000",
+ "modified": "2026-12-10 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Gameplan",
  "name": "GP Settings",

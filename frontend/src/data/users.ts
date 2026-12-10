@@ -56,10 +56,13 @@ export interface UserInfo {
   show_all_discussions?: 0 | 1
   space_sidebar_sort?: SpaceSidebarSort
   hide_inactive_spaces?: 0 | 1
+  direct_messages_enabled?: 0 | 1
+  blocked?: 0 | 1
   email_digest_frequency?: EmailDigestFrequency
   email_digest_day_of_week?: EmailDigestDayOfWeek
   email_digest_last_sent_on?: string
   follow_discussions?: 0 | 1
+  direct_message_notifications?: 0 | 1
   bio: string
   role: 'Gameplan Admin' | 'Gameplan Member' | 'Gameplan Guest'
   isGuest?: boolean
@@ -272,6 +275,7 @@ export interface UserSearchParams {
   community?: string
   exclude_community?: string
   exclude_space?: string | number
+  direct_messages?: boolean
 }
 
 export async function searchUsers(params: UserSearchParams = {}): Promise<UserInfo[]> {
