@@ -7,6 +7,12 @@
  "engine": "InnoDB",
  "field_order": [
   "user",
+  "first_day_discussions",
+  "first_day_replies",
+  "discussions_count",
+  "comments_count",
+  "reactions_received",
+  "reactions_given",
   "enabled",
   "full_name",
   "community_order",
@@ -19,6 +25,7 @@
   "email_digest_frequency",
   "email_digest_day_of_week",
   "email_digest_last_sent_on",
+  "follow_discussions",
   "bio",
   "readme",
   "bento_section",
@@ -34,6 +41,54 @@
   "image_background_color"
  ],
  "fields": [
+  {
+   "default": "0",
+   "fieldname": "first_day_discussions",
+   "fieldtype": "Int",
+   "hidden": 1,
+   "label": "First Day Discussions",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "first_day_replies",
+   "fieldtype": "Int",
+   "hidden": 1,
+   "label": "First Day Replies",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "discussions_count",
+   "fieldtype": "Int",
+   "hidden": 1,
+   "label": "Posts",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "comments_count",
+   "fieldtype": "Int",
+   "hidden": 1,
+   "label": "Replies",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "reactions_received",
+   "fieldtype": "Int",
+   "hidden": 1,
+   "label": "Reactions Received",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "reactions_given",
+   "fieldtype": "Int",
+   "hidden": 1,
+   "label": "Reactions Given",
+   "read_only": 1
+  },
   {
    "fieldname": "user",
    "fieldtype": "Link",
@@ -173,7 +228,7 @@
    "fieldname": "email_digest_frequency",
    "fieldtype": "Select",
    "label": "Email Digest Frequency",
-   "options": "Off\nWeekly"
+   "options": "Off\nDaily\nWeekly"
   },
   {
    "default": "Monday",
@@ -187,11 +242,18 @@
    "fieldtype": "Date",
    "label": "Email Digest Last Sent On",
    "read_only": 1
+  },
+  {
+   "default": "0",
+   "description": "Follow a discussion when you start it or reply to it",
+   "fieldname": "follow_discussions",
+   "fieldtype": "Check",
+   "label": "Follow Discussions"
   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-13 12:00:00.000000",
+ "modified": "2026-12-01 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Gameplan",
  "name": "GP User Profile",

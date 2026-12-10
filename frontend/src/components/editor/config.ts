@@ -1,24 +1,90 @@
 import type { Component } from 'vue'
 import type { AnyExtension } from '@tiptap/core'
 import { useFileUpload, type UploadedFile } from 'frappe-ui'
+import { SuggestionExtension } from 'frappe-ui/editor'
 import type { MediaUploadRequestOptions } from 'frappe-ui/editor'
 import RichQuoteNodeExtension from '@/components/RichQuoteExtension/rich-quote-node-extension'
 import QuoteBacklinkDecoration from '@/components/RichQuoteExtension/quote-backlink-decoration'
 import type { RichQuoteController } from '@/components/RichQuoteExtension/useRichQuotes'
 import TextEditorMentionComponent from '@/components/TextEditorMentionComponent.vue'
-import { activeUsers } from '@/data/users'
+import MentionList, { type MentionItem } from '@/components/editor/MentionList.vue'
+import { searchUsers } from '@/data/users'
 import { tags as tagList } from '@/data/tags'
+import { siteSettings } from '@/data/siteSettings'
 
 // @-mention items: gameplan users plus an "Everyone" entry. The mention node stores
 // `id`/`label`; the suggestion command maps value→id, so we provide all three.
-function mentionItems() {
-  return [{ id: '_everyone_', label: 'Everyone', value: '_everyone_' }].concat(
-    activeUsers.value.map((user) => ({
-      id: user.name,
-      label: user.full_name.trimEnd(),
-      value: user.name,
-    })),
-  )
+let mentionTimer: number | undefined
+let mentionRequest = 0
+const mentionWaiting: ((items: MentionItem[]) => void)[] = []
+
+function mentionItems(query: string): Promise<MentionItem[]> {
+  return new Promise((resolve) => {
+    mentionWaiting.push(resolve)
+    window.clearTimeout(mentionTimer)
+    mentionTimer = window.setTimeout(async () => {
+      const count = mentionWaiting.length
+      const current = ++mentionRequest
+      const users = await searchUsers({ query, limit: 10 }).catch(() => [])
+      if (current !== mentionRequest) return
+      const waiting = mentionWaiting.splice(0, count)
+      const everyone = { id: '_everyone_', label: 'Everyone', value: '_everyone_' }
+      const items = ('everyone'.startsWith(query.toLowerCase()) ? [everyone] : []).concat(
+        users.map((user) => ({
+          id: user.name,
+          label: user.full_name.trimEnd(),
+          value: user.name,
+        })),
+      )
+      waiting.forEach((done) => done(items))
+    }, 150)
+  })
+}
+
+const MENTION_PREFIXES = [
+  ' ',
+  '\u00a0',
+  '(',
+  '[',
+  '{',
+  '<',
+  '（',
+  '【',
+  '《',
+  '「',
+  '『',
+  '«',
+  '‹',
+  '"',
+  "'",
+  '“',
+  '”',
+  '‘',
+  '’',
+  '」',
+  '』',
+  '»',
+  '›',
+]
+
+export function mentionExtension() {
+  return SuggestionExtension.configure<MentionItem>({
+    name: 'mentionSearch',
+    trigger: '@',
+    items: mentionItems,
+    listComponent: MentionList as Component,
+    allowedPrefixes: MENTION_PREFIXES,
+    command: ({ editor, item, range }) => {
+      editor
+        .chain()
+        .focus()
+        .insertContentAt(range, [
+          { type: 'mention', attrs: { id: item.value, label: item.label } },
+          { type: 'text', text: ' ' },
+        ])
+        .run()
+    },
+  })
 }
 
 function tagItems() {
@@ -34,17 +100,18 @@ export const gameplanHeadingLevels = [2, 3, 4, 5, 6] as const
 /**
  * Kit-member config for @-mentions + #-tags, applied via `kit.configure(...)`
  * (spec §3 — data-driven members configured, never proxied through props). Passing
- * getters keeps the live user/tag lists reactive. `suggestions: false` keeps the
+ * a getter keeps the live tag list reactive. Mention popups come from
+ * `mentionExtension()`, so the kit's own are always off. `suggestions: false` keeps the
  * nodes (so existing mentions/tags still render) but disables the live popups —
  * used by Pages, which never had them.
  */
 export function suggestionConfig(suggestions = true) {
   return {
     mention: {
-      items: suggestions ? mentionItems : null,
+      items: null,
       nodeView: TextEditorMentionComponent as Component,
     },
-    tag: { items: suggestions ? tagItems : null },
+    tag: { items: suggestions && siteSettings.tags_enabled ? tagItems : null },
   }
 }
 

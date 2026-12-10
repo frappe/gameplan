@@ -17,10 +17,11 @@ export interface DraftRow {
   space: string | null
   space_title: string | null
   community: string | null
-  is_private: boolean | number
+  visibility: string | null
   /** For comment drafts, the parent discussion to open; null for discussion drafts. */
   discussion: string | null
   scheduled_at?: string | null
+  publication_error?: string | null
 }
 
 /**
@@ -45,7 +46,7 @@ export const drafts = useList<DraftRow>({
   limit: 999,
   // The server filters by owner; frappe-ui prefixes this key with the user_id cookie.
   cacheKey: 'drafts',
-  immediate: true,
+  immediate: session.isLoggedIn,
 })
 
 export const draftCount = computed(() => drafts.data?.length ?? 0)
@@ -112,7 +113,7 @@ function toDraftRow(record: DraftRecord): DraftRow {
     space: space?.name ?? null,
     space_title: space?.title ?? null,
     community: space?.team ?? null,
-    is_private: space?.is_private ?? false,
+    visibility: space?.visibility ?? null,
     discussion: null,
   }
 }

@@ -25,14 +25,23 @@
     v-if="filteredMembers.length"
     :columns="{
       base: ['1.5rem', 'minmax(0,1fr)', '1.5rem'],
-      md: ['1.25rem', 'minmax(12rem,1fr)', 'minmax(12rem,1fr)', '8rem', '1.5rem'],
+      md: [
+        '1.25rem',
+        'minmax(12rem,1fr)',
+        ...(asPage ? [] : ['minmax(12rem,1fr)']),
+        '13rem',
+        '1.5rem',
+      ],
     }"
   >
     <!-- Sticky at the settings scroll-viewport top — it rests exactly where it
          pins, so it never visibly moves. -->
-    <ListHeader class="sticky top-0 z-10 bg-surface-elevation-1 max-md:hidden">
+    <ListHeader
+      class="max-md:hidden"
+      :class="{ 'sticky top-0 z-10 bg-surface-elevation-1': !asPage }"
+    >
       <ListHeaderCell class="col-span-2">Member</ListHeaderCell>
-      <ListHeaderCell>Email</ListHeaderCell>
+      <ListHeaderCell v-if="!asPage">Email</ListHeaderCell>
       <ListHeaderCell>Role</ListHeaderCell>
       <ListHeaderCell />
     </ListHeader>
@@ -42,6 +51,7 @@
       :community="community"
       :member="member"
       :can-manage="canManage"
+      :level="levels[member.user]"
     />
   </List>
 
@@ -79,11 +89,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
-import { Button } from 'frappe-ui'
+import { computed, inject } from 'vue'
+import { panelAsPage } from '@/components/Settings'
+import { Button, useCall } from 'frappe-ui'
 import { List, ListHeader, ListHeaderCell } from 'frappe-ui/list'
 import type { Community } from '@/data/communities'
-import { useUser } from '@/data/users'
+import { useSessionUser, useUser } from '@/data/users'
+import { canModerateCommunity } from '@/utils/permissions'
 import AddCommunityMembersDialog from './AddCommunityMembersDialog.vue'
 import ConfigureEmptyState from './ConfigureEmptyState.vue'
 import CommunityGuestsList from './CommunityGuestsList.vue'
@@ -106,6 +118,18 @@ const props = withDefaults(
 // header while this component still renders the list and owns the add dialog.
 const search = defineModel<string>('search', { default: '' })
 const showAddDialog = defineModel<boolean>('showAddDialog', { default: false })
+
+// Community staff read each member's site-wide trust level here. Only global admins change it.
+const levelRequest = useCall<
+  { enabled: number; levels: Record<string, number> },
+  { community: string }
+>({
+  url: '/api/v2/method/gameplan.trust_levels.community_levels',
+  params: () => ({ community: props.community.name }),
+  immediate: canModerateCommunity(props.community, useSessionUser()),
+  refetch: true,
+})
+const levels = computed(() => levelRequest.data?.levels || {})
 
 const communityMembers = computed(() => {
   const seen = new Set<string>()
@@ -131,4 +155,6 @@ const filteredMembers = computed(() => {
     )
   })
 })
+
+const asPage = inject(panelAsPage, false)
 </script>

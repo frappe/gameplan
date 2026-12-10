@@ -6,12 +6,89 @@
   cv01  — alternate '1' with serif foot: distinct from l and I
   cv11  — single-story lowercase 'a': cleaner, more contemporary feel
 */
+/* Badges (prd/badges.md): the tiers use an earthy bronze, frappe-ui's gray and its yellow, the one
+   exception to gray tokens. Bronze is muted on purpose so the lowest tier is the quietest.
+   `--badge-cut` is whatever the symbol sits on: the coin's face. */
+.badge-tier--bronze {
+  --badge-ring: oklch(52% 0.043 55);
+  --badge-face: oklch(96.2% 0.006 65);
+  --badge-panel: oklch(97.4% 0.004 60);
+  --badge-symbol: oklch(47.8% 0.037 49);
+}
+:root[data-theme='dark'] .badge-tier--bronze {
+  --badge-ring: oklch(55% 0.043 55);
+  --badge-face: oklch(25.8% 0.013 60);
+  --badge-panel: oklch(22.8% 0.01 58);
+  --badge-symbol: oklch(80.6% 0.031 59);
+}
+.badge-tier--silver {
+  --badge-ring: var(--surface-gray-7);
+  --badge-face: var(--surface-gray-2);
+  --badge-panel: var(--surface-gray-1);
+  --badge-symbol: var(--ink-gray-7);
+}
+.badge-tier--gold {
+  --badge-ring: var(--surface-yellow-7);
+  --badge-face: var(--surface-yellow-2);
+  --badge-panel: var(--surface-yellow-1);
+  --badge-symbol: var(--ink-yellow-8);
+}
+.badge-art .s {
+  fill: var(--badge-symbol);
+}
+.badge-art .sw {
+  stroke: var(--badge-symbol);
+  stroke-linejoin: round;
+}
+.badge-art .d {
+  fill: var(--badge-cut);
+}
+.badge-art .sl,
+.badge-art .dl {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.badge-art .sl {
+  stroke: var(--badge-symbol);
+}
+.badge-art .dl {
+  stroke: var(--badge-cut);
+}
+
+/* Censored words (watched words, action Censor). The server masks each one as a run of ■.
+   CensorDust and CensoredText hide the run and lay a canvas over it, where utils/censorDust.ts
+   draws it as drifting dust in the text colour. */
+.censor-dust {
+  position: relative;
+  -webkit-text-fill-color: transparent;
+}
+.censor-dust-anchor {
+  position: relative;
+  display: inline-block;
+  width: 0;
+}
+.censor-dust-canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+
 html {
   --mobile-header-height: 52px;
+  --offline-banner-height: 28px;
   font-feature-settings:
     'calt' 1,
     'cv01' 1,
     'cv11' 1;
+}
+
+/* Makes room for OfflineIndicator.vue's fixed banner instead of letting it cover the
+   header, through the shells' own data-slot hooks rather than by patching frappe-ui. */
+html[data-offline] [data-slot='mobile-shell'],
+html[data-offline] [data-slot='desktop-shell'] {
+  padding-top: var(--offline-banner-height);
 }
 
 /* ProseMirror disables ligatures by default; restore so the font-feature-settings
@@ -212,6 +289,62 @@ body {
 
 .ProseMirror table col[style*='min-width'] {
   width: 120px;
+}
+
+/* Readable public content before Vue mounts, including when JavaScript is disabled. */
+.public-document {
+  max-width: 52rem;
+  margin: auto;
+  padding: 1.5rem;
+  color: var(--ink-gray-9, #171717);
+}
+.public-document header,
+.public-document article,
+.public-document li {
+  margin-bottom: 1.5rem;
+}
+.public-document nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+.public-document a {
+  text-decoration: underline;
+}
+.public-document h1 {
+  font-size: 1.75rem;
+  font-weight: 600;
+  margin: 1rem 0;
+}
+.public-document h2 {
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+.public-post {
+  overflow-wrap: anywhere;
+}
+.public-post p,
+.public-post pre,
+.public-post ul,
+.public-post ol {
+  margin: 0.75rem 0;
+}
+.public-post img,
+.public-post video {
+  max-width: 100%;
+  height: auto;
+}
+.public-post pre,
+.public-post table {
+  overflow: auto;
+  max-width: 100%;
+}
+.public-post ul {
+  list-style: disc inside;
+}
+.public-post ol {
+  list-style: decimal inside;
 }
 
 /* Footnotes (components/editor/footnotes). Gray only: the marker reads as a

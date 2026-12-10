@@ -8,20 +8,20 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cstr
 
+from gameplan import badges
+from gameplan.discussion_follow import follow_on_participation, is_following, set_following
 from gameplan.gameplan.doctype.gp_notification.gp_notification import GPNotification
 from gameplan.gameplan.doctype.gp_unread_record.gp_unread_record import GPUnreadRecord
 from gameplan.mixins.activity import HasActivity
 from gameplan.mixins.archivable import check_if_space_is_archived
 from gameplan.mixins.attachments import HasAttachments
 from gameplan.mixins.mentions import HasMentions
+from gameplan.mixins.moderation import Moderatable
 from gameplan.mixins.reactions import HasReactions, get_reactions_on
 from gameplan.mixins.tags import HasTags
-from gameplan.permissions import (
-	can_highlight_comment,
-	content_has_permission,
-	discussion_query_conditions,
-)
+from gameplan.permissions import can_highlight_comment, content_has_permission, discussion_query_conditions
 from gameplan.poll_blocks import insert_poll, sync_poll_block
+from gameplan.public_payload import for_viewer
 from gameplan.search_sqlite import enqueue_comment_reindex_on_move
 from gameplan.utils import (
 	get_document_revisions,
@@ -30,15 +30,16 @@ from gameplan.utils import (
 	url_safe_slug,
 )
 from gameplan.utils.document import with_stored_document
+from gameplan.visibility import is_anonymous_eligible_space, require_admin_to_publish
 
 # A poll posted on its own in the thread, not one inside a reply or the opening post.
 THREAD_POLLS = {"comment": ("is", "not set"), "opening_post": 0}
 
 
-class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTags, Document):
+class GPDiscussion(Moderatable, HasActivity, HasAttachments, HasMentions, HasReactions, HasTags, Document):
 	# Class Configuration
 	# GP Activity is removed in on_trash, not here. See remove_all_activities.
-	on_delete_cascade = ["GP Comment", "GP Discussion Visit", "GP Poll"]
+	on_delete_cascade = ["GP Comment", "GP Discussion Visit", "GP Discussion Subscription", "GP Poll"]
 	on_delete_set_null = ["GP Notification"]
 	activities = [
 		"Discussion Closed",
@@ -54,18 +55,26 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 	tags_field = "content"
 	attachments_field = "content"
 
+	@staticmethod
+	def get_list(query):
+		from gameplan.watched_word_payload import list_query
+
+		return list_query(query, "GP Discussion")
+
+	get_list_query = get_list
+
 	# Lifecycle Methods
 	def as_dict(self, *args, **kwargs):
 		d = super().as_dict(*args, **kwargs)
 		last_visit = frappe.db.get_value(
-			"GP Discussion Visit", {"discussion": self.name, "user": frappe.session.user}, "last_visit"
+			"GP Discussion Visit", {"discussion": str(self.name), "user": frappe.session.user}, "last_visit"
 		)
 		if last_visit:
 			result = frappe.db.get_all(
 				"GP Comment",
 				filters={
 					"reference_doctype": self.doctype,
-					"reference_name": self.name,
+					"reference_name": str(self.name),
 					"creation": (">", last_visit),
 				},
 				order_by="creation asc",
@@ -79,16 +88,17 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 		# Not THREAD_POLLS: unread polls also include comment polls.
 		polls = frappe.db.get_all(
 			"GP Poll",
-			filters={"discussion": self.name, "opening_post": 0, "creation": (">", last_visit)},
+			filters={"discussion": str(self.name), "opening_post": 0, "creation": (">", last_visit)},
 			order_by="creation asc",
 			limit=1,
 			pluck="name",
 		)
 		d.last_unread_poll = polls[0] if polls else None
 		d.is_bookmarked = self.is_bookmarked_by_current_user()
-		d.views = frappe.db.count("GP Discussion Visit", {"discussion": self.name})
+		d.is_following = is_following(frappe.session.user, self.name)
+		d.views = frappe.db.count("GP Discussion Visit", {"discussion": str(self.name)})
 		d.highlighted_reply = self.get_highlighted_reply()
-		return d
+		return for_viewer(self.doctype, d)
 
 	def before_insert(self):
 		check_if_space_is_archived(self, action="create", content_type="discussions")
@@ -98,6 +108,7 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 	def after_insert(self):
 		self.update_discussions_count()
 		GPUnreadRecord.create_unread_records_for_discussion(self)
+		follow_on_participation(self.owner, self.name)
 
 	def on_trash(self):
 		self.remove_all_bookmarks()
@@ -110,6 +121,12 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 		self.update_discussions_count()
 
 	def validate(self):
+		self.validate_moderation()
+		before = self.get_doc_before_save()
+		if before and self.has_value_changed("project"):
+			require_admin_to_publish(
+				is_anonymous_eligible_space(before.project), is_anonymous_eligible_space(self.project)
+			)
 		self.sanitize_content()
 		self.title = self.title.strip()
 
@@ -133,7 +150,7 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 		)
 
 	def opening_post_poll(self):
-		return frappe.db.get_value("GP Poll", {"discussion": self.name, "opening_post": 1})
+		return frappe.db.get_value("GP Poll", {"discussion": str(self.name), "opening_post": 1})
 
 	def sync_unread_records_on_move(self):
 		# When a discussion moves to another space, realign its unread records so the count
@@ -153,17 +170,30 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 		self.content = sanitize_content(self.content)
 
 	# Whitelisted Methods
-	@frappe.whitelist(methods=["GET"])
+	@frappe.whitelist(allow_guest=True, methods=["GET"])
 	@with_stored_document
 	def thread_reactions(self):
 		"""Reactions on everything in this thread, for the thread page."""
 		comments = frappe.get_all(
 			"GP Comment",
-			filters={"reference_doctype": self.doctype, "reference_name": self.name},
+			filters={"reference_doctype": self.doctype, "reference_name": str(self.name)},
 			pluck="name",
 		)
-		polls = frappe.get_all("GP Poll", filters={"discussion": self.name}, pluck="name")
-		return get_reactions_on({"GP Discussion": [self.name], "GP Comment": comments, "GP Poll": polls})
+		polls = frappe.get_all("GP Poll", filters={"discussion": str(self.name)}, pluck="name")
+		reactions = get_reactions_on({"GP Discussion": [self.name], "GP Comment": comments, "GP Poll": polls})
+		if frappe.session.user == "Guest":
+			return [
+				frappe._dict({key: value for key, value in row.items() if key != "user"}) for row in reactions
+			]
+		from gameplan.guest_payload import for_guest
+
+		return for_guest(reactions)
+
+	@frappe.whitelist(methods=["POST"])
+	@with_stored_document
+	def set_following(self, following: bool):
+		set_following(frappe.session.user, self.name, following)
+		return {"is_following": is_following(frappe.session.user, self.name)}
 
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
@@ -176,7 +206,7 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 		GPUnreadRecord.mark_discussion_as_read_for_user(self.name, frappe.session.user)
 
 		# Keep old system for analytics/backward compatibility
-		values = {"user": frappe.session.user, "discussion": self.name}
+		values = {"user": frappe.session.user, "discussion": str(self.name)}
 		existing = frappe.db.get_value("GP Discussion Visit", values)
 		if existing:
 			visit = frappe.get_doc("GP Discussion Visit", existing)
@@ -204,6 +234,7 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 	@with_stored_document
 	def get_revisions(self, fieldname: str = "content"):
 		"""Return the edit history of `fieldname` (default: content) on this discussion."""
+		frappe.get_doc(self.doctype, self.name).check_permission("read")
 		return get_document_revisions(self.doctype, self.name, fieldname)
 
 	@frappe.whitelist(methods=["POST"])
@@ -270,7 +301,7 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 			"GP Comment",
 			filters={
 				"reference_doctype": self.doctype,
-				"reference_name": self.name,
+				"reference_name": str(self.name),
 				"highlighted_at": ("is", "set"),
 			},
 			pluck="name",
@@ -285,6 +316,8 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 		self.log_activity(
 			"Comment Highlighted", data={"comment": cstr(comment), "comment_owner": reply.owner}
 		)
+		# The write above skips the reply's hooks, so queue its author for Helper here.
+		badges.queue(reply.owner)
 
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
@@ -325,7 +358,7 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 		(bookmark_has_permission scopes them), so this cascade runs privileged — it is a
 		consequence of an already-authorised discussion delete.
 		"""
-		for name in frappe.get_all("GP Bookmark", filters={"discussion": self.name}, pluck="name"):
+		for name in frappe.get_all("GP Bookmark", filters={"discussion": str(self.name)}, pluck="name"):
 			frappe.delete_doc("GP Bookmark", name, ignore_permissions=True)
 
 	def remove_all_activities(self):
@@ -338,7 +371,7 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 		"""
 		for name in frappe.get_all(
 			"GP Activity",
-			filters={"reference_doctype": self.doctype, "reference_name": self.name},
+			filters={"reference_doctype": self.doctype, "reference_name": str(self.name)},
 			pluck="name",
 		):
 			frappe.delete_doc("GP Activity", name, ignore_permissions=True)
@@ -354,9 +387,13 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 		return bool(frappe.db.exists("GP Bookmark", self.opening_post_bookmark_filters()))
 
 	def opening_post_bookmark_filters(self):
-		return {"discussion": self.name, "user": frappe.session.user, "comment": ("is", "not set")}
+		return {"discussion": str(self.name), "user": frappe.session.user, "comment": ("is", "not set")}
 
 	def check_can_highlight_comment(self):
+		from gameplan.community_bans import require_participation
+
+		self.check_permission("read")
+		require_participation(self)
 		if not can_highlight_comment(frappe.session.user, self):
 			frappe.throw(
 				_("Only the author of this discussion can accept an answer."), frappe.PermissionError
@@ -368,8 +405,10 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 			{
 				"name": comment,
 				"reference_doctype": self.doctype,
-				"reference_name": self.name,
+				"reference_name": str(self.name),
 				"deleted_at": ("is", "not set"),
+				"hidden_at": ("is", "not set"),
+				"spam_removed_at": ("is", "not set"),
 			},
 			["owner", "highlighted_at"],
 			as_dict=True,
@@ -391,9 +430,11 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 			"GP Comment",
 			{
 				"reference_doctype": self.doctype,
-				"reference_name": self.name,
+				"reference_name": str(self.name),
 				"deleted_at": ("is", "not set"),
 				"highlighted_at": ("is", "set"),
+				"hidden_at": ("is", "not set"),
+				"spam_removed_at": ("is", "not set"),
 			},
 			["name", "owner", "content", "highlighted_by", "highlighted_at"],
 			as_dict=True,
@@ -412,14 +453,21 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 		self.slug = url_safe_slug(self.title)
 
 	def update_participants_count(self):
-		participants = frappe.db.get_all(
-			"GP Comment",
-			filters={"reference_doctype": self.doctype, "reference_name": self.name},
-			pluck="owner",
+		# `reference_name` is text: a number would stop MariaDB using its index. Ask for distinct
+		# authors instead of every reply's author, which grows with the thread.
+		participants = set(
+			frappe.db.get_all(
+				"GP Comment",
+				filters={"reference_doctype": self.doctype, "reference_name": str(self.name)},
+				pluck="owner",
+				distinct=True,
+			)
 		)
-		participants += frappe.db.get_all("GP Poll", filters={"discussion": self.name}, pluck="owner")
-		participants.append(self.owner)
-		self.participants_count = len(list(set(participants)))
+		participants.update(
+			frappe.db.get_all("GP Poll", filters={"discussion": str(self.name)}, pluck="owner", distinct=True)
+		)
+		participants.add(self.owner)
+		self.participants_count = len(participants)
 
 	def update_last_post(self):
 		def get_last_post(doctype, filters):
@@ -438,9 +486,9 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 			self.last_post_by = post_data.owner
 
 		last_comment = get_last_post(
-			"GP Comment", {"reference_doctype": self.doctype, "reference_name": self.name}
+			"GP Comment", {"reference_doctype": self.doctype, "reference_name": str(self.name)}
 		)
-		last_poll = get_last_post("GP Poll", THREAD_POLLS | {"discussion": self.name})
+		last_poll = get_last_post("GP Poll", THREAD_POLLS | {"discussion": str(self.name)})
 
 		if last_comment and last_poll:
 			latest = last_comment if last_comment.creation > last_poll.creation else last_poll
@@ -461,9 +509,9 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 
 	def update_post_count(self):
 		comments_count = frappe.db.count(
-			"GP Comment", {"reference_doctype": self.doctype, "reference_name": self.name}
+			"GP Comment", {"reference_doctype": self.doctype, "reference_name": str(self.name)}
 		)
-		polls_count = frappe.db.count("GP Poll", THREAD_POLLS | {"discussion": self.name})
+		polls_count = frappe.db.count("GP Poll", THREAD_POLLS | {"discussion": str(self.name)})
 		self.comments_count = comments_count + polls_count
 
 	def update_discussions_count(self):
@@ -479,6 +527,11 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 
 def on_doctype_update():
 	frappe.db.add_index("GP Discussion", ["project", "last_post_at"])
+	# Removed discussions are rare: the moderator queue finds them through these.
+	# One author's discussions, for checks such as "has this person posted in this Community".
+	frappe.db.add_index("GP Discussion", ["owner", "project"], "author_discussions")
+	frappe.db.add_index("GP Discussion", ["hidden_at"], "hidden_discussions")
+	frappe.db.add_index("GP Discussion", ["spam_removed_at"], "spam_removed_discussions")
 
 
 def move_discussion(discussion, project):

@@ -10,17 +10,24 @@
     v-if="filteredSpaces.length"
     :columns="{
       base: ['minmax(0,1fr)', 'auto'],
-      md: hasGuests
-        ? ['minmax(8rem,1fr)', '15.25rem', '5rem', '1.5rem']
-        : ['minmax(8rem,1fr)', '15.25rem', '1.5rem'],
+      md: [
+        'minmax(12rem,1fr)',
+        ...(asPage ? ['8rem'] : ['10rem']),
+        ...(hasGuests ? ['4rem'] : []),
+        '4rem',
+      ],
     }"
     class="list-gap-12 max-md:list-gap-1"
   >
     <!-- Sticky at the settings scroll-viewport top — it rests exactly where it
          pins, so it never visibly moves. -->
-    <ListHeader class="sticky top-0 z-10 bg-surface-elevation-1 max-md:hidden">
+    <ListHeader
+      class="max-md:hidden"
+      :class="{ 'sticky top-0 z-10 bg-surface-elevation-1': !asPage }"
+    >
       <ListHeaderCell>Space</ListHeaderCell>
-      <ListHeaderCell>Content</ListHeaderCell>
+      <ListHeaderCell v-if="asPage" class="px-1.5">Visibility</ListHeaderCell>
+      <ListHeaderCell v-else>Content</ListHeaderCell>
       <ListHeaderCell v-if="hasGuests">Guests</ListHeaderCell>
       <ListHeaderCell />
     </ListHeader>
@@ -67,14 +74,13 @@
 <script setup lang="ts">
 import { Button } from 'frappe-ui'
 import { List, ListHeader, ListHeaderCell } from 'frappe-ui/list'
-import type { Space } from '@/data/spaces'
 import ConfigureEmptyState from './ConfigureEmptyState.vue'
 import SpaceRow from './SpaceRow.vue'
 import CommunitySpacesListControls from './CommunitySpacesListControls.vue'
 import { useCommunitySpaceData } from './useCommunitySpaceData'
-import { computed } from 'vue'
-
-type VisibilityFilter = 'All' | 'Public' | 'Private' | 'Archived'
+import { computed, inject } from 'vue'
+import { panelAsPage } from '@/components/Settings'
+import { matchesVisibility, type VisibilityFilter } from '@/utils/visibility'
 
 const props = withDefaults(
   defineProps<{
@@ -104,22 +110,15 @@ const filteredSpaces = computed(() => {
   const term = search.value.trim().toLowerCase()
   return communitySpaces.value.filter(
     (space) =>
-      matchesScope(space, visibilityFilter.value) &&
+      matchesVisibility(space, visibilityFilter.value) &&
       (!term || space.title.toLowerCase().includes(term)),
   )
 })
-
-// 'All'/'Public'/'Private' only cover active spaces; 'Archived' is its own scope.
-function matchesScope(space: Space, filter: VisibilityFilter) {
-  if (filter === 'Archived') return Boolean(space.archived_at)
-  if (space.archived_at) return false
-  if (filter === 'Public') return !space.is_private
-  if (filter === 'Private') return Boolean(space.is_private)
-  return true
-}
 
 function clearFilters() {
   visibilityFilter.value = 'All'
   search.value = ''
 }
+
+const asPage = inject(panelAsPage, false)
 </script>

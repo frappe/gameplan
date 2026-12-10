@@ -1,0 +1,66 @@
+{
+ "doctype": "DocType",
+ "name": "GP User Restriction",
+ "module": "Gameplan",
+ "autoname": "prompt",
+ "engine": "InnoDB",
+ "field_order": [
+  "user",
+  "community",
+  "kind",
+  "active",
+  "expires_at",
+  "reason"
+ ],
+ "fields": [
+  {
+   "fieldname": "user",
+   "label": "User",
+   "fieldtype": "Data",
+   "reqd": 1
+  },
+  {
+   "fieldname": "community",
+   "label": "Community",
+   "fieldtype": "Data",
+   "default": ""
+  },
+  {
+   "default": "Suspend",
+   "description": "Site restrictions only. Silence keeps sign-in and reading.",
+   "fieldname": "kind",
+   "fieldtype": "Select",
+   "label": "Kind",
+   "options": "Suspend\nSilence"
+  },
+  {
+   "fieldname": "active",
+   "label": "Active",
+   "fieldtype": "Check"
+  },
+  {
+   "fieldname": "expires_at",
+   "label": "Expires at (UTC)",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reason",
+   "label": "Reason",
+   "fieldtype": "Small Text"
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  },
+  {
+   "role": "Gameplan Admin",
+   "read": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "modified": "2026-11-05 12:00:00.000000"
+}
