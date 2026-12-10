@@ -354,6 +354,7 @@ const sessionUser = useSessionUser()
 const isMobileViewport = useIsMobile()
 
 const showCommentBox = ref(false)
+const discardError = ref<unknown>(null)
 const composerMinimized = ref(false)
 const mobileComposerFullscreen = ref(false)
 const composerToolbarExpanded = ref(false)
@@ -536,14 +537,17 @@ const commentEmpty = computed(() => {
 const pollDraft = computed(() => pollDraftInContent(draftData.value?.content))
 
 // The server text is often "Internal Server Error", which tells the reader nothing.
-const postErrorText = computed(() =>
-  comments.insert.error
+const postErrorText = computed(() => {
+  if (discardError.value) {
+    return errorText(discardError.value, "Couldn't discard your draft. Try again.")
+  }
+  return comments.insert.error
     ? errorText(
         comments.insert.error,
         "Couldn't post your comment. Your text is kept, so try again.",
       )
-    : null,
-)
+    : null
+})
 
 const canSubmit = computed(
   () =>
@@ -686,6 +690,7 @@ function highlightComment(id: string) {
 }
 
 function resetCommentState() {
+  discardError.value = null
   showCommentBox.value = false
   composerMinimized.value = false
   mobileComposerFullscreen.value = false
@@ -696,6 +701,7 @@ function resetCommentState() {
 
 async function submitComment() {
   if (!canSubmit.value || comments.insert.loading) return
+  discardError.value = null
 
   const comment = await comments.insert.submit({
     reference_doctype: props.doctype,
@@ -792,6 +798,7 @@ function onNewCommentChange(content: string) {
 }
 
 async function discardComment() {
+  discardError.value = null
   if (!editorObject.value?.isEmpty) {
     dialog.danger({
       title: 'Discard comment',
@@ -799,13 +806,15 @@ async function discardComment() {
       confirmLabel: 'Discard comment',
       cancelLabel: 'Keep comment',
       onConfirm: async () => {
-        await draft.clear()
-        resetCommentState()
+        if (await draft.clear()) resetCommentState()
       },
     })
   } else {
-    await draft.clear()
-    resetCommentState()
+    try {
+      if (await draft.clear()) resetCommentState()
+    } catch (error) {
+      discardError.value = error
+    }
   }
 }
 

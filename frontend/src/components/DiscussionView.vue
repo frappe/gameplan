@@ -202,6 +202,11 @@
               :author="discussion.doc.owner"
               @change="onPostEditorChange"
             />
+            <ErrorMessage
+              v-if="editingPost && postDiscardError"
+              class="mt-2"
+              :message="errorText(postDiscardError, 'Could not discard your draft. Try again.')"
+            />
           </div>
           <div class="mt-3" v-show="!editingPost">
             <Reactions
@@ -567,6 +572,7 @@ function scrollToQuotingComment(commentId: string) {
 }
 
 const editingPost = ref(false)
+const postDiscardError = ref<unknown>(null)
 // snapshot of title/content captured when edit mode opens, so we can detect
 // unsaved changes and confirm before discarding them
 const editSnapshot = ref<{ title: string; content: string } | null>(null)
@@ -839,12 +845,16 @@ function isPostDirty() {
   )
 }
 
-function closeEditor() {
-  editingPost.value = false
-  editSnapshot.value = null
-  // Explicit discard throws the draft away (navigating away would keep it instead).
-  postDraft.clear()
-  discussion.reload()
+async function closeEditor() {
+  postDiscardError.value = null
+  try {
+    if (!(await postDraft.clear())) return
+    editingPost.value = false
+    editSnapshot.value = null
+    discussion.reload()
+  } catch (error) {
+    postDiscardError.value = error
+  }
 }
 
 function cancelEdit() {
@@ -880,6 +890,7 @@ function updatePost() {
 }
 
 function savePost() {
+  postDiscardError.value = null
   // Show the new title at once instead of the old one until the server answers.
   const title = postDraftData.value?.title
   const previousTitle = discussion.doc?.title
