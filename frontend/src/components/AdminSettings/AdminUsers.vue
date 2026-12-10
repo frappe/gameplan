@@ -84,7 +84,7 @@
         <ListCell>
           <Select
             :options="roleOptions"
-            :model-value="user.role"
+            :model-value="roleOf(user)"
             :aria-label="`Role of ${user.full_name}`"
             @update:model-value="(role) => onRoleChange(user, role)"
           />
@@ -123,7 +123,7 @@
           <div class="min-w-0 flex-1">
             <div class="truncate text-base-medium text-ink-gray-8">{{ user.full_name }}</div>
             <div class="mt-1.5 truncate text-base text-ink-gray-5">
-              {{ roleLabel(user.role)
+              {{ roleLabel(roleOf(user))
               }}<template v-if="levelsEnabled && levels[user.name]">
                 · {{ levelLabel(user.name) }}</template
               >
@@ -161,6 +161,13 @@
     :mode="mode"
     @saved="refreshLevels"
   />
+  <ModeratorDialog
+    v-if="moderatorTarget"
+    :key="moderatorTarget.name"
+    v-model:open="moderatorOpen"
+    :user="moderatorTarget"
+    @saved="moderatorSaved"
+  />
   <Dialog v-model:open="requirementsOpen" :title="requirementsTitle">
     <p v-if="progress" class="mb-3 text-p-sm text-ink-gray-7">
       {{ levelDescriptions[progress.level] }}
@@ -194,6 +201,7 @@ import {
   ListRow,
 } from 'frappe-ui/list'
 import EmptyStateBox from '@/components/EmptyStateBox.vue'
+import ModeratorDialog from './ModeratorDialog.vue'
 import InvitePeople from '@/components/Settings/InvitePeople.vue'
 import TrustLevelDialog from '@/components/TrustLevelDialog.vue'
 import TrustRequirements from '@/components/TrustRequirements.vue'
@@ -211,8 +219,10 @@ import { GPInvitation } from '@/types/doctypes'
 
 type StoredLevel = { level: LevelNumber | null; locked: number; pending: number }
 
+const MODERATOR = 'Moderator'
 const roleOptions = [
   { label: 'Admin', value: 'Gameplan Admin', icon: 'lucide-shield-check' },
+  { label: 'Moderator', value: MODERATOR, icon: 'lucide-shield' },
   { label: 'User', value: 'Gameplan Member', icon: 'lucide-user' },
   { label: 'Guest', value: 'Gameplan Guest', icon: 'lucide-user-lock' },
 ]
@@ -263,6 +273,7 @@ const PAGE_SIZE = 50
 const users = ref<UserInfo[]>([])
 const levels = ref<Record<string, StoredLevel>>({})
 const levelsEnabled = ref(false)
+const moderators = ref(new Set<string>())
 const hasMoreUsers = ref(false)
 const loadingUsers = ref(false)
 let usersRequest = 0
@@ -285,8 +296,13 @@ async function loadUsers(reset = true) {
       descending: sortDirection.value === 'desc',
       ...(levelFilter.value ? { trust_level: levelFilter.value } : {}),
     })
-    const result = await fetchLevels(page.map((user) => user.name))
+    const names = page.map((user) => user.name)
+    const [result, moderating] = await Promise.all([
+      fetchLevels(names),
+      names.length ? call<string[]>('gameplan.moderators.moderators', { users: names }) : [],
+    ])
     if (current !== usersRequest) return
+    moderators.value = new Set([...(reset ? [] : moderators.value), ...moderating])
     users.value = reset ? page : [...users.value, ...page]
     levels.value = reset ? result.levels : { ...levels.value, ...result.levels }
     levelsEnabled.value = Boolean(result.enabled)
@@ -317,6 +333,30 @@ function levelLabel(user: string) {
   const stored = levels.value[user]
   if (!stored || stored.level === null) return 'Not worked out'
   return LEVEL_NAMES[stored.level]
+}
+
+function roleOf(user: UserInfo) {
+  return user.role === 'Gameplan Member' && moderators.value.has(user.name) ? MODERATOR : user.role
+}
+
+function setModerator(user: string, moderates: boolean) {
+  const next = new Set(moderators.value)
+  if (moderates) next.add(user)
+  else next.delete(user)
+  moderators.value = next
+}
+
+const moderatorTarget = ref<UserInfo | null>(null)
+const moderatorOpen = ref(false)
+function openModerator(user: UserInfo) {
+  moderatorTarget.value = user
+  moderatorOpen.value = true
+}
+function moderatorSaved(updated: UserInfo | null, moderates: boolean) {
+  if (!moderatorTarget.value) return
+  setModerator(moderatorTarget.value.name, moderates)
+  if (updated) updateUserInfo(updated)
+  refreshLevels()
 }
 
 function roleLabel(role?: string) {
@@ -386,15 +426,26 @@ function actionsFor(user: UserInfo, mobile = false) {
       : []
   const roles = mobile
     ? roleOptions
-        .filter((option) => option.value !== user.role)
+        .filter((option) => option.value !== roleOf(user))
         .map((option) => ({
           label: `Make ${option.label.toLowerCase()}`,
           icon: option.icon,
           onClick: () => onRoleChange(user, option.value),
         }))
     : []
+  const moderator =
+    roleOf(user) === MODERATOR
+      ? [
+          {
+            label: 'Change Communities',
+            icon: 'lucide-building-2',
+            onClick: () => openModerator(user),
+          },
+        ]
+      : []
   return [
     ...roles,
+    ...moderator,
     ...trust,
     {
       label: 'Disable',
@@ -425,14 +476,32 @@ const disableUserCall = useCall<string, { user: string }>({
 })
 
 function onRoleChange(user: UserInfo, role: unknown) {
-  if (typeof role !== 'string' || role === user.role) return
+  const current = roleOf(user)
+  if (typeof role !== 'string' || role === current) return
   if (!roleOptions.some((option) => option.value === role)) return
+  if (role === MODERATOR) return openModerator(user)
+  const leaving = current === MODERATOR
   dialog.confirm({
     title: 'Change Role',
-    message: `Are you sure you want to change ${user.full_name}'s role to ${roleLabel(role)}?`,
+    message: leaving
+      ? `${user.full_name} will stop moderating every Community and become ${roleLabel(
+          role,
+        )}. Continue?`
+      : `Are you sure you want to change ${user.full_name}'s role to ${roleLabel(role)}?`,
     confirmLabel: 'Change Role',
-    onConfirm: () => {
-      changeUserRoleCall.submit({ user: user.name, role }).catch(() => {})
+    onConfirm: async () => {
+      try {
+        if (leaving) {
+          await call('gameplan.moderators.set_moderated_communities', {
+            user: user.name,
+            communities: [],
+          })
+          setModerator(user.name, false)
+        }
+        if (role !== user.role) await changeUserRoleCall.submit({ user: user.name, role })
+      } catch (error) {
+        toast.error(extractServerMessage(error) || 'Could not change the role')
+      }
     },
   })
 }

@@ -13,6 +13,8 @@
   "status",
   "report_count",
   "last_reported_at",
+  "report_weight",
+  "auto_hidden",
   "decision",
   "decision_note",
   "decided_by",
@@ -55,6 +57,20 @@
     "fieldtype": "Datetime",
     "label": "Last Reported At",
     "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "report_weight",
+   "fieldtype": "Int",
+   "label": "Report Weight",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "auto_hidden",
+   "fieldtype": "Check",
+   "label": "Hidden Automatically",
+   "read_only": 1
   },
   {
    "fieldname": "decision",

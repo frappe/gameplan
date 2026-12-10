@@ -27,7 +27,9 @@
   "section_break_gvbw",
   "readme",
   "approval_post_count",
-  "approval_min_level"
+  "approval_min_level",
+  "auto_hide_enabled",
+  "auto_hide_threshold"
  ],
  "fields": [
   {
@@ -144,6 +146,18 @@
    "options": "\nLevel 1\nLevel 2",
    "read_only": 1,
    "description": "Used instead of the approval post count while trust levels are on."
+  },
+  {
+   "fieldname": "auto_hide_enabled",
+   "fieldtype": "Check",
+   "label": "Auto-hide Reported Posts",
+   "default": "0"
+  },
+  {
+   "fieldname": "auto_hide_threshold",
+   "fieldtype": "Int",
+   "label": "Auto-hide Threshold",
+   "default": "6"
   }
  ],
  "grid_page_length": 50,

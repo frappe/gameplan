@@ -16,7 +16,7 @@ function thread(ids: SeedIds) {
   cy.contains('h1', 'Welcome thread').should('be.visible')
 }
 function editPost(text: string) {
-  cy.selectDropdownOption('Discussion Options', 'Edit')
+  cy.selectDropdownOption('Discussion options', 'Edit')
   cy.get('[contenteditable=true]').should('have.length', 1).click().type(`{selectall}${text}`)
   cy.contains('button', /^\s*Save\s*$/).click()
 }
@@ -25,15 +25,19 @@ describe('Watched words', () => {
   it('previews and imports CSV, adds a manual rule, tests matching, and exports CSV', () => {
     resetData('space_with_discussion').then((ids) => {
       settings(ids)
-      cy.contains('a', 'Sample CSV').should('have.attr', 'href').and('include', 'sample=1')
-      cy.contains('a', 'Sample CSV')
-        .invoke('attr', 'href')
-        .then((url) => {
-          cy.request(url!).its('headers.content-type').should('include', 'text/csv')
-        })
+      cy.get('button[aria-label="Import and export"]').click()
+      cy.contains('[role="menuitem"]', 'Download sample CSV').should('be.visible')
+      cy.get('body').type('{esc}')
+      cy.request(
+        '/api/method/gameplan.watched_words.download?community=' + ids.community + '&sample=1',
+      )
+        .its('headers.content-type')
+        .should('include', 'text/csv')
       cy.get('input[type=file]').selectFile(
         {
-          contents: Cypress.Buffer.from('spamword\n"buy, now",,true\nSPAMWORD\n'),
+          contents: Cypress.Buffer.from(
+            'word,rule,case_sensitive\nspamword,Block,no\n"buy, now",Block,yes\nSPAMWORD,Block,no\n',
+          ),
           fileName: 'words.csv',
           mimeType: 'text/csv',
         },
@@ -49,17 +53,27 @@ describe('Watched words', () => {
         .should('have.length', 0)
       cy.get('[role=dialog]').contains('button', 'Import 2 rules').click()
       cy.contains('Watched words imported').should('be.visible')
-      cy.get('input[placeholder="Word or phrase"]').type('forbiddenphrase')
-      cy.contains('button', /^Add rule$/).click()
+      cy.get('input[aria-label="Word or phrase"]').type('forbiddenphrase')
+      cy.contains('button', /^Add$/).click()
+      // The rule picker changes a word's rule in place, in the one list.
+      cy.get('[aria-label="Rule for forbiddenphrase"]').should('contain.text', 'Block')
       cy.contains('span', 'forbiddenphrase').should('be.visible')
-      cy.get('textarea[placeholder="Test words or a post"]').type('SPAMWORD')
       cy.contains('button', /^Test rules$/).click()
-      cy.contains('p', 'Block: spamword').scrollIntoView().should('be.visible')
-      cy.request(
-        '/api/method/gameplan.watched_words.download?community=' + ids.community + '&action=Block',
-      ).then(({ body }) => {
-        expect(body).to.include('spamword').and.include('forbiddenphrase')
-      })
+      cy.get('[role=dialog] textarea').type('SPAMWORD')
+      cy.get('[role=dialog]')
+        .contains('button', /^Test$/)
+        .click()
+      cy.get('[role=dialog]').contains('div', 'Block').should('contain.text', 'spamword')
+      cy.get('body').type('{esc}')
+      cy.request('/api/method/gameplan.watched_words.download?community=' + ids.community).then(
+        ({ body }) => {
+          expect(body)
+            // The export quotes every field, so "buy, now" survives a round trip.
+            .to.include('"word","rule","case_sensitive"')
+            .and.include('"spamword","Block","no"')
+            .and.include('forbiddenphrase')
+        },
+      )
     })
   })
 
@@ -74,6 +88,28 @@ describe('Watched words', () => {
       cy.contains('Remove the blocked words or phrases: forbiddenphrase').should('be.visible')
       cy.get('[contenteditable=true]').should('contain.text', 'forbiddenphrase')
       cy.location('pathname').should('include', 'new-discussion')
+    })
+  })
+
+  it('keeps the reply buttons still for a blocked reply, and clears the error on Discard', () => {
+    resetData('space_with_discussion').then((ids) => {
+      rule(ids, 'Block', 'forbiddenphrase')
+      cy.switchUser('secondMember')
+      thread(ids)
+      cy.button('Add a comment').click()
+      cy.get('[contenteditable=true]').click().type('forbiddenphrase')
+      cy.button('Discard').then(($discard) => {
+        const top = $discard[0].getBoundingClientRect().top
+        cy.button('Submit').click()
+        cy.contains('Remove the blocked words or phrases: forbiddenphrase').should('be.visible')
+        cy.button('Discard').should(($after) => {
+          expect($after[0].getBoundingClientRect().top).to.equal(top)
+        })
+      })
+      cy.button('Discard').click()
+      cy.button('Discard comment').click()
+      cy.button('Add a comment').click()
+      cy.contains('Remove the blocked words or phrases').should('not.exist')
     })
   })
 
@@ -118,12 +154,12 @@ describe('Watched words', () => {
       cy.switchUser('admin')
       cy.visit(`/g/community/${ids.community}/moderation`)
       cy.contains('button', /^Approvals$/).click()
-      cy.contains('Edit: Welcome thread').should('be.visible')
+      cy.contains('[data-testid="moderation-row"]', 'Welcome thread').should('contain.text', 'Edit')
       cy.contains('button', /^Review$/).click()
       cy.get('[role=dialog]')
         .contains('button:not([role=combobox])', /^Approve$/)
         .click()
-      cy.contains('No pending submissions.').should('be.visible')
+      cy.contains('No pending submissions').should('be.visible')
       thread(ids)
       cy.contains('p', 'reviewme proposed edit').should('be.visible')
     })
@@ -165,7 +201,7 @@ it('queues a reply edit and preserves its published original', () => {
       })
       cy.switchUser('member')
       cy.visit(`/g/community/${ids.community}/space/${ids.space}/discussion/${ids.discussion}`)
-      cy.get(`[data-id="${comment}"] button[aria-label="Comment Options"]`).click()
+      cy.get(`[data-id="${comment}"] button[aria-label="Comment options"]`).click()
       cy.contains('[role="menuitem"]', /^Edit$/).click()
       cy.get('[contenteditable=true]').click().type('{selectall}reviewreply proposed edit')
       cy.contains('button', /^\s*Submit\s*$/).click()

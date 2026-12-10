@@ -26,9 +26,9 @@ describe('Community moderation history', () => {
       cy.visit(
         `/g/community/${ids.community}/space/${ids.space}/discussion/${ids.discussion}/${ids.discussion_slug}`,
       )
-      cy.selectDropdownOption('Discussion Options', 'Moderation history')
+      cy.selectDropdownOption('Discussion options', 'Moderation history')
       cy.url().should('include', 'kind=discussion')
-      cy.contains('No moderation history.').should('be.visible')
+      cy.contains('No moderation history').should('be.visible')
       const endpoint = `/api/v2/document/GP Discussion/${ids.discussion}/method/`
       action(endpoint + 'hide', { reason: 'Off-topic history reason' })
       action(endpoint + 'restore')
@@ -37,7 +37,7 @@ describe('Community moderation history', () => {
       rows().should('have.length', 3)
       rows().first().should('contain.text', 'Delete Spam')
       rows().should('contain.text', 'Restore').and('contain.text', 'Off-topic history reason')
-      rows().should('contain.text', 'By Second Member')
+      rows().should('contain.text', 'by Second Member')
       cy.contains('Seed content').should('not.exist')
       cy.reload()
       rows().should('have.length', 3)
@@ -60,7 +60,7 @@ describe('Community moderation history', () => {
         cy.visit(
           `/g/community/${ids.community}/space/${ids.space}/discussion/${ids.discussion}/${ids.discussion_slug}`,
         )
-        cy.get(`div[data-id="${name}"] button[aria-label="Comment Options"]`).click()
+        cy.get(`div[data-id="${name}"] button[aria-label="Comment options"]`).click()
         cy.contains('[role="menuitem"]', 'Moderation history').click()
         cy.url().should('include', 'kind=reply')
         rows().should('have.length', 2).and('contain.text', 'Reply history reason')
@@ -89,18 +89,15 @@ describe('Community moderation history', () => {
       cy.visit(`/g/community/${ids.community}/moderation`)
       cy.contains('button', /^History$/).click()
       rows().should('have.length', 2)
-      cy.contains('[role="combobox"]', 'All actions').click()
-      cy.contains('[role="option"]', 'User bans').click()
-      cy.get('input[placeholder="Name or email"]').type('member@example.com')
+      cy.contains('[role="radio"]', /^Users$/).click()
+      cy.get('input[placeholder="Filter by user"]').type('member@example.com')
       cy.get('[role="option"]').should('have.length', 1).click()
-      cy.contains('button', 'Apply filters').click()
       cy.url().then((url) =>
         expect(new URL(url).searchParams.get('target')).to.eq('member@example.com'),
       )
       rows().should('have.length', 2).and('contain.text', 'Ban history reason')
-      cy.get('input[placeholder="Name or email"]').clear().type('missing@example.com')
-      cy.contains('button', 'Apply filters').click()
-      cy.contains('No moderation history.').should('be.visible')
+      cy.get('input[placeholder="Filter by user"]').clear().type('missing@example.com{enter}')
+      cy.contains('No moderation history').should('be.visible')
       cy.switchUser('member')
       cy.visit(`/g/community/${ids.community}/moderation?tab=history`)
       cy.contains('Only Community moderators can open this page.').should('be.visible')

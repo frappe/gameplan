@@ -205,12 +205,14 @@ Tests: `gameplan/tests/features/test_moderators.py` and `frontend/cypress/e2e/co
 
 Plan these when their implementation slice is next. Roadmap recommendations do not settle them.
 
-- Ordinary members' editing rights and whether a Community can opt into forum-specific rules.
-- Separate silence behavior; timed Community bans and site suspensions are settled below.
-- Flood limits and automatic slow-mode expiry.
-- Bulk actions outside report review, background processing, and batch undo behavior.
+- Whether a Community can opt into forum-specific rules. Editing rights are settled below: authors keep their rights and moderators do not edit other people's posts.
+- Appointing moderators for individual Spaces or groups (deferred by D05).
+- The later enhancements in the roadmap: automatic silencing, AI spam detection, advanced regex rules, and assigning or claiming review items.
+- Migration from Discourse (deferred by D02).
 
 Trust levels were settled on November 6, 2026 (D62 to D77) and redesigned to mirror Discourse on November 12, 2026 (D103 to D132). The spec is `prd/trust-levels.md`. Weighted auto-hide was settled on November 12, 2026 (D78 to D102).
+
+Silence, flood limits, automatic slow-mode expiry, and author-wide cleanup with undo were settled on November 4 and 5, 2026. See the sections below.
 
 ## Keeping this log current
 
@@ -361,3 +363,56 @@ Implementation notes:
 - The watched-word block check already runs on direct saves, held submissions, and approval-queue edits, with the Community staff exemption. Content caps run from the same check.
 - An approval publishes as the approving staff member, so publication does not check caps again.
 - A patch stores the suggested cap values on sites that installed `GP Posting Settings` before the cap fields existed.
+
+## Silence, editing, author cleanup, and slow-mode expiry — November 5, 2026
+
+Confirmed by Ebrahim, rounds 1–2:
+- Silence blocks participation in every Community. The person can still sign in, read, and receive notifications. It blocks the same actions as a Community ban, including reports.
+- Only global admins can silence. Account suspensions becomes Account restrictions, and its dialog offers Silence or Suspend with one short line explaining the difference. A person has at most one site restriction. Changing its kind replaces it.
+- Silence follows the suspension rules: a reason is required, global admins, Administrator, and the actor cannot be silenced, Community staff must lose their staff role first, and the person receives an email with the reason and expiry.
+- Community moderators do not edit other people's posts. Authors keep their current editing rights. This closes plan item 01b without code.
+- Author cleanup removes a person's published discussions and replies with Delete spam and rejects their pending submissions, with one required reason. Community moderators clean up in their Community. Global admins can also clean up across all Communities.
+- Ban and Silence dialogs offer "Also remove all their posts". A standalone Remove all posts action is also available in Community moderation.
+- History shows each cleanup with Undo cleanup. Undo restores only the posts that cleanup removed and that are still removed. Rejected submissions stay rejected.
+- Slow mode can end automatically with the ban duration presets, or stay until turned off. The slow-mode notice shows when it ends, and history records the automatic end once.
+
+Implementation notes:
+- Silence is stored in the site row of `GP User Restriction` with `kind = Silence`. The Community ban check treats an active site silence as a ban in every Community, so every existing participation check applies it.
+- The frontend receives a site silence as a ban row with an empty Community.
+- Only a suspension blocks sign-in, ends sessions, and disconnects realtime.
+
+## Moderation activity badges — November 20, 2026
+
+Confirmed by Jeesha; not yet reviewed by Ebrahim:
+- The Moderation tabs show what needs attention. Approvals and Reports show the number still pending. Removed content, Community bans and History show a dot when someone else changed them since you last opened that tab. Watched words shows nothing.
+- Opening a tab clears its dot. Pending counts clear only when the queue is empty.
+- The Moderation icon in the app rail shows a dot, never a number, when any Community you moderate has something pending or new.
+
+Implementation notes:
+- `gameplan.moderation_activity.activity` returns the counts and dots for one Community, or one attention flag across every Community the caller moderates. `mark_seen` records when a tab was opened.
+- "Last opened" is stored per user with Frappe user defaults, so it follows the person across devices without a new doctype.
+- Activity is read from `GP Moderation Log`, using the same Community scope as History.
+
+## Moderation inbox and decision history — December 2, 2026
+
+Confirmed by Jeesha; not yet reviewed by Ebrahim:
+- Approvals and Reports merge into one Needs review section with an Approvals / Reports switch. It lists pending items only. Sort and Approval settings sit at the right of the switch row.
+- Needs review keeps the page width cap. A row opens the review in the existing dialog. Deciding moves to the next pending item.
+- Rejecting a submission needs feedback for the author. Approving does not.
+- The report decision is a dropdown with a one-line description per option. On an automatically hidden post, Dismiss reads "Dismiss and restore".
+- Reports can be selected in bulk by clicking the avatar strip. Once anything is selected, clicking a row selects it too. Approvals get bulk selection later.
+- Removed content, Community bans and Watched words merge into one Removed & banned section with Removed posts, Banned members and Watched words tabs. A Show dropdown picks Discussions or Replies for removed posts. Adding a watched word opens a dialog.
+- The Community picker moves from the sidebar to the top right of the page header.
+- History keeps every decision that used to live in the Approved, Rejected, Withdrawn and Resolved tabs. It gets separate Approvals and Reports filters next to All, Discussions, Replies and Users.
+- A report decision that also hides, removes or restores the post is one History row, not two.
+- A History row for an approval or report decision opens the same read-only review the old Approved, Rejected, Withdrawn and Resolved tabs showed.
+- Moderators of more than one Community get All communities at the top of the Community picker. It works in Needs review and History only. Rows show their Community. Removed & banned, Approval settings, the auto-hide line and bulk report selection stay per Community, so they are hidden under All.
+- History phone layout shows its filters as a Show dropdown.
+
+Implementation notes:
+- Approval and report decisions are written to `GP Moderation Log` with new `submission` and `review` links and the actions Approve, Reject, Withdraw, Dismiss and Uphold. `GP Submission` and `GP Review` still hold the current state.
+- When a report decision already wrote a Hide, Delete Spam or Restore log, that log is tagged with the review instead of adding a second row.
+- The patch `backfill_decisions` writes logs for past decisions with their original moderator and time, and tags matching removal logs within ten seconds of a past report decision.
+- Decisions by other moderators light the History dot, because the dot uses the same scope as History.
+- `all_communities` on the queue, History and activity endpoints combines every Community the caller moderates. The frontend keeps `*` in the URL for it, because Community names are set by hand and no name is safe to reserve.
+

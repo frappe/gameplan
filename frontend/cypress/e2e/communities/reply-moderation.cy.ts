@@ -1,4 +1,5 @@
 import { resetData } from '../../support/seed'
+import { appSocket } from '../../support/realtime'
 
 describe('Reply moderation', () => {
   it('refreshes an open reader thread when another session hides or restores a reply', () => {
@@ -37,9 +38,7 @@ describe('Reply moderation', () => {
             body: method === 'hide' ? { reason: 'Spam' } : {},
           })
           // Dispatch to mounted listeners; this regression does not need a Socket.IO server.
-          cy.window().then((win) => {
-            const app = (win.document.querySelector('#app') as any).__vue_app__
-            const socket = app.config.globalProperties.$socket
+          appSocket().then((socket) => {
             const listeners = socket.listeners('new_activity')
             expect(listeners, 'mounted activity listeners').not.to.be.empty
             listeners.forEach((listener: (data: unknown) => void) =>
@@ -130,7 +129,7 @@ describe('Reply moderation', () => {
 
     cy.then(() => {
       reply().should('contain.text', 'Reply moderation browser sentinel')
-      reply().find('button[aria-label="Comment Options"]').click()
+      reply().find('button[aria-label="Comment options"]').click()
       cy.contains('[role="menuitem"]', 'Hide reply').click()
       cy.get('[role="menu"]').should('not.exist')
       cy.get('[role="dialog"] textarea').type('Spam')
@@ -148,7 +147,7 @@ describe('Reply moderation', () => {
 
       cy.switchUser('secondMember')
       cy.then(() => cy.visit(path))
-      reply().find('button[aria-label="Comment Options"]').click()
+      reply().find('button[aria-label="Comment options"]').click()
       cy.contains('[role="menuitem"]', 'Restore reply').click()
       cy.get('[role="menu"]').should('not.exist')
       cy.get('[role="dialog"]').contains('button', 'Restore reply').click()

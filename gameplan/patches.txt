@@ -62,3 +62,4 @@ gameplan.patches.backfill_activity_counts
 gameplan.gameplan.doctype.gp_bookmark.patches.add_discussion_index
 gameplan.gameplan.doctype.gp_reaction.patches.add_user_reactions_index
 gameplan.patches.store_single_defaults
+gameplan.gameplan.doctype.gp_moderation_log.patches.backfill_decisions

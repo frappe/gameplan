@@ -59,7 +59,7 @@ describe('Community moderation core', () => {
       cy.switchUser('member')
       cy.visit(path)
       cy.get('button[aria-label="Space actions"]').click()
-      cy.contains('[role="menuitem"]', /^Visibility$/).should('be.visible')
+      cy.contains('[role="menuitem"]', /^Manage access$/).should('be.visible')
       cy.contains('[role="menuitem"]', /^Archive$/).should('be.visible')
       cy.get('body').type('{esc}')
       cy.switchUser('admin')
@@ -74,7 +74,7 @@ describe('Community moderation core', () => {
       cy.contains('Secret thread').should('be.visible')
       cy.get('button[aria-label="Space actions"]').click()
       cy.contains('[role="menuitem"]', /^Copy link$/).should('be.visible')
-      cy.contains('[role="menuitem"]', /^Visibility$/).should('not.exist')
+      cy.contains('[role="menuitem"]', /^Manage access$/).should('not.exist')
       cy.contains('[role="menuitem"]', /^Archive$/).should('not.exist')
       cy.location('pathname').should('eq', path)
     })
@@ -125,11 +125,12 @@ describe('Community moderation core', () => {
       const path = `/g/community/${ids.community}/space/${ids.space}/discussion/${ids.discussion}/${ids.discussion_slug}`
       cy.switchUser('secondMember')
       cy.visit(path)
-      cy.selectDropdownOption('Discussion Options', 'Hide discussion')
+      cy.selectDropdownOption('Discussion options', 'Hide discussion')
       confirmRemoval('Hide discussion')
       cy.get('#moderation-sidebar').contains('Moderation').should('be.visible')
       cy.contains('Spam review').should('be.visible')
-      cy.contains('button', 'Preview').click()
+      cy.get('button[aria-label="More actions"]').first().click()
+      cy.contains('[role="menuitem"]', 'Preview original').click()
       cy.contains('Seed content').should('be.visible')
 
       cy.switchUser('member')
@@ -141,7 +142,7 @@ describe('Community moderation core', () => {
       cy.visit(`${moderationPath(ids.community!)}?tab=removed`)
       cy.contains('button', 'Restore').click()
       cy.get('[role="dialog"]').contains('button', 'Restore').click()
-      cy.contains('No removed content.').should('be.visible')
+      cy.contains(/No removed (discussions|replies)/).should('be.visible')
       cy.visit(path)
       cy.contains('Seed content').should('be.visible')
     })
@@ -160,7 +161,7 @@ describe('Community moderation core', () => {
         cy.visit(
           `/g/community/${ids.community}/space/${ids.space}/discussion/${ids.discussion}/${ids.discussion_slug}`,
         )
-        reply().find('button[aria-label="Comment Options"]').click()
+        reply().find('button[aria-label="Comment options"]').click()
         cy.contains('[role="menuitem"]', 'Delete spam').click()
         confirmRemoval('Delete spam')
         reply().should('not.exist')
@@ -171,14 +172,14 @@ describe('Community moderation core', () => {
         reply().should('not.exist')
         cy.switchUser('secondMember')
         cy.visit(`${moderationPath(ids.community!)}?tab=removed`)
-        cy.contains('[role="combobox"]', 'Discussions').click()
-        cy.contains('[role="option"]', 'Replies').click()
-        cy.contains('Spam removed').should('be.visible')
-        cy.contains('button', 'Preview').click()
+        cy.contains('[role="radio"]', 'Replies').click()
+        cy.contains('[data-testid="moderation-row"]', 'Spam').should('be.visible')
+        cy.get('button[aria-label="More actions"]').first().click()
+        cy.contains('[role="menuitem"]', 'Preview original').click()
         cy.contains('Spam reply sentinel').should('be.visible')
         cy.contains('button', 'Restore').click()
         cy.get('[role="dialog"]').contains('button', 'Restore').click()
-        cy.contains('No removed content.').should('be.visible')
+        cy.contains(/No removed (discussions|replies)/).should('be.visible')
         cy.switchUser('member')
         cy.visit(
           `/g/community/${ids.community}/space/${ids.space}/discussion/${ids.discussion}/${ids.discussion_slug}`,
@@ -201,7 +202,7 @@ describe('Community moderation core', () => {
       cy.visit(`/g/community/${community}/new-discussion?spaceId=${ids.spaces![0]}`)
       cy.get('textarea[placeholder="Title"]').type('Draft in a banned Community')
       cy.contains('button', 'Publish').should('be.disabled')
-      cy.contains('button[aria-haspopup="listbox"]', 'Select Space').filter(':visible').click()
+      cy.contains('button[aria-haspopup="listbox"]', 'Select space').filter(':visible').click()
       cy.contains('[role="option"]', 'Alpha Space').should('not.exist')
       cy.contains('[role="option"]', 'Beta Space').click()
       cy.contains('button', 'Publish').should('not.be.disabled')
@@ -217,10 +218,10 @@ describe('Community moderation core', () => {
       cy.intercept('POST', '**/gameplan.moderation.ban_candidates', (req) => {
         if (req.body.query === 'Member') req.alias = 'memberCandidates'
       })
-      cy.get('input[placeholder="Name or email"]').type('Member')
+      cy.get('input[placeholder="Find a member to ban"]').type('Member')
       cy.wait('@memberCandidates').its('response.statusCode').should('eq', 200)
       cy.contains('[role="option"]', 'Member').click()
-      cy.contains('button', 'Ban from Community').click()
+      cy.contains('button', /^Ban$/).click()
       confirmRemoval('Save restriction')
       cy.contains('button', 'Lift ban').should('be.visible')
 
@@ -229,7 +230,7 @@ describe('Community moderation core', () => {
         `/g/community/${ids.community}/space/${ids.space}/discussion/${ids.discussion}/${ids.discussion_slug}`,
       )
       cy.contains('Seed content').should('be.visible')
-      cy.contains('You are banned from participating').should('be.visible')
+      cy.contains('You cannot participate in this Community').should('be.visible')
       cy.contains('button', 'Add a comment').should('not.exist')
       cy.visit(`/g/community/${ids.community}/space/${ids.space}/discussions`)
       cy.contains('Welcome thread').should('be.visible')
@@ -262,7 +263,7 @@ describe('Community moderation core', () => {
       cy.contains('button', 'Lift ban').click()
       cy.get('[role="dialog"]').find('textarea').type('Appeal accepted')
       cy.get('[role="dialog"]').contains('button', 'Lift restriction').click()
-      cy.contains('No active Community bans.').should('be.visible')
+      cy.contains('No active bans').should('be.visible')
       cy.switchUser('member')
       cy.visit(
         `/g/community/${ids.community}/space/${ids.space}/discussion/${ids.discussion}/${ids.discussion_slug}`,

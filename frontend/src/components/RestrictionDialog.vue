@@ -1,55 +1,55 @@
 <template>
   <Dialog v-model:open="open" :title="title" :dismissible="!saving">
-    <p class="mb-4 text-base text-ink-gray-6">
-      {{ user.full_name || user.user }} ·
-      {{
-        community
-          ? 'Participation in this Community'
-          : 'Entire Frappe site, including all installed apps and API access'
-      }}
-    </p>
-    <Select
-      v-if="!lifting"
-      v-model="duration"
-      label="Duration"
-      :options="durations"
-      :disabled="saving"
-    />
-    <DateTimePicker
-      v-if="!lifting && duration === 'custom'"
-      v-model="custom"
-      class="mt-3"
-      label="Expires at"
-      :disabled="saving"
-    />
-    <p v-if="!lifting" class="mt-2 text-p-sm text-ink-gray-6">
-      Times shown in {{ timezone }}. One day means 24 hours.
-      <span v-if="user.expires_at">Current expiry: {{ expiryLabel(user.expires_at) }}.</span>
-    </p>
-    <p v-if="!lifting && duration === 'custom' && custom" class="mt-2 text-p-sm text-ink-gray-6">
-      Selected expiry: {{ dayjsLocal(custom).format('D MMM YYYY, h:mm A [UTC]Z') }}
-    </p>
-    <Textarea
-      v-model="reason"
-      class="mt-4"
-      label="Reason (shared with this person)"
-      :maxlength="500"
-      :disabled="saving"
-      required
-    />
-    <ErrorMessage
-      v-if="error"
-      class="mt-3"
-      :message="extractServerMessage(error) || 'Could not update the restriction'"
-    />
+    <div class="flex flex-col gap-5">
+      <slot name="person" />
+      <p v-if="user.user && !$slots.person" class="text-base text-ink-gray-6">
+        {{ user.full_name || user.user }}
+      </p>
+      <Select
+        v-if="!community && !lifting"
+        v-model="kind"
+        label="Restriction"
+        :description="kind === 'Silence' ? 'Can read, but can\'t post' : 'Can\'t sign in at all'"
+        :options="[
+          { label: 'Silence', value: 'Silence' },
+          { label: 'Suspend', value: 'Suspend' },
+        ]"
+        :disabled="saving"
+      />
+      <div v-if="!lifting" class="flex flex-col gap-3">
+        <Select v-model="duration" label="Duration" :options="durations" :disabled="saving" />
+        <p v-if="user.expires_at && duration === 'keep'" class="text-p-sm text-ink-gray-6">
+          Ends {{ expiryLabel(user.expires_at) }}
+        </p>
+        <template v-if="duration === 'custom'">
+          <DateTimePicker v-model="custom" label="Ends at" :disabled="saving" />
+          <p class="text-p-sm text-ink-gray-6">Times are in {{ timezone }}</p>
+        </template>
+      </div>
+      <Textarea
+        v-model="reason"
+        label="Reason (shared with this person)"
+        :maxlength="500"
+        :disabled="saving"
+        required
+        :autofocus="lifting"
+        @keydown.enter.exact="lifting && submitOnEnter($event)"
+      />
+      <Checkbox
+        v-if="!lifting"
+        v-model="cleanup"
+        label="Also remove all their posts"
+        :disabled="saving"
+      />
+      <ErrorMessage
+        v-if="error"
+        :message="extractServerMessage(error) || 'Could not update the restriction'"
+      />
+    </div>
     <template #actions>
-      <Button
-        variant="solid"
-        :loading="saving"
-        :disabled="!reason.trim() || (!lifting && duration === 'custom' && !custom)"
-        @click="save"
-        >{{ lifting ? 'Lift restriction' : 'Save restriction' }}</Button
-      >
+      <Button variant="solid" :loading="saving" :disabled="!canSave" @click="save">{{
+        lifting ? 'Lift restriction' : 'Save restriction'
+      }}</Button>
     </template>
   </Dialog>
 </template>
@@ -57,6 +57,7 @@
 import { computed, ref } from 'vue'
 import {
   Button,
+  Checkbox,
   DateTimePicker,
   Dialog,
   ErrorMessage,
@@ -68,13 +69,20 @@ import {
   toast,
 } from 'frappe-ui'
 import { extractServerMessage } from '@/utils'
-import { expiryLabel, type RestrictionUser } from '@/data/restrictions'
+import {
+  durationPresets,
+  expiryLabel,
+  startCleanup,
+  type RestrictionUser,
+} from '@/data/restrictions'
 const props = defineProps<{ user: RestrictionUser; community?: string; lifting?: boolean }>()
 const open = defineModel<boolean>('open')
 const emit = defineEmits<{ saved: [] }>()
 const duration = ref(props.user.modified ? 'keep' : '0')
 const custom = ref('')
 const reason = ref('')
+const kind = ref(props.user.kind || 'Silence')
+const cleanup = ref(false)
 const saving = ref(false)
 const error = ref<unknown>(null)
 const timezone = getConfig('localTimezone') || Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -83,17 +91,23 @@ const title = computed(() =>
     ? 'Lift restriction'
     : props.community
       ? 'Community ban'
-      : 'Suspend account across this site',
+      : 'Restrict account across this site',
 )
 const durations = [
   ...(props.user.modified ? [{ label: 'Keep current expiry', value: 'keep' }] : []),
   { label: 'Until manually lifted', value: '0' },
-  { label: '1 hour', value: '3600' },
-  { label: '1 day', value: '86400' },
-  { label: '1 week', value: '604800' },
-  { label: '30 days', value: '2592000' },
-  { label: 'Custom date and time', value: 'custom' },
+  ...durationPresets,
 ]
+const canSave = computed(
+  () =>
+    Boolean(props.user.user && reason.value.trim()) &&
+    !(!props.lifting && duration.value === 'custom' && !custom.value),
+)
+function submitOnEnter(event: KeyboardEvent) {
+  if (event.isComposing) return
+  event.preventDefault()
+  if (canSave.value && !saving.value) save()
+}
 async function save() {
   saving.value = true
   error.value = null
@@ -104,6 +118,7 @@ async function save() {
       enabled: props.lifting ? 0 : 1,
       reason: reason.value,
       expected_modified: props.user.modified || '',
+      ...(props.community || props.lifting ? {} : { kind: kind.value }),
       ...(duration.value === 'custom'
         ? { expires_at: dayjsLocal(custom.value).toISOString() }
         : duration.value === 'keep'
@@ -111,6 +126,7 @@ async function save() {
           : { duration_seconds: Number(duration.value) }),
     })
     toast.success('Restriction updated')
+    if (cleanup.value) await startCleanup(props.user.user, reason.value, props.community)
     emit('saved')
     open.value = false
   } catch (e) {

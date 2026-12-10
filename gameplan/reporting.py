@@ -8,8 +8,8 @@ from frappe.utils import now_datetime
 
 import gameplan
 from gameplan.action_limits import record as record_action
-from gameplan.community_bans import can_moderate_community, require_participation
-from gameplan.mixins.moderation import parent_discussion
+from gameplan.community_bans import can_moderate_community, moderation_scope, require_participation
+from gameplan.mixins.moderation import is_removed, parent_discussion
 from gameplan.paging import page_start
 from gameplan.permissions import (
 	apply_accessible_project_filter,
@@ -91,6 +91,10 @@ def submit(doctype: str, name: str, reason: str, note: str = ""):
 		.insert(ignore_permissions=True)
 		.name
 	)
+	from gameplan import auto_hide
+
+	community = frappe.db.get_value("GP Project", project, "team")
+	weight = auto_hide.report_weight(community, reason)
 	# A locked existing review can be newer than MariaDB's read snapshot.
 	report = frappe.get_doc(
 		doctype="GP Report",
@@ -99,26 +103,23 @@ def submit(doctype: str, name: str, reason: str, note: str = ""):
 		note=note,
 		reported_title=doc.get("title"),
 		reported_content=doc.content,
+		weight=weight,
 	).insert(ignore_permissions=True, ignore_links=bool(pending))
 	frappe.db.sql(
 		"""
 		UPDATE `tabGP Review`
-		SET `report_count` = `report_count` + 1, `last_reported_at` = %s
+		SET `report_count` = `report_count` + 1, `report_weight` = `report_weight` + %s,
+			`last_reported_at` = %s
 		WHERE `name` = %s
 		""",
-		(report.creation, review),
+		(weight, report.creation, review),
 	)
+	if weight:
+		auto_hide.check(review, doc, community)
 	return {"name": report.name}
 
 
-@frappe.whitelist(methods=["GET", "POST"])
-def queue(community: str, status: str = "Pending", start: int = 0, sort_by: str = "recent"):
-	if not can_moderate_community(community):
-		frappe.throw("Only Community moderators can review reports", frappe.PermissionError)
-	if status not in ("Pending", "Resolved"):
-		frappe.throw("Unsupported review status")
-	if sort_by not in ("recent", "most_reported"):
-		frappe.throw("Unsupported report sort")
+def community_reviews(community):
 	Project, Discussion, Comment, Review = [
 		frappe.qb.DocType(dt) for dt in ("GP Project", "GP Discussion", "GP Comment", "GP Review")
 	]
@@ -131,12 +132,31 @@ def queue(community: str, status: str = "Pending", start: int = 0, sort_by: str 
 		.select(Comment.name)
 		.where((Comment.reference_doctype == "GP Discussion") & Comment.reference_name.isin(discussions))
 	)
-	visible = Criterion.any(
+	return Criterion.any(
 		[
 			(Review.reference_doctype == "GP Discussion") & Review.reference_name.isin(discussions),
 			(Review.reference_doctype == "GP Comment") & Review.reference_name.isin(replies),
 		]
 	)
+
+
+@frappe.whitelist(methods=["GET", "POST"])
+def queue(
+	community: str = "",
+	status: str = "Pending",
+	start: int = 0,
+	sort_by: str = "recent",
+	all_communities: int = 0,
+):
+	communities = moderation_scope(community, all_communities, "Only Community moderators can review reports")
+	if status not in ("Pending", "Resolved"):
+		frappe.throw("Unsupported review status")
+	if sort_by not in ("recent", "most_reported"):
+		frappe.throw("Unsupported report sort")
+	Project, Discussion, Comment, Review = [
+		frappe.qb.DocType(dt) for dt in ("GP Project", "GP Discussion", "GP Comment", "GP Review")
+	]
+	visible = Criterion.any(community_reviews(name) for name in communities)
 	rows_query = (
 		frappe.qb.from_(Review)
 		.select(
@@ -146,6 +166,8 @@ def queue(community: str, status: str = "Pending", start: int = 0, sort_by: str 
 			Review.status,
 			Review.report_count,
 			Review.last_reported_at,
+			Review.report_weight,
+			Review.auto_hidden,
 			Review.decision,
 			Review.decided_by,
 			Review.decided_at,
@@ -153,6 +175,9 @@ def queue(community: str, status: str = "Pending", start: int = 0, sort_by: str 
 		)
 		.where(visible & (Review.status == status))
 	)
+	if status == "Pending":
+		# Posts hidden automatically wait for a moderator, so they come first (D89).
+		rows_query = rows_query.orderby(Review.auto_hidden, order=frappe.qb.desc)
 	if sort_by == "most_reported":
 		rows_query = rows_query.orderby(Review.report_count, order=frappe.qb.desc)
 	rows = (
@@ -180,33 +205,66 @@ def queue(community: str, status: str = "Pending", start: int = 0, sort_by: str 
 			)
 	comment_names = {row.reference_name for row in rows if row.reference_doctype == "GP Comment"}
 	comment_discussions = {}
+	authors = {}
 	if comment_names:
 		comments = (
 			frappe.qb.from_(Comment)
-			.select(Comment.name, Comment.reference_name)
+			.select(Comment.name, Comment.reference_name, Comment.owner)
 			.where(Comment.name.isin(comment_names))
 		).run(as_dict=True)
-		comment_discussions = {comment.name: comment.reference_name for comment in comments}
+		comment_discussions = {str(comment.name): str(comment.reference_name) for comment in comments}
+		authors.update({("GP Comment", str(comment.name)): comment.owner for comment in comments})
 	discussion_names = {row.reference_name for row in rows if row.reference_doctype == "GP Discussion"} | set(
 		comment_discussions.values()
 	)
-	discussion_titles = {}
+	discussion_titles, discussion_projects = {}, {}
 	if discussion_names:
 		titles = (
 			frappe.qb.from_(Discussion)
-			.select(Discussion.name, Discussion.title)
+			.select(
+				Discussion.name,
+				Discussion.title,
+				Discussion.owner,
+				Discussion.project,
+				Discussion.hidden_at,
+				Discussion.spam_removed_at,
+			)
 			.where(Discussion.name.isin(discussion_names))
 		).run(as_dict=True)
 		discussion_titles = {str(discussion.name): discussion.title for discussion in titles}
+		discussion_projects = {str(discussion.name): discussion.project for discussion in titles}
+		discussion_titles.update(removed_titles([str(row.name) for row in titles if is_removed(row)]))
+		authors.update({("GP Discussion", str(discussion.name)): discussion.owner for discussion in titles})
 	for row in rows:
 		discussion = (
 			row.reference_name
 			if row.reference_doctype == "GP Discussion"
-			else comment_discussions.get(row.reference_name)
+			else comment_discussions.get(str(row.reference_name))
 		)
 		row["discussion_title"] = discussion_titles.get(discussion, "")
+		row["author"] = authors.get((row.reference_doctype, str(row.reference_name)))
 		row["report_reasons"] = report_reasons.get(row.name, [])
+		row["project"] = discussion_projects.get(discussion)
+	add_communities(rows)
 	return {"items": rows, "has_more": has_more}
+
+
+def project_teams(projects):
+	projects = [str(project) for project in projects if project]
+	if not projects:
+		return {}
+	return {
+		str(name): team
+		for name, team in frappe.get_all(
+			"GP Project", {"name": ["in", projects]}, ["name", "team"], as_list=True
+		)
+	}
+
+
+def add_communities(rows):
+	teams = project_teams({row.get("project") for row in rows})
+	for row in rows:
+		row["community"] = teams.get(str(row.pop("project", None)))
 
 
 @frappe.whitelist(methods=["GET", "POST"])
@@ -216,10 +274,10 @@ def detail(community: str, review: str, start: int = 0, report: str = ""):
 	reports = frappe.get_all(
 		"GP Report",
 		filters={"review": review.name},
-		fields=["name", "owner", "creation", "reason", "note", "automatic_rule"],
+		fields=["name", "owner", "creation", "reason", "note", "automatic_rule", "weight"],
 		order_by="creation asc, name asc",
 		limit_start=page_start(start),
-		limit_page_length=41,
+		limit_page_length=40,
 	)
 	evidence = (
 		frappe.db.get_value(
@@ -234,23 +292,43 @@ def detail(community: str, review: str, start: int = 0, report: str = ""):
 	if report and not evidence:
 		frappe.throw("Report does not belong to this review", frappe.PermissionError)
 	polls = review_polls(doc)
+	# Moderators review what the members reported, not the placeholder that replaced it.
+	shown = doc._original_content() if doc.get("auto_hidden") else doc
+	from gameplan.auto_hide import is_active, settings
+
+	discussion = str(parent_discussion(doc))
+
 	return {
 		"review": {
 			field: review.get(field)
-			for field in ("name", "status", "decision", "decision_note", "decided_by", "decided_at")
+			for field in (
+				"name",
+				"status",
+				"decision",
+				"decision_note",
+				"decided_by",
+				"decided_at",
+				"report_count",
+				"report_weight",
+				"auto_hidden",
+			)
 		},
+		"auto_hide": {"active": is_active(community), "threshold": settings(community).threshold},
 		"current": {
-			"title": doc.get("title"),
-			"content": doc.content,
+			"doctype": doc.doctype,
+			"discussion_title": shown.get("title")
+			or frappe.db.get_value("GP Discussion", discussion, "title"),
+			"title": shown.get("title"),
+			"content": shown.content,
+			"auto_hidden": doc.get("auto_hidden"),
 			"version": version(doc, polls),
 			"owner": doc.owner,
-			"discussion": str(parent_discussion(doc)),
+			"discussion": discussion,
 			"project": str(get_content_project(doc)),
 		},
-		"reports": reports[:40],
+		"reports": reports,
 		"evidence": evidence,
 		"polls": [poll.as_dict() for poll in polls],
-		"has_more": len(reports) > 40,
 	}
 
 
@@ -261,22 +339,26 @@ def resolve(
 	decision: str,
 	note: str,
 	expected_version: str,
-	require_visible: bool = False,
 ):
 	review, doc = review_target(community, review)
 	if review.status != "Pending":
 		frappe.throw("This review was already resolved. Refresh the queue.", frappe.TimestampMismatchError)
-	if require_visible:
-		check_visible(doc)
 	if expected_version != version(doc):
 		frappe.throw(
 			"This post changed. Refresh and review its current content.", frappe.TimestampMismatchError
 		)
 	if decision not in DECISIONS:
 		frappe.throw("Choose a review decision")
-	note = checked_note(note, required=True)
-	if decision in ("Hide", "Delete Spam"):
-		getattr(doc, "hide" if decision == "Hide" else "delete_spam")(note)
+	note = checked_note(note, required=False)
+	removal_reason = note or "Reported"
+	last_log = latest_log(doc)
+	if doc.get("auto_hidden"):
+		from gameplan.auto_hide import resolve as resolve_auto_hidden
+
+		resolve_auto_hidden(doc, decision, note if decision == "Dismiss" else removal_reason)
+	elif decision in ("Hide", "Delete Spam"):
+		getattr(doc, "hide" if decision == "Hide" else "delete_spam")(removal_reason)
+	log_decision(doc, review.name, decision, note, last_log, community)
 	review.db_set(
 		{
 			"status": "Resolved",
@@ -286,6 +368,53 @@ def resolve(
 			"decided_at": now_datetime(),
 		}
 	)
+
+
+def latest_log(doc):
+	logs = frappe.get_all(
+		"GP Moderation Log",
+		filters=doc._log_filters(),
+		order_by="creation desc, name desc",
+		limit=1,
+		pluck="name",
+	)
+	return logs[0] if logs else None
+
+
+def log_decision(doc, review, decision, note, previous_log, community):
+	current = latest_log(doc)
+	if current and current != previous_log:
+		frappe.db.set_value("GP Moderation Log", current, "review", review, update_modified=False)
+		return current
+	return (
+		frappe.get_doc(
+			doctype="GP Moderation Log",
+			**doc._log_filters(),
+			action=decision,
+			review=review,
+			community=community,
+			reason=note,
+		)
+		.insert(ignore_permissions=True)
+		.name
+	)
+
+
+def removed_titles(discussions):
+	"""Original titles of removed discussions, so moderators can tell them apart in the queue."""
+	if not discussions:
+		return {}
+	from gameplan.mixins.moderation import REMOVAL_ACTIONS
+	from gameplan.moderation_logs import latest_logs
+
+	Log = frappe.qb.DocType("GP Moderation Log")
+	logs = (
+		latest_logs(["discussion"], REMOVAL_ACTIONS)
+		.select(Log.discussion, Log.title)
+		.where(Log.discussion.isin(discussions))
+		.run(as_dict=True)
+	)
+	return {log.discussion: log.title for log in logs if log.title}
 
 
 def target(doctype, name, *, for_update=True):
@@ -397,10 +526,3 @@ def checked_note(note, required):
 	if not isinstance(note, str) or len(note) > 500 or (required and not note.strip()):
 		frappe.throw("Enter a note of at most 500 characters")
 	return note.strip()
-
-
-def check_visible(doc):
-	from gameplan.mixins.moderation import discussion_is_removed, is_removed
-
-	if doc.get("deleted_at") or is_removed(doc) or discussion_is_removed(parent_discussion(doc)):
-		frappe.throw("This content was removed. Review it individually.", frappe.TimestampMismatchError)

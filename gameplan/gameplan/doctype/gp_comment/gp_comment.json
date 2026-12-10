@@ -14,6 +14,7 @@
   "hidden_at",
   "highlighted_by",
   "highlighted_at",
+  "auto_hidden",
   "tags",
   "spam_removed_at"
  ],
@@ -75,6 +76,13 @@
    "fieldname": "spam_removed_at",
    "fieldtype": "Datetime",
    "label": "Spam Removed At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "auto_hidden",
+   "fieldtype": "Check",
+   "label": "Hidden Automatically",
+   "default": "0",
    "read_only": 1
   }
  ],
