@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.client import get_count
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 import gameplan
 from gameplan.www.g import (
@@ -23,7 +23,7 @@ from gameplan.www.g import (
 )
 
 
-class TestAppVersion(FrappeTestCase):
+class TestAppVersion(IntegrationTestCase):
 	def setUp(self):
 		super().setUp()
 		frappe.cache.delete_value(APP_VERSION_CACHE_KEY)

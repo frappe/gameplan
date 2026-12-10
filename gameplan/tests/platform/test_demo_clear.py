@@ -6,14 +6,14 @@
 from unittest.mock import patch
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from gameplan.badges import catalog
 from gameplan.demo import demo
 from gameplan.trust_levels import config
 
 
-class TestDemoClear(FrappeTestCase):
+class TestDemoClear(IntegrationTestCase):
 	def setUp(self):
 		catalog.sync()
 

@@ -1,7 +1,7 @@
 import threading
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from gameplan.approval_policy import set_policy
 from gameplan.approvals import submit
@@ -10,7 +10,7 @@ from gameplan.tests.fixtures import create_community, create_member, create_spac
 from gameplan.tests.search_isolation import guard_real_index
 
 
-class TestPostingLimitsConcurrency(FrappeTestCase):
+class TestPostingLimitsConcurrency(IntegrationTestCase):
 	def test_simultaneous_public_and_pending_submissions_share_one_allowance(self):
 		if frappe.db.db_type != "mariadb":
 			self.skipTest("Tests MariaDB row locks")

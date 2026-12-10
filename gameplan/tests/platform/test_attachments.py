@@ -10,14 +10,14 @@ into GP Discussion / GP Comment / GP Page / GP User Profile.
 import os
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from gameplan.patches.attach_profile_bento_card_images import execute as attach_bento_card_images
 from gameplan.patches.backfill_private_file_attachments import execute as backfill_attachments
 from gameplan.utils import extract_file_references, extract_file_urls
 
 
-class TestExtractFileUrls(FrappeTestCase):
+class TestExtractFileUrls(IntegrationTestCase):
 	def test_returns_local_file_paths(self):
 		html = '<p>x</p><img src="/files/a.png"><a href="/private/files/b.pdf">b</a>'
 		self.assertEqual(sorted(extract_file_urls(html)), ["/files/a.png", "/private/files/b.pdf"])
@@ -58,7 +58,7 @@ class TestExtractFileUrls(FrappeTestCase):
 		self.assertEqual(extract_file_urls(None), [])
 
 
-class TestContentAttachments(FrappeTestCase):
+class TestContentAttachments(IntegrationTestCase):
 	def setUp(self):
 		self.member_a = _ensure_member("member_a_sec206@example.com")
 		self.member_b = _ensure_member("member_b_sec206@example.com")
@@ -411,7 +411,7 @@ class TestContentAttachments(FrappeTestCase):
 		self.assertEqual(str(row.attached_to_name), str(discussion_name))
 
 
-class TestBentoCardImageAttachments(FrappeTestCase):
+class TestBentoCardImageAttachments(IntegrationTestCase):
 	"""`GP Profile Bento Card` is a child table, and Frappe's attach_files_to_document
 	only walks Attach fields declared on the parent doctype's meta. A card image was
 	therefore never attached to anything, and an unattached private File falls through
