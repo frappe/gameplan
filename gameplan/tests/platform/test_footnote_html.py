@@ -12,7 +12,7 @@ new, empty one on the next edit.
 """
 
 import frappe
-from frappe.tests import IntegrationTestCase
+from frappe.tests import UnitTestCase
 
 from gameplan.tests.base import GameplanTestCase
 from gameplan.tests.fixtures import create_comment, create_community, create_discussion, create_space
@@ -28,7 +28,7 @@ FOOTNOTES = (
 )
 
 
-class TestFootnoteSanitization(IntegrationTestCase):
+class TestFootnoteSanitization(UnitTestCase):
 	def test_footnotes_survive_unchanged(self):
 		self.assertEqual(sanitize_content(FOOTNOTES), FOOTNOTES)
 

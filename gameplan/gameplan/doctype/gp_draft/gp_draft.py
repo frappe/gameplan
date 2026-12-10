@@ -30,12 +30,18 @@ class GPDraft(Document):
 			return
 		if not isinstance(name, str) or not CLIENT_NAME.fullmatch(name):
 			frappe.throw(_("Invalid draft name"), frappe.ValidationError)
-		if frappe.db.exists("Deleted Document", {"deleted_doctype": self.doctype, "deleted_name": name}):
+		if frappe.db.exists("GP Deleted Draft", name):
 			frappe.throw(_("This draft was deleted"), frappe.DoesNotExistError)
 
 	def autoname(self):
 		if name := getattr(self, "_client_name", None):
 			self.name = name
+
+	def on_trash(self):
+		# Remember the name, so a stale tab or device cannot create this draft again.
+		frappe.get_doc({"doctype": "GP Deleted Draft", "name": self.name}).insert(
+			ignore_permissions=True, ignore_if_duplicate=True
+		)
 
 	def before_save(self):
 		from gameplan.utils.sanitizer import sanitize_content
@@ -155,8 +161,7 @@ def _keep_newest_singleton(filters: dict) -> str | None:
 	the surviving name, or None."""
 	names = frappe.get_all("GP Draft", filters=filters, order_by="modified desc", pluck="name")
 	for stale in names[1:]:
-		# Keep the deletion record so an offline device cannot recreate this name.
-		frappe.delete_doc("GP Draft", stale, ignore_permissions=False)
+		frappe.delete_doc("GP Draft", stale, ignore_permissions=False, delete_permanently=True)
 	return names[0] if names else None
 
 
@@ -439,8 +444,3 @@ def remove_query_params_from_images(content):
 	# presence of fid=<name> in the image url prevents the image from being displayed
 	pattern = r'(src="[^"]+)\?[^"]*(")'
 	return re.sub(pattern, r"\1\2", content)
-
-
-def on_doctype_update():
-	# autoname looks names up in Deleted Document, which Frappe does not index.
-	frappe.db.add_index("Deleted Document", ["deleted_doctype", "deleted_name"])

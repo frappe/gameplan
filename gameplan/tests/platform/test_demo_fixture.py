@@ -15,7 +15,7 @@ import tempfile
 from unittest.mock import patch
 
 import frappe
-from frappe.tests import IntegrationTestCase
+from frappe.tests import UnitTestCase
 
 from gameplan.demo.demo import FIXTURE_DIR, generate
 from gameplan.demo.seeder import Seeder
@@ -33,7 +33,7 @@ def _handled_event_types() -> set[str]:
 	return {name[len(prefix) :] for name in dir(Seeder) if name.startswith(prefix)}
 
 
-class TestDemoFixtureContract(IntegrationTestCase):
+class TestDemoFixtureContract(UnitTestCase):
 	def test_every_fixture_event_type_has_a_seeder_handler(self):
 		orphans = sorted(_fixture_event_types() - _handled_event_types())
 
@@ -58,7 +58,7 @@ class TestDemoFixtureContract(IntegrationTestCase):
 		self.assertEqual(Seeder.validate_events(EVENTS_PATH), [])
 
 
-class TestDemoFixtureValidation(IntegrationTestCase):
+class TestDemoFixtureValidation(UnitTestCase):
 	"""``Seeder.validate_events`` is the guard that keeps a bad fixture from wiping a site."""
 
 	def test_an_unknown_event_type_is_reported(self):

@@ -10,14 +10,14 @@ into GP Discussion / GP Comment / GP Page / GP User Profile.
 import os
 
 import frappe
-from frappe.tests import IntegrationTestCase
+from frappe.tests import IntegrationTestCase, UnitTestCase
 
 from gameplan.patches.attach_profile_bento_card_images import execute as attach_bento_card_images
 from gameplan.patches.backfill_private_file_attachments import execute as backfill_attachments
 from gameplan.utils import extract_file_references, extract_file_urls
 
 
-class TestExtractFileUrls(IntegrationTestCase):
+class TestExtractFileUrls(UnitTestCase):
 	def test_returns_local_file_paths(self):
 		html = '<p>x</p><img src="/files/a.png"><a href="/private/files/b.pdf">b</a>'
 		self.assertEqual(sorted(extract_file_urls(html)), ["/files/a.png", "/private/files/b.pdf"])

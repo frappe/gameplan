@@ -22,7 +22,7 @@ import pathlib
 
 import frappe
 from frappe.auth import CookieManager, LoginManager
-from frappe.tests import IntegrationTestCase
+from frappe.tests import UnitTestCase
 from frappe.tests.test_api import FrappeAPITestCase
 from frappe.utils import get_test_client, set_request, sha256_hash, today
 
@@ -205,7 +205,7 @@ def discover_whitelisted_endpoints() -> dict[str, object]:
 	return endpoints
 
 
-class TestWhitelistedEndpointHttpMethods(IntegrationTestCase):
+class TestWhitelistedEndpointHttpMethods(UnitTestCase):
 	"""Every whitelisted endpoint must be POST-only unless it is an allowlisted read."""
 
 	def setUp(self):
