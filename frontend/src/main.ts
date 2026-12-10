@@ -14,12 +14,13 @@ import App from './App.vue'
 import './index.css'
 import { getPlatform } from './utils'
 import { useUser, users } from './data/users'
-import { isSessionUser, session } from './data/session'
+import { finishPendingLogout, isSessionUser, LOGGED_OUT_OFFLINE, session } from './data/session'
 import { initSocket } from './socket'
 import { installErrorReporting } from './utils/errorReporting'
 import { clearCachesOnUserSwitch, setupOfflineSupport } from './offline'
 import { setupOfflineDownloads } from './data/offlineDownloads'
 import CleanupFailure from './components/CleanupFailure.vue'
+import PendingLogout from './components/PendingLogout.vue'
 
 // Not FormControl: it imports every input frappe-ui has (date, time, combobox,
 // multi-select), so registering it here put all of them in the first download.
@@ -72,8 +73,24 @@ function setupApp() {
   setConfig('maxFileSize', window.max_file_size ? Number(window.max_file_size) : null)
   // A switched user's data goes before the first component can read it. If it could not be
   // cleared, this browser still holds the previous account's content, so nothing is shown.
-  clearCachesOnUserSwitch().then((safe) => (safe ? mountApp() : showCleanupFailure()))
+  // A logout that began offline finishes before anything of the account shows.
+  finishPendingLogout().then((pending) => {
+    if (pending) return showPendingLogout()
+    clearCachesOnUserSwitch().then((safe) => (safe ? mountApp() : showCleanupFailure()))
+  })
 }
+
+/** Shown while a logout begun offline waits for the server. It reloads once it can reach it. */
+function showPendingLogout() {
+  if (!document.getElementById('app')) return
+  createApp(PendingLogout).mount('#app')
+}
+
+// The account's data is gone from storage; unmounting drops what is still in memory.
+window.addEventListener(LOGGED_OUT_OFFLINE, () => {
+  app.unmount()
+  showPendingLogout()
+})
 
 /**
  * Isolated recovery UI using Frappe UI, because the main app must not mount: another account's
