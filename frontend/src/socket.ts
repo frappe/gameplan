@@ -1,5 +1,6 @@
 import type { Socket } from 'socket.io-client'
 import { watch } from 'vue'
+import type { DirectMessage } from '@/data/messages'
 import { isOnline, onReconnect } from '@/data/online'
 import { socketio_port } from '../../../../sites/common_site_config.json'
 
@@ -39,13 +40,13 @@ export type GameplanSocketEvents = {
   'gameplan:restrictions_changed': void
   'gameplan:message_received': {
     conversation: string
-    message: SocketDirectMessage
+    message: DirectMessage
     unread_conversations: number
   }
   'gameplan:messages_read': { conversation: string | null; unread_conversations: number }
   'gameplan:messages_seen': { conversation: string } & ReadCursor
   'gameplan:conversation_cleared': { conversation: string; unread_conversations: number }
-  'gameplan:message_updated': { conversation: string; message: SocketDirectMessage }
+  'gameplan:message_updated': { conversation: string; message: DirectMessage }
   'gameplan:conversation_muted': {
     conversation: string
     muted: 0 | 1
@@ -57,18 +58,6 @@ export interface ReadCursor {
   user: string
   message: number
   at: string | null
-}
-
-interface SocketDirectMessage {
-  name: number
-  owner: string
-  content: string
-  creation: string
-  edited_at: string | null
-  deleted_at: string | null
-  reply_to: number | null
-  reply: { name: number; owner: string; snippet: string; deleted: boolean } | null
-  reactions: Record<string, string[]>
 }
 
 type SocketEventName = keyof GameplanSocketEvents

@@ -10,7 +10,7 @@ export function conversationActions(row: Conversation, router: Router) {
       icon: row.muted ? 'lucide-bell' : 'lucide-bell-off',
       onClick: () => toggleMuted(row),
     },
-    ...(row.is_group || row.people.length !== 1 ? [] : [blockAction(row.people[0])]),
+    ...(row.people[0] ? [blockAction(row.people[0])] : []),
     {
       label: 'Delete chat',
       icon: 'lucide-trash-2',
@@ -33,7 +33,7 @@ function confirmBlock(user: string) {
   const name = useUser(user).full_name
   dialog.danger({
     title: `Block ${name}?`,
-    message: `Neither of you will be able to message the other. ${name} won't be told, and group chats aren't affected. You can unblock them any time.`,
+    message: `Neither of you will be able to message the other. ${name} won't be told. You can unblock them any time.`,
     confirmLabel: 'Block',
     onConfirm: async () => {
       await toggleBlocked(user, true)
@@ -54,12 +54,10 @@ export async function toggleBlocked(user: string, blocked: boolean) {
 
 async function toggleMuted(row: Conversation) {
   const muted = !row.muted
-  row.muted = muted ? 1 : 0
   try {
-    await setMuted(row.name, muted)
+    await setMuted(row, muted)
     toast.success(muted ? 'Conversation muted' : 'Conversation unmuted')
   } catch {
-    row.muted = muted ? 0 : 1
     toast.error('Could not update this conversation')
   }
 }
@@ -68,7 +66,7 @@ function confirmClear(row: Conversation, router: Router) {
   const name = row.people.map((user) => useUser(user).full_name).join(', ')
   dialog.danger({
     title: 'Delete chat',
-    message: `This removes the chat and its messages from your list. ${name} still ${row.people.length > 1 ? 'keep' : 'keeps'} their copy. New messages will bring the chat back.`,
+    message: `This removes the chat and its messages from your list. ${name} still keeps their copy. New messages will bring the chat back.`,
     confirmLabel: 'Delete',
     onConfirm: async () => {
       await clearConversation(row.name)

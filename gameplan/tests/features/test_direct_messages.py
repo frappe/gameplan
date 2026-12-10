@@ -1045,13 +1045,6 @@ class TestBlock(DirectMessagesTestCase):
 			self.assertIn(other.name, everyone)
 			self.assertNotIn(other.name, open_only)
 
-	def test_group_chats_are_not_affected(self):
-		conversation = self.start()
-		frappe.db.set_value("GP Conversation", conversation, "is_group", 1)
-		self.block(self.member, self.second_member)
-		self.send(self.second_member, conversation=conversation)
-		self.send(self.member, conversation=conversation)
-
 	def test_blocking_tells_both_people(self):
 		with patch("frappe.realtime.publish_realtime") as publish:
 			self.block(self.member, self.second_member)

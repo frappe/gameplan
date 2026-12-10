@@ -229,13 +229,8 @@ def clear_conversation(conversation: str):
 	"""Delete a conversation from your list; the other person keeps it, and new messages bring it back."""
 	row = require_participant(conversation)
 	Member = frappe.qb.DocType("GP Conversation Member")
-	(
-		frappe.qb.update(Member)
-		.set(Member.cleared_message, cint(row.last_message))
-		.set(Member.last_read_message, Member.last_message)
-		.set(Member.last_read_at, now_datetime())
-		.set(Member.unread_count, 0)
-		.where((Member.conversation == str(conversation)) & (Member.user == frappe.session.user))
+	mark_read_update((Member.conversation == str(conversation)) & (Member.user == frappe.session.user)).set(
+		Member.cleared_message, cint(row.last_message)
 	).run()
 	clear_notifications(frappe.session.user, str(conversation))
 	unread = get_unread_conversation_count()
@@ -248,13 +243,7 @@ def mark_all_read():
 	"""Mark every one of your conversations as read."""
 	require_enabled()
 	Member = frappe.qb.DocType("GP Conversation Member")
-	(
-		frappe.qb.update(Member)
-		.set(Member.last_read_message, Member.last_message)
-		.set(Member.last_read_at, now_datetime())
-		.set(Member.unread_count, 0)
-		.where((Member.user == frappe.session.user) & (Member.unread_count > 0))
-	).run()
+	mark_read_update((Member.user == frappe.session.user) & (Member.unread_count > 0)).run()
 	clear_notifications(frappe.session.user)
 	notify_messages_read(frappe.session.user, None, 0)
 
@@ -641,13 +630,18 @@ def clear_notifications(user, conversation=None):
 
 def clear_unread(conversation):
 	Member = frappe.qb.DocType("GP Conversation Member")
-	(
+	mark_read_update((Member.conversation == conversation) & (Member.user == frappe.session.user)).run()
+
+
+def mark_read_update(condition):
+	Member = frappe.qb.DocType("GP Conversation Member")
+	return (
 		frappe.qb.update(Member)
 		.set(Member.last_read_message, Member.last_message)
 		.set(Member.last_read_at, now_datetime())
 		.set(Member.unread_count, 0)
-		.where((Member.conversation == conversation) & (Member.user == frappe.session.user))
-	).run()
+		.where(condition)
+	)
 
 
 def read_cursors(conversation, mine=False):
@@ -682,14 +676,13 @@ def with_details(rows):
 		for row in frappe.get_all(
 			"GP Conversation",
 			filters={"name": ["in", names]},
-			fields=["name", "is_group", "last_message_at", "last_message_by", "last_message_preview"],
+			fields=["name", "last_message_at", "last_message_by", "last_message_preview"],
 		)
 	}
 	people = people_in(names)
 	return [
 		{
 			"name": name,
-			"is_group": conversations[name].is_group,
 			"people": people.get(name, []),
 			"last_message": row.last_message,
 			"last_message_at": conversations[name].last_message_at,
@@ -733,6 +726,13 @@ def unread_conversation_counts(users):
 
 def messages_enabled(user):
 	return bool(frappe.db.get_value("GP User Profile", {"user": user}, "direct_messages_enabled"))
+
+
+def messages_enabled_condition(field):
+	Profile = frappe.qb.DocType("GP User Profile")
+	return field.isin(
+		frappe.qb.from_(Profile).select(Profile.user).where(Profile.direct_messages_enabled == 1)
+	)
 
 
 def require_app_access():
@@ -802,8 +802,8 @@ def require_others_enabled(conversation):
 	)
 	if len(enabled) < len(others):
 		frappe.throw("This person is not accepting direct messages")
-	if len(others) == 1 and not frappe.db.get_value("GP Conversation", conversation, "is_group"):
-		require_not_blocked(others[0])
+	for user in others:
+		require_not_blocked(user)
 
 
 def require_not_blocked(user):
@@ -830,6 +830,13 @@ def blocks_with(user, others):
 	blocked = {row.blocked_user for row in rows if row.user == user}
 	blocked_me = {row.user for row in rows if row.blocked_user == user}
 	return blocked, blocked_me
+
+
+def not_blocked_condition(field, user):
+	Block = frappe.qb.DocType("GP User Block")
+	return field.notin(
+		frappe.qb.from_(Block).select(Block.blocked_user).where(Block.user == user)
+	) & field.notin(frappe.qb.from_(Block).select(Block.user).where(Block.blocked_user == user))
 
 
 def notify_block_changed(user):

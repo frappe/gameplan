@@ -8,7 +8,6 @@
  "editable_grid": 1,
  "engine": "InnoDB",
  "field_order": [
-  "is_group",
   "direct_key",
   "last_message",
   "last_message_at",
@@ -16,12 +15,6 @@
   "last_message_preview"
  ],
  "fields": [
-  {
-   "default": "0",
-   "fieldname": "is_group",
-   "fieldtype": "Check",
-   "label": "Is Group"
-  },
   {
    "fieldname": "direct_key",
    "fieldtype": "Data",
@@ -54,7 +47,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-05 12:30:00.000000",
+ "modified": "2026-12-10 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Gameplan",
  "name": "GP Conversation",

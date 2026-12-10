@@ -30,7 +30,6 @@ interface MessageReply {
 
 export interface Conversation {
   name: string
-  is_group: 0 | 1
   people: string[]
   last_message: number
   last_message_at: string | null
@@ -177,14 +176,17 @@ function removeConversation(conversation: string) {
   inbox.conversations = inbox.conversations.filter((item) => item.name !== conversation)
 }
 
-export async function setMuted(conversation: string, muted: boolean) {
-  const row = inbox.conversations.find((item) => item.name === conversation)
-  const previous = row?.muted
-  if (row) row.muted = muted ? 1 : 0
+export async function setMuted(row: Conversation, muted: boolean) {
+  const rows = new Set([row, ...inbox.conversations.filter((item) => item.name === row.name)])
+  const previous = row.muted
+  rows.forEach((item) => (item.muted = muted ? 1 : 0))
   try {
-    unreadConversations.value = await call<number>(`${METHODS}.set_muted`, { conversation, muted })
+    unreadConversations.value = await call<number>(`${METHODS}.set_muted`, {
+      conversation: row.name,
+      muted,
+    })
   } catch (error) {
-    if (row && previous !== undefined) row.muted = previous
+    rows.forEach((item) => (item.muted = previous))
     throw error
   }
 }

@@ -40,25 +40,26 @@
     <PageHeader class="hidden sm:flex">
       <PageHeaderTitle title="Messages" />
     </PageHeader>
-    <div class="flex flex-1 flex-col items-center justify-center px-6 text-center">
-      <span class="lucide-message-circle-off size-7 text-ink-gray-4" />
-      <p class="mt-3 text-base-medium text-ink-gray-8">Messages are off</p>
-      <p class="mt-1 max-w-sm text-base text-ink-gray-5">
-        {{
+    <div class="flex flex-1 flex-col items-center justify-center px-6">
+      <EmptyStateBox
+        icon="lucide-message-circle-off"
+        title="Messages are off"
+        :description="
           isGuest(sessionUser)
             ? 'Direct messages are not available for guests'
             : 'Turn on direct messages to chat privately with members. While off, nobody can message you'
-        }}
-      </p>
-      <Button
-        v-if="!isGuest(sessionUser)"
-        class="mt-4"
-        variant="solid"
-        :loading="turningOn"
-        @click="turnOn"
+        "
       >
-        Turn on
-      </Button>
+        <Button
+          v-if="!isGuest(sessionUser)"
+          class="mt-4"
+          variant="solid"
+          :loading="turningOn"
+          @click="turnOn"
+        >
+          Turn on
+        </Button>
+      </EmptyStateBox>
     </div>
   </div>
   <div v-else class="flex h-full min-h-0">
@@ -124,8 +125,11 @@
           :around="around"
         />
       </template>
-      <div v-else class="flex flex-1 items-center justify-center text-base text-ink-gray-5">
-        {{ unavailable ? 'This conversation is not available' : 'Pick a conversation' }}
+      <div v-else class="flex flex-1 items-center justify-center px-6">
+        <EmptyStateBox
+          :icon="unavailable ? 'lucide-message-circle-off' : 'lucide-messages-square'"
+          :title="unavailable ? 'This conversation is not available' : 'Pick a conversation'"
+        />
       </div>
     </div>
     <ConversationPanel
@@ -158,6 +162,7 @@ import {
   type DropdownOptions,
 } from 'frappe-ui'
 import DropdownMoreOptions from '@/components/DropdownMoreOptions.vue'
+import EmptyStateBox from '@/components/EmptyStateBox.vue'
 import ConversationAvatar from '@/components/Messages/ConversationAvatar.vue'
 import ConversationList from '@/components/Messages/ConversationList.vue'
 import ConversationPanel from '@/components/Messages/ConversationPanel.vue'

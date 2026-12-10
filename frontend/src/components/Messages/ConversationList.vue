@@ -12,9 +12,7 @@
         <template v-if="!results.loaded">
           <ListRowSkeleton v-for="index in 4" :key="index" label="Searching" />
         </template>
-        <p v-else-if="!hasResults" class="px-4 py-10 text-center text-base text-ink-gray-5">
-          No results
-        </p>
+        <EmptyStateBox v-else-if="!hasResults" icon="lucide-search-x" title="No results" />
         <template v-else>
           <section v-if="results.conversations.length">
             <h3 :class="groupLabelClass">People</h3>
@@ -65,12 +63,11 @@
         <template v-if="!inbox.loaded">
           <ListRowSkeleton v-for="index in 6" :key="index" label="Loading conversation" />
         </template>
-        <p
+        <EmptyStateBox
           v-else-if="!inbox.conversations.length"
-          class="px-4 py-10 text-center text-base text-ink-gray-5"
-        >
-          No messages yet
-        </p>
+          icon="lucide-messages-square"
+          title="No messages yet"
+        />
         <template v-else>
           <ConversationRow
             v-for="row in inbox.conversations"
@@ -92,6 +89,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { Button, ScrollArea, TextInput } from 'frappe-ui'
+import EmptyStateBox from '@/components/EmptyStateBox.vue'
 import ListRowSkeleton from '@/components/ListRowSkeleton.vue'
 import UserAvatar from '@/components/UserAvatar.vue'
 import {

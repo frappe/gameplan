@@ -294,18 +294,8 @@ def has_community_role(role, team, user=None):
 	return role == "Community staff and up" and is_community_moderator(user, team)
 
 
-def is_community_staff_anywhere(user):
-	return bool(
-		frappe.get_all(
-			"GP Member",
-			filters={"user": user, "parenttype": "GP Team"},
-			or_filters={"is_admin": 1, "is_moderator": 1},
-			limit=1,
-		)
-	)
-
-
 def can_start_conversations(user=None):
+	from gameplan.restrictions import is_community_staff
 	from gameplan.trust_levels import level_of
 
 	user = user or frappe.session.user
@@ -313,7 +303,7 @@ def can_start_conversations(user=None):
 	if role == ALL_MEMBERS or gameplan.is_admin(user):
 		return True
 	if role == STAFF:
-		return is_community_staff_anywhere(user)
+		return is_community_staff(user)
 	level = level_of(user)
 	if level is None:
 		return True

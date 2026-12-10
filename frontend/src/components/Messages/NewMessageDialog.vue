@@ -36,18 +36,20 @@
           </div>
         </div>
 
-        <EmptyStateBox v-else-if="searching && !people.length" class="my-4">
-          <span class="lucide-search-x size-5 text-ink-gray-4" aria-hidden="true" />
-          <div class="mt-2 text-p-sm text-ink-gray-5">Nobody matches this search</div>
-        </EmptyStateBox>
+        <EmptyStateBox
+          v-else-if="searching && !people.length"
+          class="my-4"
+          icon="lucide-search-x"
+          title="Nobody matches this search"
+        />
 
-        <div v-else-if="!people.length" class="flex flex-col items-center px-6 py-8 text-center">
-          <span class="lucide-messages-square size-7 text-ink-gray-4" aria-hidden="true" />
-          <p class="mt-3 text-base-medium text-ink-gray-8">Start a conversation</p>
-          <p class="mt-1 text-base text-ink-gray-5">
-            Search for anyone in your community to send them a message
-          </p>
-        </div>
+        <EmptyStateBox
+          v-else-if="!people.length"
+          class="my-4"
+          icon="lucide-messages-square"
+          title="Start a conversation"
+          description="Search for anyone in your community to send them a message"
+        />
 
         <template v-else>
           <div v-if="!searching" class="flex items-center justify-between pb-1 ps-2">

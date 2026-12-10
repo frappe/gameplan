@@ -290,7 +290,11 @@ def search_users(
 		query, include_guests, include_disabled, community, exclude_community, exclude_space
 	)
 	if direct_messages:
-		q = q.where(accepts_direct_messages(User.name)).where(not_blocked_with(User.name))
+		from gameplan.direct_messages import messages_enabled_condition, not_blocked_condition
+
+		q = q.where(messages_enabled_condition(User.name)).where(
+			not_blocked_condition(User.name, frappe.session.user)
+		)
 	if trust_level:
 		from gameplan.trust_levels import level_condition
 
@@ -316,33 +320,6 @@ def search_users(
 		q = q.orderby(User[order_by], order=order)
 	q = q.orderby(User.name).offset(max(start, 0)).limit(min(max(limit, 1), USER_INFO_BATCH_LIMIT))
 	return user_info_rows([row.name for row in q.run(as_dict=1)])
-
-
-def accepts_direct_messages(user):
-	Profile = frappe.qb.DocType("GP User Profile")
-	counts = dict(
-		frappe.qb.from_(Profile)
-		.select(Profile.direct_messages_enabled, Count("*"))
-		.groupby(Profile.direct_messages_enabled)
-		.run()
-	)
-	if counts.get(1, 0) < counts.get(0, 0):
-		return user.isin(
-			frappe.qb.from_(Profile).select(Profile.user).where(Profile.direct_messages_enabled == 1)
-		)
-	return user.notin(
-		frappe.qb.from_(Profile)
-		.select(Profile.user)
-		.where((Profile.direct_messages_enabled == 0) & Profile.user.isnotnull())
-	)
-
-
-def not_blocked_with(user):
-	Block = frappe.qb.DocType("GP User Block")
-	me = frappe.session.user
-	return user.notin(frappe.qb.from_(Block).select(Block.blocked_user).where(Block.user == me)) & user.notin(
-		frappe.qb.from_(Block).select(Block.user).where(Block.blocked_user == me)
-	)
 
 
 MEMBER_COUNT_CACHE_KEY = "gameplan:member_count"
