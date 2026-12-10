@@ -11,7 +11,7 @@ from frappe.query_builder.functions import Count
 from frappe.utils import add_to_date, get_datetime, get_url, getdate, now_datetime, nowdate
 from frappe.utils.verified_command import get_signed_params, verify_request
 
-from gameplan.permissions import apply_accessible_project_filter
+from gameplan.permissions import apply_accessible_project_filter, visible_discussion_criterion
 from gameplan.utils import html_to_text_preview
 
 # The digest is weekly only while we tune what it shows. It covers the 7 days before the send
@@ -186,7 +186,7 @@ def open_digest_preferences(
 
 
 def get_unread_mentions(user: str, since: datetime):
-	return frappe.qb.get_query(
+	rows = frappe.qb.get_query(
 		"GP Notification",
 		fields=[
 			"name",
@@ -196,6 +196,7 @@ def get_unread_mentions(user: str, since: datetime):
 			"from_user",
 			"from_user.full_name as from_user_full_name",
 			"discussion",
+			"comment",
 			"discussion.title as discussion_title",
 			"discussion.slug as discussion_slug",
 			"task",
@@ -214,6 +215,10 @@ def get_unread_mentions(user: str, since: datetime):
 		order_by="creation desc",
 		limit=MAX_DIGEST_ITEMS,
 	).run(as_dict=True)
+
+	from gameplan.mixins.moderation import notification_is_removed
+
+	return [row for row in rows if not notification_is_removed(row)]
 
 
 def get_active_discussions(user: str, since: datetime):
@@ -257,6 +262,7 @@ def get_active_discussions(user: str, since: datetime):
 		)
 		.groupby(Discussion.name)
 	)
+	query = query.where(visible_discussion_criterion(Discussion))
 	query = apply_accessible_project_filter(query, Discussion.project, user)
 	discussions = query.run(as_dict=True)
 
