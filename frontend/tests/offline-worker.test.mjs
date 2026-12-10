@@ -423,3 +423,22 @@ test('a successful build saves manifest and assets into cache', async () => {
   assert.ok(manifest)
   assert.deepEqual(await manifest.json(), ['/assets/gameplan/frontend/assets/app.js'])
 })
+
+test('a page still loads online when Cache Storage fails', async () => {
+  const caches = storage()
+  caches.open = async () => {
+    throw new DOMException('Quota exceeded', 'QuotaExceededError')
+  }
+  const page = new Response('<!doctype html><title>Gameplan</title>', {
+    headers: { 'content-type': 'text/html' },
+  })
+  const current = worker(caches, async () => page)
+  const refreshes = []
+  current.context.event = {
+    request: new Request(`${origin}/g/discussions`),
+    waitUntil: (pending) => refreshes.push(pending),
+  }
+  const response = await current.evaluate('networkFirstNavigation(event)')
+  assert.equal(await response.text(), '<!doctype html><title>Gameplan</title>')
+  await Promise.all(refreshes)
+})

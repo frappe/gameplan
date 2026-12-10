@@ -240,11 +240,17 @@ function isApiRequest(url) {
 
 /** The page is answered at once; the shell and the build are refreshed after. */
 async function networkFirstNavigation(event) {
-  const generation = await userCaches.generation();
+  // Read before the request starts, so a clear during it still invalidates the response.
+  // Not awaited: the page never waits on the cache lock, and a Cache Storage failure
+  // (a full disk) only skips the shell refresh.
+  const generation = userCaches.generation().catch(() => null);
   try {
     const response = await fetch(event.request);
     if (isHtmlResponse(response)) {
-      event.waitUntil(refreshShell(response.clone(), generation));
+      const copy = response.clone();
+      event.waitUntil(
+        generation.then((current) => current && refreshShell(copy, current)),
+      );
     }
     return response;
   } catch {
