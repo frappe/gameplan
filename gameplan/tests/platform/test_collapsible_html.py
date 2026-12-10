@@ -16,7 +16,7 @@ attribute, this fails here instead of quietly mangling saved documents.
 """
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import UnitTestCase
 
 from gameplan.tests.base import GameplanTestCase
 from gameplan.tests.fixtures import create_community, create_discussion, create_space
@@ -33,7 +33,7 @@ CLOSED_SECTION = (
 )
 
 
-class TestCollapsibleSanitization(FrappeTestCase):
+class TestCollapsibleSanitization(UnitTestCase):
 	def test_open_section_survives_unchanged(self):
 		self.assertEqual(sanitize_content(OPEN_SECTION), OPEN_SECTION)
 
