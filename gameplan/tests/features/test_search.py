@@ -828,6 +828,17 @@ class TestSearchIndexLifecycle(IsolatedSearchIndex, GameplanTestCase):
 		self.assertEqual(comment_ids_in(other_space), [f"GP Comment:{comment.name}"])
 		self.assertEqual(comment_ids_in(self.space), [])
 
+	def test_editing_a_discussion_in_place_does_not_reindex_its_comments(self):
+		discussion = self.create_discussion("Edited thread", "A thread that stays in its space")
+		discussion = frappe.get_doc("GP Discussion", discussion.name)
+		discussion.title = "Edited thread, renamed"
+
+		with patch("gameplan.search_sqlite.frappe.enqueue") as enqueue:
+			discussion.save(ignore_permissions=True)
+
+		methods = [call.args[0] for call in enqueue.call_args_list if call.args]
+		self.assertNotIn("gameplan.search_sqlite.reindex_comments", methods)
+
 	def test_moving_a_task_moves_its_comments_to_the_new_space_in_the_index(self):
 		other_space = create_space(
 			"Search Task Move Target Space",

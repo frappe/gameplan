@@ -668,8 +668,11 @@ class GameplanSearchIndexMissingError(SQLiteSearchIndexMissingError):
 def enqueue_comment_reindex_on_move(doc):
 	"""Queue `reindex_comments` for `doc` when this save moved it to another space.
 
-	Call from `on_update`. A new document has no comments yet, so inserts are skipped."""
-	if not doc.get_doc_before_save() or not doc.has_value_changed("project"):
+	Call from `on_update`. A new document has no comments yet, so inserts are skipped.
+	Compare as text: the saved copy holds the Space as "12" and link validation sets it
+	to 12, so has_value_changed reports a move on every save."""
+	before = doc.get_doc_before_save()
+	if not before or cstr(before.project) == cstr(doc.project):
 		return
 
 	frappe.enqueue(

@@ -130,7 +130,7 @@ class GPUnreadRecord(Document):
 			.set(UnreadRecord.is_unread, 0)
 			.where(
 				(UnreadRecord.user == user)
-				& (UnreadRecord.discussion == discussion)
+				& (UnreadRecord.discussion == str(discussion))
 				& (UnreadRecord.is_unread == 1)
 			)
 		)
@@ -145,7 +145,7 @@ class GPUnreadRecord(Document):
 			"GP Unread Record",
 			{
 				"user": user,
-				"discussion": discussion,
+				"discussion": str(discussion),
 				"comment": ["is", "not set"],
 			},
 			"name",
@@ -189,7 +189,7 @@ class GPUnreadRecord(Document):
 			.set(UnreadRecord.is_unread, 0)
 			.where(
 				(UnreadRecord.user == user)
-				& (UnreadRecord.project == project)
+				& (UnreadRecord.project == str(project))
 				& (UnreadRecord.is_unread == 1)
 			)
 		)
@@ -468,6 +468,9 @@ def on_doctype_update():
 def add_indexes():
 	frappe.db.add_index("GP Unread Record", ["user", "discussion", "is_unread"], "user_discussion_unread")
 	frappe.db.add_index("GP Unread Record", ["user", "project", "is_unread"], "user_project_unread")
+	# Moving or deleting a post finds its records by these. Without them each scanned the table.
+	frappe.db.add_index("GP Unread Record", ["discussion"], "discussion_records")
+	frappe.db.add_index("GP Unread Record", ["comment"], "comment_records")
 
 
 # Re-exported so the thin whitelisted unread-count endpoints resolve under the

@@ -330,6 +330,26 @@ class TestUnread(GameplanTestCase):
 
 		self.assertEqual(frappe.db.get_value("GP Unread Record", record, "project"), str(target_project.name))
 
+	def test_saving_a_discussion_in_place_leaves_its_unread_records_alone(self):
+		# The saved copy holds the Space as "12" and link validation sets it to 12. Compared
+		# as they are, every save looked like a move and rewrote the unread records.
+		suffix = frappe.generate_hash(length=8)
+		team = create_community(f"Edit Team {suffix}")
+		project = create_space(f"Edit Space {suffix}", team.name)
+		discussion = create_discussion(f"Edit Discussion {suffix}", project.name)
+
+		discussion = frappe.get_doc("GP Discussion", discussion.name)
+		discussion.title = f"Edited Discussion {suffix}"
+		with patch.object(GPUnreadRecord, "update_project_for_discussion") as update_project:
+			discussion.save(ignore_permissions=True)
+
+		update_project.assert_not_called()
+
+	def test_unread_records_are_indexed_by_discussion_and_comment(self):
+		# Moving or deleting a post finds its records by these columns.
+		self.assertTrue(frappe.db.has_index("tabGP Unread Record", "discussion_records"))
+		self.assertTrue(frappe.db.has_index("tabGP Unread Record", "comment_records"))
+
 	def test_mark_discussion_as_read_notifies_that_user_over_realtime(self):
 		"""Without this push, another open tab's sidebar/rail unread dot stays stale until
 		a manual reload — see the `gameplan:unread_counts_changed` listener in
