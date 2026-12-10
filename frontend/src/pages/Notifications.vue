@@ -342,6 +342,7 @@ function notificationRoute(notification: NotificationRow): RouteLocationRaw | nu
 function notificationIcon(notification: NotificationRow) {
   if (notification.type === 'Rich Quote') return 'lucide-text-quote'
   if (notification.type === 'Trust Level') return 'lucide-award'
+  if (notification.type === 'Moderation') return 'lucide-shield'
   if (notification.type === 'Badge') return 'lucide-medal'
   return 'lucide-at-sign'
 }
@@ -424,7 +425,8 @@ function shortTimestamp(timestamp: string) {
 
 function showAvatar(notification: NotificationRow) {
   return Boolean(
-    notification.from_user && !['Reaction', 'Trust Level', 'Badge'].includes(notification.type),
+    notification.from_user &&
+      !['Reaction', 'Trust Level', 'Moderation', 'Badge'].includes(notification.type),
   )
 }
 

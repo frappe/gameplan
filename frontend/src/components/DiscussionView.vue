@@ -1066,7 +1066,7 @@ function moderateDiscussion(spam = false) {
         `/api/v2/document/GP Discussion/${props.postId}/method/${
           restore ? 'restore' : spam ? 'delete_spam' : 'hide'
         }`,
-        restore ? {} : { reason: values.reason },
+        restore ? { reason: values.reason || '' } : { reason: values.reason },
       )
       reloadDiscussionLists()
       await discussion.reload()
