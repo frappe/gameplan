@@ -1,11 +1,12 @@
 # Copyright (c) 2026, Frappe Technologies Pvt Ltd and Contributors
 # See license.txt
 
-"""Bulk endpoints behind "Download for offline".
+"""Bulk endpoints behind "Save for offline reading".
 
 One index call says which discussions the device should hold; bundles then carry them a page
 at a time, read through the same permission-checked queries the app uses. The scope is every
-Space the user can open in the communities they have joined.
+Space the user can open in the communities they have joined. A window of 0 downloads nothing
+and only checks which visited discussions the user can no longer read.
 """
 
 from datetime import datetime
@@ -34,7 +35,7 @@ CHILD_LISTS = {"comments": "GP Comment", "activities": "GP Activity", "polls": "
 # The field that points each child row at its discussion.
 PARENT_FIELD = {"GP Comment": "reference_name", "GP Activity": "reference_name", "GP Poll": "discussion"}
 
-Window = Literal[7, 30, 90]
+Window = Literal[0, 7, 30, 90]
 # A child list's fields as the app's timeline lists ask for them: names, or a child table's.
 FieldList = list[str | dict[str, list[str]]]
 
@@ -121,7 +122,7 @@ def _thread_reactions(names: list[str]) -> dict[str, list]:
 
 def _discussions_in_window(window: int, names: list[str] | None = None) -> list:
 	"""The window's discussions, newest activity first, or just `names` from inside it."""
-	if names is not None and not names:
+	if not window or (names is not None and not names):
 		return []
 	filters = {"last_post_at": [">=", add_days(now_datetime(), -window)]}
 	if names is not None:

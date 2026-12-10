@@ -16,27 +16,25 @@ import {
   POLL_FIELDS,
   activitiesCacheKey,
   commentsCacheKey,
+  openingPollCacheKey,
   pollsCacheKey,
 } from './discussionTimeline'
 
 /**
- * "Download for offline": keeps the chosen window of discussions on the device, filed into the
- * same entries frappe-ui's resources read (offline/cache.ts), so a downloaded discussion opens
- * like a visited one.
+ * Offline downloads: keeps the newest discussions of the past month on the device, without being
+ * asked, filed into the same entries frappe-ui's resources read (offline/cache.ts), so a
+ * downloaded discussion opens like a visited one. A device stops early when storage runs low,
+ * and a person can turn downloads off for one device in Settings.
  *
  * Nothing here reads or writes the cache as whoever is signed in now. A run binds its cache to
  * the account it belongs to (`cacheFor(owner)`), and keeps an answer only when the server says
  * it answered for that account, so a sign-in in another tab can never mix two accounts' data.
  */
 
-export type OfflineWindow = 0 | 7 | 30 | 90
-
-export const WINDOW_OPTIONS: { label: string; value: OfflineWindow }[] = [
-  { label: 'Recently viewed only', value: 0 },
-  { label: 'Past week', value: 7 },
-  { label: 'Past month', value: 30 },
-  { label: 'Past 3 months', value: 90 },
-]
+/** Days of activity a device keeps. 0 downloads nothing and only checks visited discussions
+ *  for lost access. */
+type OfflineWindow = 0 | 30
+const WINDOW_DAYS = 30
 
 const INDEX = 'gameplan.offline_downloads.get_offline_index'
 const BUNDLE = 'gameplan.offline_downloads.get_offline_bundle'
@@ -52,6 +50,9 @@ const SYNC_INTERVAL = 6 * 60 * 60 * 1000
 const RETRY_DELAY = 5 * 60 * 1000
 // Spreads the first sync so a team opening the app together doesn't sync together.
 const MAX_START_DELAY = 30 * 1000
+// Downloads stop while the browser has less than this left for the site, so drafts, which share
+// the same storage, can still be saved.
+const MIN_FREE_BYTES = 50 * 1024 * 1024
 // gameplan-sw.js's cache for the images of downloaded discussions.
 const IMAGE_CACHE_SUFFIX = ':guarded:downloads'
 
@@ -99,10 +100,21 @@ type FeedRow = Row & discussionFeeds.DiscussionFeedRow
 
 type Feed = discussionFeeds.DiscussionFeed
 
-export const offlineWindow = useLocalStorage<OfflineWindow>(
-  `gameplan:offline-window:${session.user}`,
-  0,
+/** Whether this device downloads discussions. On unless turned off here, in Settings. */
+export const offlineDownloadsEnabled = useLocalStorage<boolean>(
+  `gameplan:offline-downloads:${session.user}`,
+  true,
 )
+
+const currentWindow = (): OfflineWindow => (offlineDownloadsEnabled.value ? WINDOW_DAYS : 0)
+
+// How long downloads wait after the device runs short of storage.
+const STORAGE_PAUSE = 24 * 60 * 60 * 1000
+/** Until when new downloads wait for room. In localStorage, which still takes a write when the
+ *  storage IndexedDB shares has run out. */
+const pausedUntil = useLocalStorage<number>(`gameplan:offline-paused:${session.user}`, 0, {
+  onError: () => {},
+})
 
 export const downloads = reactive({
   syncing: false,
@@ -112,6 +124,10 @@ export const downloads = reactive({
   lastSyncedAt: null as number | null,
   imagesSavedAt: null as number | null,
   error: null as string | null,
+  /** New downloads wait: the device is short of storage. */
+  storageLow: Date.now() < pausedUntil.value,
+  /** The last run stopped before it had everything. */
+  incomplete: false,
 })
 
 let running: AbortController | null = null
@@ -133,45 +149,61 @@ async function writeMeta(meta: Meta) {
 function showMeta(meta: Meta | null) {
   downloads.count = meta ? Object.keys(meta.places).length : 0
   downloads.lastSyncedAt = meta?.lastSyncedAt ?? null
+  downloads.incomplete = Boolean(meta?.incomplete && meta.window)
 }
 
-/** A manual run waits for another tab's run; an automatic one leaves it to that tab. */
-function syncOfflineDownloads({ manual = false } = {}): Promise<boolean> {
+/**
+ * Why a run starts. `manual` is Sync now, and waits for another tab's run. `reconnect` runs
+ * however recent the last sync is, so access lost while offline is acted on at once.
+ */
+type Trigger = 'manual' | 'reconnect' | 'auto'
+
+function syncOfflineDownloads(trigger: Trigger = 'auto'): Promise<boolean> {
   if (!session.isLoggedIn) return Promise.resolve(false)
-  return withLock(DOWNLOADS_LOCK, (available) => (available ? sync(manual) : false), !manual)
+  const manual = trigger === 'manual'
+  return withLock(DOWNLOADS_LOCK, (available) => (available ? sync(trigger) : false), !manual)
 }
 
-async function sync(manual: boolean): Promise<boolean> {
-  const days = offlineWindow.value
-  const meta = await readMeta()
-  if (!days) {
-    if (meta) await forgetDownloads(meta)
-    return true
+async function sync(trigger: Trigger): Promise<boolean> {
+  const days = currentWindow()
+  let meta = await readMeta()
+  // Turned off on this device: the downloads go, and visited discussions are still checked.
+  if (!days && meta && Object.keys(meta.places).length) {
+    await forgetDownloads(meta)
+    meta = null
   }
   if (!isOnline.value) return false
-  if (!manual && !isDue(meta, days)) return true
+  if (trigger === 'auto' && !isDue(meta, days)) return true
 
+  // Short of storage, a run still checks access and keeps what is stored up to date, but adds
+  // nothing. Sync now tries again.
+  const paused = trigger !== 'manual' && Date.now() < pausedUntil.value
   running = new AbortController()
   try {
-    return await download(days, meta, running.signal)
+    return await download(days, meta, running.signal, paused)
   } finally {
     running = null
   }
 }
 
 function isDue(meta: Meta | null, days: OfflineWindow) {
-  if (document.visibilityState !== 'visible' || saveData.value) return false
+  if (document.visibilityState !== 'visible' || (days && saveData.value)) return false
   if (meta?.retryAfter && Date.now() < meta.retryAfter) return false
   const fresh = meta?.window === days && !meta.incomplete && meta.lastSyncedAt
   return !fresh || Date.now() - fresh >= SYNC_INTERVAL
 }
 
 /** Whether the download finished; an interrupted one is resumed by the next run. */
-async function download(days: OfflineWindow, previous: Meta | null, signal: AbortSignal) {
+async function download(
+  days: OfflineWindow,
+  previous: Meta | null,
+  signal: AbortSignal,
+  paused = false,
+) {
   const owner = session.user!
   const cache = cacheFor(owner)
   const generation = await getWorkerCacheGeneration()
-  const cancelled = () => signal.aborted || offlineWindow.value !== days || !isOnline.value
+  const cancelled = () => signal.aborted || currentWindow() !== days || !isOnline.value
   downloads.syncing = true
   downloads.error = null
   downloads.done = 0
@@ -224,13 +256,19 @@ async function download(days: OfflineWindow, previous: Meta | null, signal: Abor
 
     // Changed, missing from the device, or moved to another Space or community.
     const changed = new Set(index.changed)
-    const wanted = index.discussions.filter(
-      (name) => changed.has(name) || places[name] !== index.places[name],
-    )
+    // Paused for storage, only what is already on the device is kept up to date.
+    const wanted = index.discussions.filter((name) => {
+      const stale = changed.has(name) || places[name] !== index.places[name]
+      return stale && (!paused || name in places)
+    })
     downloads.total = wanted.length
     for (let i = 0; i < wanted.length; i += PAGE_SIZE) {
       if (i) await idle(signal)
       if (cancelled()) return false
+      if (await storageIsLow()) {
+        pauseForStorage()
+        return false
+      }
       const bundle = await askAs<Bundle>(owner, BUNDLE, {
         window_days: days,
         fields: { comments: COMMENT_FIELDS, activities: ACTIVITY_FIELDS, polls: POLL_FIELDS },
@@ -244,6 +282,7 @@ async function download(days: OfflineWindow, previous: Meta | null, signal: Abor
         new Map((bundle.rows ?? []).map((row) => [String(row.name), row])),
         new Set(),
       )
+      await updateFeedRows(cache, bundle.rows ?? [], [])
       for (const discussion of bundle.discussions) {
         const name = String(discussion.name)
         places[name] = index.places[name]
@@ -254,25 +293,34 @@ async function download(days: OfflineWindow, previous: Meta | null, signal: Abor
     }
 
     // Retry media even when no bundle changed, including a previous interrupted download.
-    const imageKeys = Object.keys(places).flatMap((name) => {
-      const { doc, comments } = discussionKeys(cache, name)
-      return [doc, comments]
-    })
-    const images = (await getMany(imageKeys)).flatMap(htmlImages)
-    const emojis = (customEmojis.data ?? []).map((emoji) => emoji.image).filter(Boolean)
-    tellWorker(
-      'CACHE_IMAGES',
-      [...new Set([...emojis, ...images])].slice(0, MAX_IMAGES) as string[],
-      await getWorkerCacheGeneration(),
-    )
+    if (days) {
+      const imageKeys = Object.keys(places).flatMap((name) => {
+        const { doc, comments } = discussionKeys(cache, name)
+        return [doc, comments]
+      })
+      const images = (await getMany(imageKeys)).flatMap(htmlImages)
+      const emojis = (customEmojis.data ?? []).map((emoji) => emoji.image).filter(Boolean)
+      tellWorker(
+        'CACHE_IMAGES',
+        [...new Set([...emojis, ...images])].slice(0, MAX_IMAGES) as string[],
+        await getWorkerCacheGeneration(),
+      )
+    }
     await writeMeta({
       ...base,
       since: index.synced_at,
       lastSyncedAt: Date.now(),
-      incomplete: false,
+      incomplete: paused,
     })
+    if (!paused) pauseForStorage(false)
     return true
   } catch (error) {
+    if (isQuotaError(error)) {
+      // Storage ran out, and drafts share it: the downloads go to make room for them.
+      pauseForStorage()
+      await makeRoom(await readMeta()).catch(() => {})
+      return false
+    }
     downloads.error = error instanceof Error ? error.message : String(error)
     if (!cancelled()) await standDown(days, error).catch(() => {})
     throw error
@@ -288,17 +336,49 @@ async function download(days: OfflineWindow, previous: Meta | null, signal: Abor
  */
 async function standDown(days: OfflineWindow, error: unknown) {
   if (isNetworkError(error)) return
-  const meta = (await readMeta()) ?? {
-    user: session.user!,
-    window: days,
-    since: null,
-    places: {},
-    lastSyncedAt: null,
-    incomplete: true,
-  }
+  const meta = (await readMeta()) ?? emptyMeta(session.user!, days)
   const failures = (meta.failures ?? 0) + 1
   const delay = Math.min(RETRY_DELAY * 2 ** (failures - 1), SYNC_INTERVAL)
   await writeMeta({ ...meta, incomplete: true, failures, retryAfter: Date.now() + delay })
+}
+
+function emptyMeta(user: string, days: OfflineWindow): Meta {
+  return { user, window: days, since: null, places: {}, lastSyncedAt: null, incomplete: true }
+}
+
+/** Less than MIN_FREE_BYTES left for this site. A browser that cannot say counts as having room;
+ *  a write that fails then stops the run (isQuotaError). */
+async function storageIsLow() {
+  const estimate = await navigator.storage?.estimate?.().catch(() => null)
+  if (!estimate?.quota) return false
+  return estimate.quota - (estimate.usage ?? 0) < MIN_FREE_BYTES
+}
+
+/** Removes the downloads when storage is full. Deletes come first: until something goes, any
+ *  write, such as the feed cleanup in forgetDownloads, can fail too. */
+async function makeRoom(meta: Meta | null) {
+  if (!meta) return
+  const cache = cacheFor(meta.user)
+  const names = Object.keys(meta.places)
+  const docs = await getMany(names.map((name) => cache.docKey('GP Discussion', name)))
+  const downloaded = names.filter((_, i) => JSON.parse(docs[i] ?? 'null')?._offlineDownload)
+  await delMany([
+    ...downloaded.flatMap((name) => Object.values(discussionKeys(cache, name))),
+    feedRowsKey(cache),
+    META_KEY,
+  ])
+  showMeta(null)
+  // Now that there is room, take them out of the feeds too.
+  await storeFeeds(cache, new Map(), new Set(downloaded), true)
+}
+
+function pauseForStorage(pause = true) {
+  pausedUntil.value = pause ? Date.now() + STORAGE_PAUSE : 0
+  downloads.storageLow = pause
+}
+
+function isQuotaError(error: unknown) {
+  return error instanceof DOMException && error.name === 'QuotaExceededError'
 }
 
 /**
@@ -326,6 +406,7 @@ function discussionKeys(cache: Cache, name: string) {
     comments: cache.listKey(commentsCacheKey('GP Discussion', name)),
     activities: cache.listKey(activitiesCacheKey('GP Discussion', name)),
     polls: cache.listKey(pollsCacheKey(name)),
+    openingPoll: cache.listKey(openingPollCacheKey(name)),
     reactions: cache.callKey(['Thread Reactions', 'GP Discussion', name]),
   }
 }
@@ -335,6 +416,7 @@ async function storeBundle(cache: Cache, bundle: Bundle) {
   for (const discussion of bundle.discussions) {
     const name = String(discussion.name)
     const key = discussionKeys(cache, name)
+    const polls = bundle.polls[name] ?? []
     // Server fetches replace this marker; normally browsed content survives removal.
     const previous = JSON.parse((await get<string>(key.doc)) ?? 'null')
     entries.push(
@@ -348,7 +430,9 @@ async function storeBundle(cache: Cache, bundle: Bundle) {
       ],
       [key.comments, rowsJson(bundle.comments[name])],
       [key.activities, rowsJson(bundle.activities[name])],
-      [key.polls, rowsJson(bundle.polls[name])],
+      // Filed as the app reads them: the thread's polls, and the opening post's on its own.
+      [key.polls, rowsJson(polls.filter((poll) => !poll.opening_post))],
+      [key.openingPoll, rowsJson(polls.filter((poll) => poll.opening_post))],
       [key.reactions, JSON.stringify(bundle.reactions[name] ?? [])],
     )
   }
@@ -375,13 +459,17 @@ async function storeFeeds(
   const targets = [...feeds.values()]
   const stored = await getMany(targets.map((feed) => feed.key)).catch(() => [])
   const entries: [string, string][] = []
+  // A feed left with no rows is dropped rather than kept empty: offline, an empty feed would
+  // read as a Space with no discussions, where none are saved is the truth.
+  const emptied: string[] = []
   targets.forEach((feed, index) => {
     const previous = parseRows(stored[index])
     const remove = (row: FeedRow) =>
       removed.has(String(row.name)) && (!downloadOnly || Boolean(row._offlineDownload))
     if (!feed.space && !feed.community) {
       const next = previous.filter((row) => !remove(row))
-      if (next.length !== previous.length) entries.push([feed.key, JSON.stringify(next)])
+      if (!next.length && previous.length) emptied.push(feed.key)
+      else if (next.length !== previous.length) entries.push([feed.key, JSON.stringify(next)])
       return
     }
     const candidates = feed.filtered ? [] : rows.values()
@@ -408,9 +496,50 @@ async function storeFeeds(
       .map((row) => ({ ...row, name: String(row.name) }))
 
     const value = JSON.stringify(next)
-    if (value !== stored[index]) entries.push([feed.key, value])
+    if (!next.length && previous.length) emptied.push(feed.key)
+    else if (value !== stored[index]) entries.push([feed.key, value])
   })
   if (entries.length) await setMany(entries)
+  if (emptied.length) await delMany(emptied)
+}
+
+/**
+ * Every downloaded discussion as the feeds list it. A cached feed keeps only the page it last
+ * fetched, so offline, "Load more" reads the rest from here (offlineFeedRows).
+ */
+const feedRowsKey = (cache: Cache) => cache.callKey(['Offline Feed Rows'])
+
+async function updateFeedRows(cache: Cache, add: FeedRow[], remove: string[]) {
+  if (!add.length && !remove.length) return
+  const key = feedRowsKey(cache)
+  const rows = parseRowMap(await get(key))
+  for (const row of add) rows[String(row.name)] = { ...row, name: String(row.name) }
+  for (const name of remove) delete rows[name]
+  await set(key, JSON.stringify(rows))
+}
+
+/** Stored rows, as `updateFeedRows` wrote them. */
+function parseRowMap<T = FeedRow>(value: unknown): Record<string, T> {
+  if (typeof value !== 'string') return {}
+  try {
+    const rows = JSON.parse(value)
+    return rows && typeof rows === 'object' && !Array.isArray(rows) ? rows : {}
+  } catch {
+    return {}
+  }
+}
+
+/** The downloaded discussions of the feed cached under `cacheKey`, newest activity first. None
+ *  for a filtered feed (unread, participating), whose rows depend on the server. */
+export async function offlineFeedRows(cacheKey: string): Promise<discussionFeeds.Discussion[]> {
+  const scope = discussionFeeds.feedScope(cacheKey)
+  if (!scope || scope.filtered || !session.user) return []
+  const stored = await get(feedRowsKey(cacheFor(session.user))).catch(() => null)
+  // The bundle's rows are the feed's own (get_discussions), so they are Discussions.
+  const rows = parseRowMap<discussionFeeds.Discussion>(stored)
+  return Object.values(rows)
+    .filter((row) => belongsTo(row, { ...scope, key: cacheKey, pinned: false }))
+    .sort((a, b) => String(b.last_post_at ?? '').localeCompare(String(a.last_post_at ?? '')))
 }
 
 /** The feeds a downloaded row belongs to, opened on this device or not. */
@@ -447,7 +576,7 @@ async function cachedFeeds(cache: Cache): Promise<Feed[]> {
   }))
 }
 
-function belongsTo(row: FeedRow, feed: Feed) {
+function belongsTo(row: discussionFeeds.DiscussionFeedRow, feed: Feed) {
   const inScope = feed.space ? String(row.project) === feed.space : row.team === feed.community
   if (!inScope || !feed.pinned) return inScope
   // A community pin shows in its Space too; a Space pin only there (DiscussionList.vue).
@@ -467,6 +596,7 @@ function parseRows(value: unknown): FeedRow[] {
 
 async function forgetDiscussions(cache: Cache, names: string[], generation: string | null) {
   if (!names.length) return
+  await updateFeedRows(cache, [], names)
   const keys = names.map((name) => discussionKeys(cache, name))
   // Only the document and comments can hold images.
   const stored = await getMany(keys.flatMap((key) => [key.doc, key.comments])).catch(() => [])
@@ -560,25 +690,35 @@ async function forgetDownloads(meta: Meta) {
     names.filter((_, index) => JSON.parse(stored[index] ?? 'null')?._offlineDownload),
     generation,
   )
-  await delMany([META_KEY])
+  await delMany([META_KEY, feedRowsKey(cache)])
   showMeta(null)
 }
 
-export function downloadForOffline(days: OfflineWindow) {
+/** Turns downloads on or off for this device. Off removes what was downloaded. */
+export function setOfflineDownloads(enabled: boolean) {
+  if (enabled && refuseOffline()) return
+  offlineDownloadsEnabled.value = enabled
+  return enabled ? syncOfflineDownloadsNow() : removeOfflineDownloads()
+}
+
+/** Sync now, with its progress in a toast. */
+export function syncOfflineDownloadsNow() {
   // A dialog opened before the connection dropped can still confirm.
-  if (days && refuseOffline()) return
-  offlineWindow.value = days
-  if (!days) return removeOfflineDownloads()
-  // Otherwise the browser may evict the downloads (Safari does after a week unused).
+  if (refuseOffline()) return
+  // Asked for, so worth asking the browser to keep (Safari evicts after a week unused). Not
+  // asked automatically: Firefox shows a permission prompt for it.
   navigator.storage?.persist?.().catch(() => {})
-  const finished = syncOfflineDownloads({ manual: true }).then((done) => {
+  const finished = syncOfflineDownloads('manual').then((done) => {
     if (!done) throw new Error('Offline download did not finish')
   })
   return toast.promise(finished, {
     id: 'offline-download',
     loading: 'Downloading discussions for offline reading…',
     success: 'Discussions are ready to read offline',
-    error: 'Could not finish the offline download. It will retry later.',
+    error: () =>
+      downloads.storageLow
+        ? 'This device is low on storage, so downloads stopped.'
+        : 'Could not finish the offline download. It will retry later.',
   })
 }
 
@@ -597,7 +737,7 @@ function idle(signal: AbortSignal) {
   })
 }
 
-/** Syncs shortly after load, then on reconnect and when the tab returns. */
+/** Syncs shortly after load, when the tab returns, and every time the connection does. */
 export function setupOfflineDownloads() {
   const background = () => syncOfflineDownloads().catch(() => {})
   navigator.serviceWorker?.addEventListener('message', (event) => {
@@ -605,10 +745,10 @@ export function setupOfflineDownloads() {
   })
   readMeta()
   setTimeout(background, 5000 + Math.random() * MAX_START_DELAY)
-  onReconnect(background)
+  onReconnect(() => syncOfflineDownloads('reconnect').catch(() => {}))
   document.addEventListener('visibilitychange', background)
-  // Another tab, or the settings, chose not to download any more.
-  watch(offlineWindow, (days, previous) => {
-    if (!days && previous) removeOfflineDownloads()
+  // Another tab turned downloads off.
+  watch(offlineDownloadsEnabled, (enabled, previous) => {
+    if (!enabled && previous) removeOfflineDownloads()
   })
 }

@@ -1,5 +1,5 @@
-// Download for offline: keeping a window of discussions on the device, including ones
-// this browser has never opened, and keeping that up to date cheaply.
+// Saving for offline: Gameplan keeps the past month of discussions on the device by itself,
+// including ones this browser has never opened, and keeps that up to date cheaply.
 //
 // The request counts matter as much as the content — the whole feature is only acceptable
 // if an up-to-date device costs the server one query.
@@ -10,7 +10,7 @@ import { cacheNamespace } from '../../support/offline'
 const INDEX = '**/api/**/gameplan.offline_downloads.get_offline_index'
 const BUNDLE = '**/api/**/gameplan.offline_downloads.get_offline_bundle'
 
-describe('Download for offline', () => {
+describe('Saving for offline', () => {
   let community: string
   let space: string
   let discussion: string
@@ -26,34 +26,37 @@ describe('Download for offline', () => {
     cy.intercept('POST', BUNDLE).as('bundle')
   })
 
-  /** The Offline section of Settings › Preferences, which is where a window is chosen. */
+  /** The Offline section of Settings › Preferences. */
   const openOfflineSettings = () => {
     cy.visit('/g/settings/preferences')
-    cy.contains('Download for offline', { timeout: 20000 }).scrollIntoView().should('be.visible')
+    cy.contains('Save for offline reading', { timeout: 20000 }).scrollIntoView().should('be.visible')
   }
-
-  const windowSelect = () =>
-    cy
-      .contains('Download for offline')
-      .closest('div:has([role="combobox"])')
-      .find('[role="combobox"]')
 
   /** A control in the Offline section, which sits below the fold of the settings dialog. */
   const control = (label: string) => cy.contains('button', label).scrollIntoView()
 
-  const chooseWindow = (label: string) => {
-    windowSelect().click()
-    cy.contains('[role="option"]', label).click()
-    cy.button('Download').click()
+  /** Downloads start by themselves a little after load; Sync now starts one at once. */
+  const syncNow = () => syncNow()
+
+  const saveSwitch = () =>
+    cy
+      .contains('Save for offline reading')
+      .closest('div:has([role="switch"])')
+      .find('[role="switch"]')
+      .scrollIntoView()
+
+  const stopSaving = () => {
+    saveSwitch().click()
+    cy.button('Stop and remove').click()
   }
 
   const startFreshDownload = () => {
     openOfflineSettings()
     // Cypress clears localStorage between tests, but IndexedDB download metadata survives.
     cachedValue('gameplan:offline-downloads', () => null)
-    chooseWindow('Past week')
+    syncNow()
     cy.wait('@index')
-    cy.contains('1 discussion downloaded', { timeout: 60000 }).should('be.visible')
+    cy.contains('1 discussion saved', { timeout: 60000 }).should('be.visible')
   }
 
   const cachedValue = (key: string, change?: (value: any) => any) =>
@@ -85,7 +88,7 @@ describe('Download for offline', () => {
   it('keeps the first index timestamp when the first download is interrupted', () => {
     cy.intercept('POST', BUNDLE, { statusCode: 500 }).as('failedBundle')
     openOfflineSettings()
-    chooseWindow('Past week')
+    syncNow()
     cy.wait('@index').then(({ response }) => {
       cy.wait('@failedBundle')
       cy.contains('Could not finish the offline download').should('be.visible')
@@ -117,8 +120,7 @@ describe('Download for offline', () => {
     cy.intercept({ method: 'POST', url: BUNDLE, times: 1 }, { statusCode: 500 }).as(
       'interruptedResume',
     )
-    control('Sync now').click()
-    cy.button('Sync').click()
+    syncNow()
     cy.wait('@resumedIndex')
     cy.wait('@interruptedResume')
     cy.contains('Could not finish the offline download').should('be.visible')
@@ -126,8 +128,7 @@ describe('Download for offline', () => {
       expect(meta.places).to.deep.eq({})
       expect(meta.since).to.be.a('string')
     })
-    control('Sync now').click()
-    cy.button('Sync').click()
+    syncNow()
     cy.wait('@resumedBundle')
     control('Sync now').should('be.enabled')
     cachedValue(`${cacheNamespace(personas.member.email)}doc:v2:GP Discussion/${discussion}`).then(
@@ -137,10 +138,10 @@ describe('Download for offline', () => {
 
   it('downloads the window and files it where the app already reads', () => {
     openOfflineSettings()
-    chooseWindow('Past week')
+    syncNow()
 
     cy.wait('@index')
-    cy.contains(/discussions? downloaded/, { timeout: 60000 }).should('be.visible')
+    cy.contains(/discussions? saved/, { timeout: 60000 }).should('be.visible')
 
     // Filed under the keys frappe-ui's own resources read, so a downloaded discussion
     // opens exactly like a visited one rather than through a second path.
@@ -166,7 +167,7 @@ describe('Download for offline', () => {
       }),
     ).as('bundle')
     openOfflineSettings()
-    chooseWindow('Past week')
+    syncNow()
     cy.wait('@bundle')
     cy.contains('Could not finish the offline download').should('be.visible')
 
@@ -178,9 +179,9 @@ describe('Download for offline', () => {
 
   it('costs one index call when the device is already up to date', () => {
     openOfflineSettings()
-    chooseWindow('Past week')
+    syncNow()
     cy.wait('@index')
-    cy.contains(/discussions? downloaded/, { timeout: 60000 }).should('be.visible')
+    cy.contains(/discussions? saved/, { timeout: 60000 }).should('be.visible')
 
     cy.get('@bundle.all').then((first) => {
       const bundlesForFirstDownload = (first as unknown as unknown[]).length
@@ -193,10 +194,9 @@ describe('Download for offline', () => {
           res.body.message.changed = []
         }),
       ).as('index')
-      control('Sync now').click()
-      cy.button('Sync').click()
-      cy.wait('@index')
-      cy.contains(/discussions? downloaded/, { timeout: 60000 }).should('be.visible')
+      syncNow()
+        cy.wait('@index')
+      cy.contains(/discussions? saved/, { timeout: 60000 }).should('be.visible')
 
       cy.get('@bundle.all').should((all) => {
         expect(
@@ -228,9 +228,8 @@ describe('Download for offline', () => {
             res.body.message.reactions[discussion] = reactions
           }),
         ).as('reactionIndex')
-        control('Sync now').click()
-        cy.button('Sync').click()
-        cy.wait('@reactionIndex')
+        syncNow()
+            cy.wait('@reactionIndex')
         control('Sync now').should('be.enabled')
         cachedValue(key).then((value) => expect(JSON.parse(value)).to.deep.eq(reactions))
         cy.get('@bundle.all').should((all) =>
@@ -265,9 +264,8 @@ describe('Download for offline', () => {
           )
         })
       cy.then(() => (fail = false))
-      control('Sync now').click()
-      cy.button('Sync').click()
-      cy.wait('@unchanged')
+      syncNow()
+        cy.wait('@unchanged')
       cy.wait('@image').its('response.statusCode').should('eq', 200)
       control('Sync now').should('be.enabled')
       cy.get('@bundle.all').should((all) =>
@@ -298,9 +296,9 @@ describe('Download for offline', () => {
       })
     })
     openOfflineSettings()
-    chooseWindow('Past week')
+    syncNow()
     cy.wait('@index')
-    cy.contains(/discussions? downloaded/, { timeout: 60000 }).should('be.visible')
+    cy.contains(/discussions? saved/, { timeout: 60000 }).should('be.visible')
 
     // The feed is fine to open online; the discussion itself never has been in this browser.
     cy.visit(`/g/community/${community}/space/${space}/discussions`)
@@ -371,10 +369,9 @@ describe('Download for offline', () => {
         },
       })
     }).as('revokedIndex')
-    control('Sync now').click()
-    cy.button('Sync').click()
+    syncNow()
     cy.wait('@revokedIndex')
-    cy.contains('0 discussions downloaded').should('be.visible')
+    cy.contains('0 discussions saved').should('be.visible')
     cy.then(
       () =>
         new Cypress.Promise<string[]>((resolve, reject) => {
@@ -407,7 +404,7 @@ describe('Download for offline', () => {
     })
     cy.goOffline()
     cy.visit(`/g/community/${community}/space/${space}/discussions`)
-    cy.contains('No discussions yet').should('be.visible')
+    cy.contains("Can't load discussions while offline").should('be.visible')
     cy.contains('a', 'Welcome thread').should('not.exist')
     cy.goOnline()
   })
@@ -427,10 +424,9 @@ describe('Download for offline', () => {
         },
       },
     }).as('agedIndex')
-    control('Sync now').click()
-    cy.button('Sync').click()
+    syncNow()
     cy.wait('@agedIndex')
-    cy.contains('button', 'Remove downloads').should('not.exist')
+    control('Sync now').should('be.enabled')
     cy.idbKeys().should((keys) => {
       expect(keys).to.include(
         `${cacheNamespace(personas.member.email)}doc:v2:GP Discussion/${discussion}`,
@@ -440,12 +436,11 @@ describe('Download for offline', () => {
 
   it('removes the downloads and leaves nothing of them behind', () => {
     openOfflineSettings()
-    chooseWindow('Past week')
+    syncNow()
     cy.wait('@index')
-    cy.contains(/discussions? downloaded/, { timeout: 60000 }).should('be.visible')
+    cy.contains(/discussions? saved/, { timeout: 60000 }).should('be.visible')
 
-    control('Remove downloads').click()
-    cy.button('Remove').click()
+    stopSaving()
 
     cy.idbKeys().should((keys) => {
       expect(keys, 'the downloaded document').to.not.include(
@@ -460,10 +455,10 @@ describe('Download for offline', () => {
     cachedValue(
       cacheNamespace(personas.member.email) +
         JSON.stringify(['useList:v2', 'Discussions', `SpaceDiscussions-${space}-recent`]),
-    ).then((value) => expect(JSON.parse(value)).to.deep.eq([]))
+    ).then((value) => expect(value, 'an emptied feed is removed, not saved empty').to.be.undefined)
     cy.goOffline()
     cy.visit(`/g/community/${community}/space/${space}/discussions`)
-    cy.contains('No discussions yet').should('be.visible')
+    cy.contains("Can't load discussions while offline").should('be.visible')
     cy.contains('a', 'Welcome thread').should('not.exist')
     cy.goOnline()
   })
@@ -473,12 +468,11 @@ describe('Download for offline', () => {
     cy.contains('a', 'Welcome thread').click()
     cy.contains('h1', 'Welcome thread').should('be.visible')
     openOfflineSettings()
-    chooseWindow('Past week')
+    syncNow()
     cy.wait('@index')
-    cy.contains(/discussions? downloaded/, { timeout: 60000 }).should('be.visible')
-    control('Remove downloads').click()
-    cy.button('Remove').click()
-    cy.contains('button', 'Remove downloads').should('not.exist')
+    cy.contains(/discussions? saved/, { timeout: 60000 }).should('be.visible')
+    stopSaving()
+    cy.contains('Only discussions you open are kept').should('be.visible')
     cy.idbKeys().should(
       'include',
       `${cacheNamespace(personas.member.email)}doc:v2:GP Discussion/${discussion}`,
@@ -491,19 +485,16 @@ describe('Download for offline', () => {
     cy.goOnline()
   })
 
-  it('says a download needs the connection before asking to confirm it', () => {
+  it('says a download needs the connection', () => {
     openOfflineSettings()
-    chooseWindow('Past week')
-    cy.contains(/discussions? downloaded/, { timeout: 60000 }).should('be.visible')
+    syncNow()
+    cy.contains(/discussions? saved/, { timeout: 60000 }).should('be.visible')
+    stopSaving()
 
     cy.goOffline()
-    control('Sync now').click()
+    saveSwitch().click()
     cy.contains("You're offline. Reconnect to do this.").should('be.visible')
-    cy.contains('Sync now?').should('not.exist')
-
-    windowSelect().click()
-    cy.contains('[role="option"]', 'Past month').click()
-    cy.contains('Download for offline?').should('not.exist')
-    windowSelect().should('contain.text', 'Past week')
+    saveSwitch().should('have.attr', 'aria-checked', 'false')
+    cy.goOnline()
   })
 })

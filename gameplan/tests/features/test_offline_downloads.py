@@ -187,6 +187,19 @@ class TestOfflineIndex(OfflineDownloadsTestCase):
 
 		self.assertEqual(self.revoked(cached), sorted(names([secret, gone, locked_thread])))
 
+	def test_downloads_turned_off_still_check_visited_discussions(self):
+		"""Window 0 lists nothing to download but still reports lost access."""
+		private = create_space("Secret", self.community, is_private=1, members=[self.member])
+		secret = create_discussion("Secret thread", private, owner=self.member)
+		private.reload()
+		private.members = []
+		private.save(ignore_permissions=True)
+
+		index = self.index(0, cached=sorted(names([secret, self.recent])))
+		self.assertEqual((index["discussions"], index["places"]), ([], {}))
+		self.assertEqual(index["revoked"], [str(secret.name)])
+		self.assertEqual(self.bundle(0, [str(self.recent.name)])["discussions"], [])
+
 	def test_every_kind_of_activity_counts_as_a_change(self):
 		"""A sync must not miss a change, nor fetch again what did not change."""
 		comment = create_comment(self.recent, content="Hello", owner=self.member)
