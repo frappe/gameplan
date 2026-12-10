@@ -3,13 +3,13 @@
 
 """What sanitize_content keeps and removes from user-written HTML."""
 
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import UnitTestCase
 
 from gameplan.utils.sanitizer import sanitize_content
 from gameplan.utils.utils import html_to_text
 
 
-class TestSanitizeContent(FrappeTestCase):
+class TestSanitizeContent(UnitTestCase):
 	def test_editor_content_survives(self):
 		# Written the way nh3 serializes it, so a second save changes nothing
 		html = (

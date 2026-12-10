@@ -3,12 +3,10 @@
 
 """Saves recompute public readability from both tiers and archive states, excluding the site switch."""
 
-from unittest.mock import patch
-
 import frappe
 from frappe.api.v2 import update_doc
 
-from gameplan.tests.base import GameplanTestCase
+from gameplan.tests.base import GameplanTestCase, local_values
 from gameplan.tests.fixtures import (
 	create_community,
 	create_discussion,
@@ -37,7 +35,7 @@ class TestTheRule(GameplanTestCase):
 		)
 		with (
 			self.as_user(self.member),
-			patch.object(frappe.local, "form_dict", frappe._dict(is_anonymous_readable=1), create=True),
+			local_values(form_dict=frappe._dict(is_anonymous_readable=1)),
 		):
 			update_doc("GP Project", str(space.name))
 		self.assertFalse(readable(space))
