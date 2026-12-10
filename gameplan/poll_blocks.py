@@ -10,10 +10,12 @@ the post without the block deletes the poll, which only the poll's owner may do.
 
 import json
 import re
+from datetime import datetime
 
 import frappe
 from bs4 import BeautifulSoup
 from frappe import _
+from frappe.utils import get_datetime
 
 POLL_BLOCK = re.compile(r'<div\b[^>]*\bdata-type="poll"[^>]*>\s*</div>')
 
@@ -66,7 +68,27 @@ def parse_draft(raw):
 	options = draft.get("options") if isinstance(draft, dict) else None
 	if not isinstance(options, list) or not all(isinstance(option, dict) for option in options):
 		frappe.throw(_("Invalid poll"))
+	if not is_site_time(draft.get("stopped_at")):
+		frappe.throw(_("Invalid poll"))
 	return draft
+
+
+def is_site_time(value):
+	"""Whether `value` is empty or a datetime string without an offset, as the editor writes it."""
+	if not value:
+		return True
+	try:
+		return datetime.fromisoformat(value).tzinfo is None
+	except (TypeError, ValueError):
+		return False
+
+
+def poll_draft_end(content):
+	"""The end time of the unpublished poll in `content`, or None."""
+	block = POLL_BLOCK.search(content or "")
+	raw = BeautifulSoup(block.group(), "html.parser").div.attrs.get("data-poll-draft") if block else None
+	ends_at = parse_draft(raw).get("stopped_at") if raw else None
+	return get_datetime(ends_at) if ends_at else None
 
 
 def insert_poll(draft, **values):
@@ -77,6 +99,7 @@ def insert_poll(draft, **values):
 			title=draft.get("title"),
 			anonymous=draft.get("anonymous"),
 			multiple_answers=draft.get("multiple_answers"),
+			stopped_at=draft.get("stopped_at"),
 			options=[{"title": option.get("title")} for option in draft["options"] if option.get("title")],
 			**values,
 		)

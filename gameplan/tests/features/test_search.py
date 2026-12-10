@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.search.sqlite_search import update_doc_index
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from gameplan.api import search_sqlite
 from gameplan.gameplan.doctype.gp_discussion.gp_discussion import move_discussion
@@ -61,7 +61,7 @@ class TestableGameplanSearch(GameplanSearch):
 		return docs
 
 
-class TestSearchRanking(IsolatedSearchIndex, FrappeTestCase):
+class TestSearchRanking(IsolatedSearchIndex, IntegrationTestCase):
 	# The corpus is controlled explicitly through TestableGameplanSearch, so
 	# GameplanSearch.INDEX_NAME is deliberately NOT patched to this file: incidental
 	# doc_event writes must stay no-ops against the package-level throwaway index

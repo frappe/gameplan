@@ -15,7 +15,7 @@ import gameplan
 from gameplan import api, command_palette
 from gameplan.extends.client import get_list as get_client_list
 from gameplan.gameplan.doctype.gp_discussion.api import get_discussions
-from gameplan.public_access import PUBLIC_ACCESS_CONFIG_KEY, public_access_enabled
+from gameplan.public_access import PUBLIC_ACCESS_CONFIG_KEY, public_access_enabled, website_home_page
 from gameplan.tests.base import GameplanTestCase
 from gameplan.tests.fixtures import (
 	create_comment,
@@ -96,6 +96,17 @@ class TestPublicAccessSwitch(GameplanTestCase):
 		# would become a member partway through a visit.
 		with patch.dict(frappe.conf, {PUBLIC_ACCESS_CONFIG_KEY: 1, "gameplan_demo_enabled": 1}):
 			self.assertFalse(public_access_enabled())
+
+
+class TestSiteHomePage(GameplanTestCase):
+	def test_visitors_land_in_the_app_when_public_access_is_on(self):
+		with patch.dict(frappe.conf, {PUBLIC_ACCESS_CONFIG_KEY: 1}):
+			self.assertEqual(website_home_page(ANONYMOUS), "g")
+			self.assertIsNone(website_home_page(self.member.name))
+
+	def test_a_private_site_keeps_its_own_home_page(self):
+		with patch.dict(frappe.conf, {PUBLIC_ACCESS_CONFIG_KEY: 0}):
+			self.assertIsNone(website_home_page(ANONYMOUS))
 
 
 class TestRoleLayer(GameplanTestCase):

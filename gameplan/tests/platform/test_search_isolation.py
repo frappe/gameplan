@@ -18,7 +18,7 @@ import unittest
 from unittest.mock import patch
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import UnitTestCase
 
 from gameplan.search_sqlite import GameplanSearch, rebuild_index
 from gameplan.tests.base import GameplanTestCase
@@ -87,7 +87,7 @@ class TestSearchIndexIsolation(GameplanTestCase):
 		self.assertEqual(index_fingerprint(real_index_path()), before)
 
 
-class TestRealIndexGuard(FrappeTestCase):
+class TestRealIndexGuard(UnitTestCase):
 	"""The guard itself must fail when the file it watches changes.
 
 	Its predecessor asserted ``self.search.INDEX_NAME == "test_..."`` — that

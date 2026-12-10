@@ -4,15 +4,37 @@
 """Shared base for all Gameplan tests: personas + permission assertions."""
 
 from contextlib import contextmanager
-from unittest.mock import patch
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from werkzeug.test import EnvironBuilder
 from werkzeug.wrappers import Request
 
 from gameplan.tests.fixtures import _name, create_admin, create_guest, create_member
 from gameplan.tests.search_isolation import guard_real_index
+
+_MISSING = object()
+
+
+@contextmanager
+def local_values(**values):
+	"""Set frappe.local attributes for a block and put back what was there before.
+
+	Do not use `mock.patch(frappe.local, ..., create=True)` for this. frappe.local keeps its
+	values outside `__dict__`, so patch deletes the attribute on exit instead of restoring
+	it, and a later test finds `frappe.local.request_ip` or `response_headers` missing.
+	"""
+	previous = {name: getattr(frappe.local, name, _MISSING) for name in values}
+	try:
+		for name, value in values.items():
+			setattr(frappe.local, name, value)
+		yield
+	finally:
+		for name, value in previous.items():
+			if value is _MISSING:
+				delattr(frappe.local, name)
+			else:
+				setattr(frappe.local, name, value)
 
 
 def _restore_session_and_rollback():
@@ -20,7 +42,7 @@ def _restore_session_and_rollback():
 	frappe.db.rollback()
 
 
-class GameplanTestCase(FrappeTestCase):
+class GameplanTestCase(IntegrationTestCase):
 	"""Base test case wiring up the standard persona cast and permission helpers.
 
 	Personas (created fresh in every test, rolled back after it):
@@ -70,10 +92,10 @@ class GameplanTestCase(FrappeTestCase):
 			frappe.set_user(previous)
 
 	@contextmanager
-	def as_request(self, path, *, user="Guest", method="GET", **attributes):
+	def as_request(self, path, *, user="Guest", method="GET", headers=None, **attributes):
 		"""Mock an HTTP request and restore its session and local attributes afterwards."""
-		request = Request(EnvironBuilder(path=path, method=method).get_environ())
-		with patch.multiple(frappe.local, request=request, create=True, **attributes), self.as_user(user):
+		request = Request(EnvironBuilder(path=path, method=method, headers=headers).get_environ())
+		with local_values(request=request, **attributes), self.as_user(user):
 			yield
 
 	def save_as_admin(self, doc, **values):

@@ -19,6 +19,7 @@ It keeps the original people, content, images, and discussions. It does not use 
 
 Logged-out access also requires `gameplan_public_access_enabled=1` and `gameplan_demo_enabled=0`.
 An Anonymous Space does not make its General or Member Access Community public.
+After turning public access on, run `bench --site <site> clear-cache`. Until then the site root can still open login.
 
 ## Test accounts
 
