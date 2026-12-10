@@ -17,8 +17,32 @@ from gameplan.visibility import VISIBILITY_GENERAL
 # discussion or task they reply to.
 COMMIT_TARGET_DOCTYPES = ("GP Discussion", "GP Task", "GP Comment")
 
+# The name a client gives a draft when it starts one: 20 lowercase letters and digits.
+CLIENT_NAME = re.compile(r"[a-z0-9]{20}")
+
 
 class GPDraft(Document):
+	def before_insert(self):
+		# The v2 API skips naming hooks when the client supplies a name.
+		name = self.name
+		self._client_name = name
+		if not name:
+			return
+		if not isinstance(name, str) or not CLIENT_NAME.fullmatch(name):
+			frappe.throw(_("Invalid draft name"), frappe.ValidationError)
+		if frappe.db.exists("GP Deleted Draft", name):
+			frappe.throw(_("This draft was deleted"), frappe.DoesNotExistError)
+
+	def autoname(self):
+		if name := getattr(self, "_client_name", None):
+			self.name = name
+
+	def on_trash(self):
+		# Remember the name, so a stale tab or device cannot create this draft again.
+		frappe.get_doc({"doctype": "GP Deleted Draft", "name": self.name}).insert(
+			ignore_permissions=True, ignore_if_duplicate=True
+		)
+
 	def before_save(self):
 		from gameplan.utils.sanitizer import sanitize_content
 
