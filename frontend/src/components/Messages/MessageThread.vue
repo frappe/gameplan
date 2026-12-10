@@ -6,9 +6,18 @@
       viewport-class="px-3 sm:px-8 [overflow-anchor:none]"
     >
       <div ref="thread" class="@container w-full pb-2 text-ink-gray-8">
+        <LoadError
+          v-if="loadError"
+          class="mt-6"
+          :message="errorText(loadError, 'Could not load this conversation.')"
+          @retry="load"
+        />
         <div v-if="ready && hasMore" ref="olderTrigger" :key="messages[0]?.name" class="h-px" />
         <p v-if="loadingOlder" class="py-2 text-center text-sm text-ink-gray-5">Loading…</p>
-        <p v-if="!loading && !visible.length" class="py-10 text-center text-base text-ink-gray-5">
+        <p
+          v-if="!loading && !loadError && !visible.length"
+          class="py-10 text-center text-base text-ink-gray-5"
+        >
           This is the start of your conversation with {{ title }}
         </p>
         <section v-for="day in days" :key="day.day" class="mt-2">
@@ -78,6 +87,12 @@
       >
         {{ title }} is not accepting direct messages
       </p>
+      <p
+        v-else-if="isNew && !siteSettings.can_start_conversations"
+        class="rounded-5 border border-outline-gray-2 px-3 py-2.5 text-center text-base text-ink-gray-5"
+      >
+        You cannot start new conversations yet
+      </p>
       <MessageComposer
         v-else-if="canSend"
         placeholder="Type a message..."
@@ -102,6 +117,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, wa
 import { useRouter } from 'vue-router'
 import { useDocumentVisibility, useIntersectionObserver, useResizeObserver } from '@vueuse/core'
 import { Button, ScrollArea, dayjsLocal, dialog, toast } from 'frappe-ui'
+import LoadError from '@/components/LoadError.vue'
 import UserAvatar from '@/components/UserAvatar.vue'
 import {
   deleteMessage,
@@ -112,9 +128,10 @@ import {
   sendMessage,
   type DirectMessage,
 } from '@/data/messages'
+import { siteSettings } from '@/data/siteSettings'
 import { useSessionUser, useUser } from '@/data/users'
 import { onSocketEvent, onSocketReconnect, type ReadCursor } from '@/socket'
-import { dayLabel } from '@/utils'
+import { dayLabel, errorText } from '@/utils'
 import { isGuest } from '@/utils/permissions'
 import AttachmentViewer from './AttachmentViewer.vue'
 import MessageBubble from './MessageBubble.vue'
@@ -158,6 +175,7 @@ const editing = ref<DirectMessage | null>(null)
 const replyingTo = ref<DirectMessage | null>(null)
 const viewing = ref<{ message: number; url: string } | null>(null)
 const seen = ref<ReadCursor[]>([])
+const loadError = ref<unknown>(null)
 
 const seenAt = computed(() => {
   const newest = visible.value.at(-1)
@@ -260,7 +278,14 @@ async function load() {
     return
   }
   ready.value = false
-  const page = await getMessages(props.conversationId, props.around ? { around: props.around } : {})
+  loadError.value = null
+  let page
+  try {
+    page = await getMessages(props.conversationId, props.around ? { around: props.around } : {})
+  } catch (error) {
+    loadError.value = error
+    return
+  }
   messages.value = page.messages
   hasMore.value = page.has_more
   hasNewer.value = page.has_newer

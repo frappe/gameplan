@@ -60,7 +60,12 @@
         </template>
       </template>
       <template v-else>
-        <template v-if="!inbox.loaded">
+        <LoadError
+          v-if="inbox.error && !inbox.loaded"
+          :message="errorText(inbox.error, 'Could not load your messages.')"
+          @retry="loadConversations()"
+        />
+        <template v-else-if="!inbox.loaded">
           <ListRowSkeleton v-for="index in 6" :key="index" label="Loading conversation" />
         </template>
         <EmptyStateBox
@@ -91,6 +96,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { Button, ScrollArea, TextInput } from 'frappe-ui'
 import EmptyStateBox from '@/components/EmptyStateBox.vue'
 import ListRowSkeleton from '@/components/ListRowSkeleton.vue'
+import LoadError from '@/components/LoadError.vue'
 import UserAvatar from '@/components/UserAvatar.vue'
 import {
   inbox,
@@ -100,7 +106,7 @@ import {
   type MessageHit,
 } from '@/data/messages'
 import { useSessionUser, useUser } from '@/data/users'
-import { relativeTimestamp } from '@/utils'
+import { errorText, relativeTimestamp } from '@/utils'
 import ConversationRow from './ConversationRow.vue'
 
 const MIN_QUERY_LENGTH = 1

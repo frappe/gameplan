@@ -64,6 +64,7 @@ export const inbox = reactive({
   hasMore: false,
   loading: false,
   loaded: false,
+  error: null as unknown,
 })
 
 export function messagesEnabled() {
@@ -77,6 +78,7 @@ async function loadUnreadConversations() {
 export async function loadConversations(more = false) {
   if (inbox.loading) return
   inbox.loading = true
+  inbox.error = null
   try {
     const page = await call<{ conversations: Conversation[]; has_more: boolean }>(
       `${METHODS}.get_conversations`,
@@ -87,6 +89,8 @@ export async function loadConversations(more = false) {
       : page.conversations
     inbox.hasMore = page.has_more
     inbox.loaded = true
+  } catch (error) {
+    inbox.error = error
   } finally {
     inbox.loading = false
   }

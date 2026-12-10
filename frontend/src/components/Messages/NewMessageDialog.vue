@@ -107,7 +107,10 @@ const recentSearches = useLocalStorage<string[]>(
 
 const recent = computed(() =>
   recentSearches.value.filter(
-    (user) => user !== sessionUser.name && useUser(user).direct_messages_enabled !== 0,
+    (user) =>
+      user !== sessionUser.name &&
+      useUser(user).direct_messages_enabled !== 0 &&
+      !useUser(user).blocked,
   ),
 )
 

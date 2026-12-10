@@ -33,6 +33,12 @@
       <div v-if="!loaded" class="mt-4 grid grid-cols-3 gap-2">
         <div v-for="index in 6" :key="index" class="aspect-square rounded-5 bg-surface-gray-2" />
       </div>
+      <LoadError
+        v-else-if="loadError"
+        class="mt-4"
+        :message="errorText(loadError, `Could not load ${tab}.`)"
+        @retry="load()"
+      />
       <p
         v-else-if="!(tab === 'files' ? files.length : links.length)"
         class="px-4 py-10 text-center text-base text-ink-gray-5"
@@ -84,7 +90,7 @@
           </span>
         </a>
       </div>
-      <div v-if="loaded && hasMore" class="mt-3 flex justify-center">
+      <div v-if="loaded && hasMore && !loadError" class="mt-3 flex justify-center">
         <Button variant="ghost" :loading="loading" @click="load(true)">Load more</Button>
       </div>
     </ScrollArea>
@@ -100,9 +106,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { Button, ScrollArea, TabButtons, TextInput, toast } from 'frappe-ui'
+import LoadError from '@/components/LoadError.vue'
 import { getSharedMessages, type SharedMessage } from '@/data/messages'
 import { useUser } from '@/data/users'
-import { relativeTimestamp } from '@/utils'
+import { errorText, relativeTimestamp } from '@/utils'
 import AttachmentViewer from './AttachmentViewer.vue'
 import ConversationAvatar from './ConversationAvatar.vue'
 import { fileIcon, messageFiles, messageLinks, type ViewerFile } from './messageFiles'
@@ -124,6 +131,7 @@ const shared = ref<SharedMessage[]>([])
 const hasMore = ref(false)
 const loaded = ref(false)
 const loading = ref(false)
+const loadError = ref<unknown>(null)
 const viewing = ref<number | null>(null)
 let request = 0
 
@@ -165,6 +173,7 @@ async function load(more = false) {
   const current = ++request
   loading.value = true
   if (!more) loaded.value = false
+  loadError.value = null
   try {
     const page = await getSharedMessages(
       props.conversation,
@@ -176,10 +185,11 @@ async function load(more = false) {
     shared.value = more ? [...shared.value, ...page.messages] : page.messages
     hasMore.value = page.has_more
     loaded.value = true
-  } catch {
+  } catch (error) {
     if (current !== request) return
     loaded.value = true
-    toast.error(`Could not load ${tab.value}`)
+    if (more) toast.error(`Could not load ${tab.value}`)
+    else loadError.value = error
   } finally {
     if (current === request) loading.value = false
   }

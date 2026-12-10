@@ -17,7 +17,7 @@
         label="Conversation options"
       />
     </template>
-    <template v-else-if="!conversationId && canStartConversation" #suffix>
+    <template v-else-if="!conversationId && canUseMessages" #suffix>
       <div class="flex items-center">
         <Button
           variant="ghost"
@@ -27,6 +27,7 @@
           @click="readAll"
         />
         <Button
+          v-if="canStartConversation"
           variant="ghost"
           icon="lucide-square-pen"
           label="New message"
@@ -69,7 +70,7 @@
     >
       <header :class="columnHeaderClass">
         <PageHeaderTitle title="Messages" />
-        <div v-if="canStartConversation" class="-me-2 flex items-center">
+        <div v-if="canUseMessages" class="-me-2 flex items-center">
           <Tooltip text="Mark all as read">
             <Button
               variant="ghost"
@@ -79,7 +80,7 @@
               @click="readAll"
             />
           </Tooltip>
-          <Tooltip text="New message">
+          <Tooltip v-if="canStartConversation" text="New message">
             <Button
               variant="ghost"
               icon="lucide-square-pen"
@@ -178,6 +179,7 @@ import {
   unreadConversations,
   type Conversation,
 } from '@/data/messages'
+import { siteSettings } from '@/data/siteSettings'
 import { useSessionUser, useUser } from '@/data/users'
 import { isGuest } from '@/utils/permissions'
 
@@ -193,7 +195,10 @@ const router = useRouter()
 const sessionUser = useSessionUser()
 const showNewMessage = ref(false)
 const enabled = computed(() => messagesEnabled())
-const canStartConversation = computed(() => enabled.value && !isGuest(sessionUser))
+const canUseMessages = computed(() => enabled.value && !isGuest(sessionUser))
+const canStartConversation = computed(
+  () => canUseMessages.value && siteSettings.can_start_conversations,
+)
 const fetched = ref<Conversation | null>(null)
 const unavailable = ref(false)
 const turningOn = ref(false)
