@@ -1,7 +1,7 @@
 import threading
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_to_date, now_datetime
 
 from gameplan.approval_policy import set_policy
@@ -11,7 +11,7 @@ from gameplan.tests.fixtures import create_community, create_discussion, create_
 from gameplan.tests.search_isolation import guard_real_index
 
 
-class TestSlowModeConcurrency(FrappeTestCase):
+class TestSlowModeConcurrency(IntegrationTestCase):
 	def test_concurrent_submissions_cannot_bypass_the_cooldown(self):
 		if frappe.db.db_type != "mariadb":
 			self.skipTest("Tests MariaDB row locks")
