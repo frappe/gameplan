@@ -19,8 +19,11 @@ from gameplan.realtime import (
 	NOTIFICATION_COUNT_CHANGED,
 	USERS_CHANGED,
 )
+from gameplan.site_settings import can_start_conversations
 from gameplan.tests.base import GameplanTestCase
-from gameplan.tests.fixtures import create_member
+from gameplan.tests.fixtures import create_community, create_member
+from gameplan.trust_levels import LEVEL_0, LEVEL_1, LEVEL_2, set_level
+from gameplan.trust_levels import save_settings as save_trust_settings
 
 DM_DOCTYPES = ("GP Conversation", "GP Conversation Member", "GP Message")
 
@@ -394,6 +397,67 @@ class TestSetting(DirectMessagesTestCase):
 	def test_guests_cannot_turn_messages_on(self):
 		with self.as_user(self.guest), self.assertRaises(frappe.PermissionError):
 			dm.set_direct_messages_enabled(True)
+
+
+class TestSiteSettings(DirectMessagesTestCase):
+	def setUp(self):
+		super().setUp()
+		self.addCleanup(frappe.clear_cache, doctype="GP Settings")
+		self.addCleanup(frappe.clear_cache, doctype="GP Trust Settings")
+		self.addCleanup(frappe.cache.delete_keys, "gameplan:trust:")
+
+	def site(self, **values):
+		frappe.db.set_single_value("GP Settings", values)
+		frappe.clear_cache(doctype="GP Settings")
+
+	def levels(self, **levels):
+		with self.as_user(self.admin), patch("frappe.enqueue"):
+			save_trust_settings(1)
+			for user, level in levels.items():
+				set_level(getattr(self, user).name, level, "Test")
+
+	def test_turning_messages_off_for_the_site_closes_every_call(self):
+		conversation = self.start()
+		self.site(direct_messages_enabled=0)
+		with self.as_user(self.member):
+			for call in (
+				dm.get_conversations,
+				dm.get_unread_conversation_count,
+				lambda: dm.send_message("Hi", conversation=conversation),
+				lambda: dm.send_message("Hi", to=self.outsider.name),
+			):
+				with self.assertRaises(frappe.PermissionError):
+					call()
+		self.assertEqual(frappe.db.count("GP Message"), 1)
+
+	def test_trust_level_2_and_up_limits_new_chats_but_not_replies(self):
+		self.levels(member=LEVEL_0, outsider=LEVEL_1, second_member=LEVEL_2)
+		self.site(direct_message_role="Trust level 2 and up")
+		for sender, recipient in ((self.member, self.outsider), (self.outsider, self.member)):
+			with self.as_user(sender):
+				self.assertFalse(can_start_conversations())
+				with self.assertRaises(frappe.PermissionError):
+					dm.send_message("Hi", to=recipient.name)
+		conversation = self.start(self.second_member, self.member)
+		self.send(self.member, "Thanks", conversation=conversation)
+		self.send(self.member, "Again", to=self.second_member.name)
+		self.assertEqual(frappe.db.count("GP Conversation"), 1)
+		self.assertEqual(frappe.db.count("GP Message"), 3)
+
+	def test_community_staff_and_up_lets_only_staff_start_chats(self):
+		community = create_community(
+			"Staff", members=[self.member, self.second_member], admins=[self.outsider]
+		)
+		community.set_member_moderator(self.member.name, 1)
+		recipient = self.person("dana@example.com", "Dana")
+		self.site(direct_message_role="Community staff and up")
+		for sender in (self.member, self.outsider, self.admin):
+			self.send(sender, to=recipient.name)
+		with self.as_user(self.second_member):
+			self.assertFalse(can_start_conversations())
+			with self.assertRaises(frappe.PermissionError):
+				dm.send_message("Hi", to=recipient.name)
+		self.assertEqual(frappe.db.count("GP Conversation"), 3)
 
 
 class TestEditAndDelete(DirectMessagesTestCase):
