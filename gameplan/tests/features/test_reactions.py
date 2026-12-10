@@ -26,7 +26,7 @@ makes the row's link fields both its routing and its identity
 import threading
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import get_fullname
 
 from gameplan.api import mark_all_notifications_as_read, unread_notifications
@@ -209,7 +209,7 @@ class TestReact(ReactionTestCase):
 		self.assertFalse(frappe.db.get_value("GP Comment", self.comment.name, "edited_at"))
 
 
-class TestReactionsAtTheSameMoment(FrappeTestCase):
+class TestReactionsAtTheSameMoment(IntegrationTestCase):
 	"""Many people reacting to one post at the same moment, each from their own connection.
 
 	Every other test here reacts one call after another in a single transaction, so none

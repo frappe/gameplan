@@ -110,7 +110,9 @@ class TestDrafts(GameplanTestCase):
 		remaining = frappe.get_all("GP Draft", filters={"owner": alice.name, **ref}, pluck="name")
 		self.assertEqual(remaining, [newer.name])
 		self.assertFalse(frappe.db.exists("GP Draft", older.name))
-		self.assertTrue(
+		# Only the name is remembered; the discarded text is not kept anywhere.
+		self.assertTrue(frappe.db.exists("GP Deleted Draft", older.name))
+		self.assertFalse(
 			frappe.db.exists("Deleted Document", {"deleted_doctype": "GP Draft", "deleted_name": older.name})
 		)
 		# The first device lost its save response, so recovery retries creating the old name.

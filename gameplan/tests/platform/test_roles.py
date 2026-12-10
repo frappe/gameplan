@@ -19,14 +19,14 @@ from unittest.mock import patch
 
 import frappe
 from frappe.core.doctype.role.role import Role
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from gameplan.roles import GAMEPLAN_ROLES, setup_roles, sync_roles
 
 TEST_ROLE = "Gameplan Test Role"
 
 
-class TestGameplanRoles(FrappeTestCase):
+class TestGameplanRoles(IntegrationTestCase):
 	def tearDown(self):
 		frappe.db.rollback()
 
