@@ -76,6 +76,19 @@
       </template>
     </div>
 
+    <div v-if="isAnonymousVisitor()" class="mb-6 flex flex-wrap justify-center gap-2">
+      <a v-if="publicPageStart() > 0" :href="publicPageLink(-1)" class="underline">Previous page</a>
+      <Button
+        v-if="comments.hasNextPage || polls.hasNextPage"
+        label="Next page of replies"
+        :href="publicPageLink(1)"
+        target="_self"
+      />
+    </div>
+    <div v-if="readOnlyMode && isAnonymousVisitor()" class="mb-20">
+      <PublicJoinPrompt title="Join the conversation" />
+    </div>
+
     <!-- In an installed PWA the collapsed button clears the home indicator: the 1rem
          the bottom nav uses on other pages, or the safe-area inset where that is larger. -->
     <div
@@ -99,6 +112,19 @@
             isComposerCollapsed ? '' : 'bg-surface-base sm:bg-transparent',
           ]"
         >
+          <p
+            v-if="slowStatus?.seconds && !closed"
+            class="mb-2 text-base text-ink-gray-6"
+            data-testid="slow-mode-status"
+          >
+            <template v-if="slowWait">Slow mode: you can reply again in {{ slowWait }}s.</template>
+            <template v-else-if="slowStatus.exempt"
+              >Slow mode is on. Moderators can reply without waiting.</template
+            >
+            <template v-else
+              >Slow mode: {{ slowModeLabel(slowStatus.seconds) }} between your replies.</template
+            >
+          </p>
           <div
             v-if="closed"
             class="flex items-center gap-2 rounded-6 bg-surface-gray-2 py-1 ps-3 pe-1 text-base text-ink-gray-6 sm:-mx-3"
@@ -207,15 +233,15 @@
               :submitButtonProps="{
                 variant: 'solid',
                 onClick: submitComment,
-                loading: comments.insert.loading,
-                disabled: !canSubmit,
+                loading: comments.insert.loading || submittingReply,
+                disabled: !canSubmit || submittingReply,
               }"
               :discardButtonProps="{
                 onClick: discardComment,
                 disabled: comments.insert.loading,
               }"
               :error="postErrorText"
-              :editable="!isDraftLoading"
+              :editable="!isDraftLoading && !submittingReply"
               :max-height="activeComposerEditorMaxHeightStyle"
               :min-height="activeComposerEditorMinHeightStyle"
               v-model:toolbar-expanded="composerToolbarExpanded"
@@ -243,7 +269,8 @@ import {
 } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useEventListener } from '@vueuse/core'
-import { useList, Button, Tooltip } from 'frappe-ui'
+import { useList, Button, Tooltip, call, toast } from 'frappe-ui'
+import { slowModeLabel, useSlowMode } from '@/data/slowMode'
 import CommentEditor from '@/components/editor/CommentEditor.vue'
 import Comment from './Comment.vue'
 import Activity from './Activity.vue'
@@ -255,9 +282,11 @@ import { GPActivity, GPBookmark, GPComment, GPPoll } from '@/types/doctypes'
 import type { Editor } from '@tiptap/vue-3'
 import { tags } from '@/data/tags'
 import { useRichQuotes } from '@/components/RichQuoteExtension/useRichQuotes'
+import { drafts } from '@/data/drafts'
 import { useDraftSync } from '@/data/useDraftSync'
 import { useSessionUser } from '@/data/users'
 import type { Space } from '@/data/spaces'
+import { createRequestKey } from '@/utils/requestKey'
 import { useIsMobile } from '@/utils/useIsMobile'
 import { errorText, hasPendingUpload } from '@/utils'
 import {
@@ -266,6 +295,14 @@ import {
   pollDraftInContent,
   threadPollsKey,
 } from '@/components/PollBlock/poll-draft'
+import {
+  isAnonymousVisitor,
+  publicListUrl,
+  publicPageStart,
+  publicPageLink,
+  PUBLIC_PAGE_SIZE,
+} from '@/utils/publicAccess'
+import PublicJoinPrompt from '@/components/Public/PublicJoinPrompt.vue'
 
 interface Props {
   doctype: string
@@ -317,6 +354,14 @@ const props = withDefaults(defineProps<Props>(), {
   hideNewComment: false,
 })
 
+const {
+  data: slowStatus,
+  remaining: slowWait,
+  refresh: refreshSlowMode,
+} = useSlowMode(() =>
+  props.doctype === 'GP Discussion' && !isAnonymousVisitor() ? String(props.name) : undefined,
+)
+
 const emit = defineEmits<{
   'composer-resize': []
   reopen: []
@@ -350,6 +395,7 @@ const draft = useDraftSync({
     referenceDoctype: props.doctype,
     referenceName: props.name,
   }),
+  enabled: () => !props.readOnlyMode && !isAnonymousVisitor(),
   initialPayload: () => ({ content: '' }),
 })
 const draftData = draft.data
@@ -370,27 +416,46 @@ const composerStorageKey = computed(() => {
   return ['gameplan', 'comment-composer', sessionUser.name, props.doctype, props.name].join(':')
 })
 
+let commentsLoaded = false
 const comments = useList<GPComment>({
   doctype: 'GP Comment',
-  cacheKey: ['Comments', props.doctype, props.name],
-  fields: ['name', 'content', 'owner', 'creation', 'modified', 'edited_at', 'deleted_at'],
+  url: publicListUrl('GP Comment'),
+  cacheKey: isAnonymousVisitor() ? undefined : ['Comments', props.doctype, props.name],
+  fields: [
+    'name',
+    'content',
+    'owner',
+    'creation',
+    'modified',
+    'edited_at',
+    'deleted_at',
+    'hidden_at',
+    'spam_removed_at',
+    'reference_doctype',
+    'reference_name',
+  ],
   transform(data) {
     return data.map((d) => ({ ...d, doctype: 'GP Comment' }))
   },
   filters: {
     reference_doctype: props.doctype,
     reference_name: props.name,
+    spam_removed_at: ['is', 'not set'],
   },
-  orderBy: 'creation asc',
-  limit: 99999,
+  orderBy: 'creation asc, name asc',
+  start: publicPageStart(),
+  limit: isAnonymousVisitor() ? PUBLIC_PAGE_SIZE : 99999,
   onSuccess() {
+    if (commentsLoaded) return
+    const linkedComment = comments.data?.find((c) => String(c.name) === route.query.comment)
+    if (route.query.comment && route.query.comment !== 'first_post' && !linkedComment) return
+    commentsLoaded = true
     if (route.query.comment) {
       if (route.query.comment === 'first_post') {
-        router.replace({ query: {} })
+        router.replace({ query: route.query.page ? { page: route.query.page } : {} })
         return
       }
-      const comment = comments.data?.find((c) => c.name === route.query.comment)
-      scrollToItem(comment)
+      scrollToItem(linkedComment)
     } else if (!route.query.fromSearch && comments.data?.length > 0) {
       scrollToEnd()
     }
@@ -398,6 +463,7 @@ const comments = useList<GPComment>({
 })
 
 const bookmarks = useList<GPBookmark>({
+  immediate: !isAnonymousVisitor(),
   doctype: 'GP Bookmark',
   fields: ['name', 'comment'],
   filters: { discussion: props.name },
@@ -406,6 +472,7 @@ const bookmarks = useList<GPBookmark>({
 
 const activities = useList<GPActivity>({
   doctype: 'GP Activity',
+  immediate: !isAnonymousVisitor(),
   fields: ['name', 'user', 'action', 'data', 'creation'],
   filters: {
     reference_doctype: props.doctype,
@@ -431,33 +498,54 @@ const activities = useList<GPActivity>({
 watch(
   () => props.activityVersion,
   (next, prev) => {
-    if (prev !== undefined && next !== prev) activities.reload()
+    if (prev !== undefined && next !== prev && !isAnonymousVisitor()) activities.reload()
   },
 )
 
 const polls = useList<GPPoll>({
   doctype: 'GP Poll',
+  url: publicListUrl('GP Poll'),
   fields: POLL_FIELDS,
   // The opening post's poll renders inside the post (DiscussionView), not in the thread.
-  filters: {
+  filters: () => ({
     discussion: props.name,
     opening_post: 0,
-  },
-  orderBy: 'creation asc',
-  limit: 99999,
+    comment: isAnonymousVisitor() ? ['is', 'not set'] : undefined,
+  }),
+  orderBy: 'creation asc, name asc',
+  start: publicPageStart(),
+  limit: isAnonymousVisitor() ? PUBLIC_PAGE_SIZE : 99999,
   transform(data) {
     return data.map((d) => ({ ...d, doctype: 'GP Poll' }))
   },
-  onSuccess() {
-    if (route.query.poll) {
-      const poll = polls.data?.find((p) => p.name === route.query.poll)
-      scrollToItem(poll?.comment ? comments.data?.find((c) => c.name === poll.comment) : poll)
-    }
-  },
+  onSuccess: scrollToLinkedPoll,
 })
+
+const embeddedPolls = isAnonymousVisitor()
+  ? useList<GPPoll>({
+      doctype: 'GP Poll',
+      url: publicListUrl('GP Poll'),
+      fields: POLL_FIELDS,
+      filters: () => ({
+        discussion: props.name,
+        comment: ['in', (comments.data ?? []).filter((c) => !c.deleted_at).map((c) => c.name)],
+      }),
+      limit: PUBLIC_PAGE_SIZE,
+      onSuccess: scrollToLinkedPoll,
+    })
+  : undefined
+
+function scrollToLinkedPoll(data: GPPoll[]) {
+  if (!route.query.poll) return
+  const poll = data.find((p) => String(p.name) === route.query.poll)
+  scrollToItem(
+    poll?.comment ? comments.data?.find((c) => String(c.name) === String(poll.comment)) : poll,
+  )
+}
 
 provide(threadPollsKey, {
   polls,
+  embeddedPolls,
   space: () => props.space,
   readOnlyMode: () => props.readOnlyMode,
 })
@@ -472,7 +560,7 @@ watchEffect(() => {
 const timelineItems = computed(() => {
   let items: Array<GPComment | GPActivity | GPPoll> = []
   if (comments.data?.length) {
-    items = items.concat(comments.data)
+    items = items.concat(comments.data.filter((comment) => !comment.spam_removed_at))
   }
   if (activities.data?.length) {
     items = items.concat(activities.data)
@@ -494,16 +582,16 @@ const postErrorText = computed(() => {
   if (discardError.value) {
     return errorText(discardError.value, "Couldn't discard your draft. Try again.")
   }
-  return comments.insert.error
-    ? errorText(
-        comments.insert.error,
-        "Couldn't post your comment. Your text is kept, so try again.",
-      )
+  // Replies go through the approvals endpoint, so a failed post lands in replyError.
+  const error = replyError.value || comments.insert.error
+  return error
+    ? errorText(error, "Couldn't post your comment. Your text is kept, so try again.")
     : null
 })
 
 const canSubmit = computed(
   () =>
+    !slowWait.value &&
     !commentEmpty.value &&
     !hasPendingUpload(draftData.value?.content) &&
     (!pollDraft.value || isPollDraftReady(pollDraft.value)),
@@ -652,21 +740,55 @@ function resetCommentState() {
   highlightedItem.value = null
 }
 
+const submittingReply = ref(false)
+const replyError = ref<unknown>(null)
+const replyRequestKey = ref(createRequestKey())
 async function submitComment() {
-  if (!canSubmit.value || comments.insert.loading) return
+  if (!canSubmit.value || comments.insert.loading || submittingReply.value) return
+  submittingReply.value = true
+  replyError.value = null
   discardError.value = null
-
-  const comment = await comments.insert.submit({
-    reference_doctype: props.doctype,
-    reference_name: props.name,
-    content: draftData.value?.content,
-  })
-  if (comments.insert.error || !comment?.name) return
-  if (pollDraft.value) polls.reload()
-
-  await draft.commit()
-  resetCommentState()
-  tags.reload()
+  try {
+    let queued = false
+    let submittedDraft: string | null = null
+    if (props.doctype === 'GP Discussion') {
+      submittedDraft = await draft.flush()
+      const result = await call<{ doctype: string; name: string }>('gameplan.approvals.submit', {
+        doctype: 'GP Comment',
+        request_key: submittedDraft ? `draft:${submittedDraft}` : replyRequestKey.value,
+        discussion: String(props.name),
+        content: draftData.value?.content,
+        draft: submittedDraft || '',
+      })
+      queued = result.doctype === 'GP Submission'
+    } else {
+      const comment = await comments.insert.submit({
+        reference_doctype: props.doctype,
+        reference_name: props.name,
+        content: draftData.value?.content,
+      })
+      if (comments.insert.error || !comment?.name) return
+    }
+    if (queued) {
+      const name = submittedDraft
+      await draft.forget()
+      if (name) drafts.removeRow(name)
+      toast.success('Submitted for moderator approval. Find it in My submissions.')
+    } else {
+      await draft.commit()
+      if (pollDraft.value) polls.reload()
+    }
+    replyRequestKey.value = createRequestKey()
+    resetCommentState()
+    tags.reload()
+    await comments.reload()
+    if (!queued) scrollToEnd()
+  } catch (e) {
+    replyError.value = e
+  } finally {
+    submittingReply.value = false
+    refreshSlowMode()
+  }
 }
 
 async function scrollToEnd() {
@@ -707,7 +829,7 @@ async function scrollToItem(item: any) {
   }
   setTimeout(() => {
     highlightedItem.value = null
-    router.replace({ query: {} })
+    router.replace({ query: route.query.page ? { page: route.query.page } : {} })
   }, 10000)
 }
 
@@ -850,13 +972,15 @@ onMounted(() => {
     scrollToComment: scrollToCommentById,
     highlightComment,
   })
-  unsubscribeFromDoc = subscribeToDoc(props.doctype, String(props.name))
+  if (!isAnonymousVisitor()) unsubscribeFromDoc = subscribeToDoc(props.doctype, String(props.name))
   stopActivityUpdates = onDocEvent('new_activity', (data) => {
+    if (isAnonymousVisitor()) return
     // The payload stringifies the id (activity.py) but doctypes that autoname to an
     // integer hand this component a number, so a strict compare never matches and the
     // timeline silently stops updating. Compare as strings.
     if (data.reference_doctype === props.doctype && data.reference_name === String(props.name)) {
       activities.reload()
+      comments.reload()
       emit('new-activity', data.action)
     }
   })
