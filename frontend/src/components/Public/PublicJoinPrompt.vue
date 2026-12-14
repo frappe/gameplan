@@ -1,5 +1,5 @@
 <template>
-  <Alert title="Log in to reply, react and follow along." :icon="false">
+  <Alert title="Log in to participate" :icon="false">
     <template #actions><PublicLoginButtons /></template>
   </Alert>
 </template>
