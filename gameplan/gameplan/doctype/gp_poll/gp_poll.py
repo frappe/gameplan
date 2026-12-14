@@ -146,6 +146,7 @@ class GPPoll(HasReactions, Document, GPPollAttributes):
 
 	def validate(self):
 		self.check_comment_unchanged()
+		self.keep_stored_anonymous_votes()
 		self.check_results_unchanged()
 		self.total_votes = len(self.votes)
 
@@ -162,6 +163,14 @@ class GPPoll(HasReactions, Document, GPPollAttributes):
 		if self.opening_post and cstr(before.discussion) != cstr(self.discussion):
 			frappe.throw(_("A poll in an opening post cannot be moved to another discussion"))
 
+	def keep_stored_anonymous_votes(self):
+		"""On a plain save of an anonymous poll, keep the stored vote rows over the client's copy."""
+		if self.is_new() or self.flags.ignore_permissions or not self.anonymous:
+			return
+		before = self.get_doc_before_save()
+		if before is not None:
+			self.set("votes", [d.as_dict() for d in before.votes])
+
 	def check_results_unchanged(self):
 		"""Refuse a plain save that changes the vote rows or an option's counts.
 
@@ -174,8 +183,6 @@ class GPPoll(HasReactions, Document, GPPollAttributes):
 		before = self.get_doc_before_save()
 		if before is None:
 			return
-		if self.anonymous:
-			self.set("votes", [d.as_dict() for d in before.votes])
 		stored_counts = {d.name: (cint(d.votes), flt(d.percentage)) for d in before.options}
 		votes_changed = [(d.user, d.option, d.voter_tag) for d in self.votes] != [
 			(d.user, d.option, d.voter_tag) for d in before.votes
@@ -234,7 +241,7 @@ class GPPoll(HasReactions, Document, GPPollAttributes):
 					"votes",
 					{"voter_tag": _voter_tag(self.name, frappe.session.user), "option": selected.title},
 				)
-			selected.votes = (selected.votes or 0) + 1
+			self.move_anonymous_count(selected.title, 1)
 		else:
 			if self.has_voted(option=selected.title):
 				# Already this voter's answer for this option. On a multiple-answer poll
@@ -264,13 +271,11 @@ class GPPoll(HasReactions, Document, GPPollAttributes):
 				frappe.throw(_("This vote was cast before anonymous votes could be retracted"))
 			self.move_anonymous_count(own.option, -1)
 			self.votes = [d for d in self.votes if d is not own]
-			self.update_tallies()
-			self.save_after_voting()
-			return
-		user = frappe.session.user
-		self.votes = [
-			d for d in self.votes if not (d.user == user and (option is None or d.option == option))
-		]
+		else:
+			user = frappe.session.user
+			self.votes = [
+				d for d in self.votes if not (d.user == user and (option is None or d.option == option))
+			]
 		self.update_tallies()
 		self.save_after_voting()
 
@@ -362,9 +367,6 @@ class GPPoll(HasReactions, Document, GPPollAttributes):
 
 	def has_voted(self, option=None, user=None):
 		user = user or frappe.session.user
-		if self.anonymous and user == frappe.session.user:
-			own = self.own_anonymous_vote()
-			return bool(own) and (option is None or own.option == option)
 		return any(d.user == user and (option is None or d.option == option) for d in self.votes)
 
 	def own_anonymous_vote(self, rows=None):
