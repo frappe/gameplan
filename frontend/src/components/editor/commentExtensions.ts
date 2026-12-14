@@ -40,7 +40,7 @@ export function commentExtensions(
     CommentKit.configure({
       heading: { levels: [...gameplanHeadingLevels] },
       table: { cellMinWidth: 25 },
-      // The footnotes list closes the document; no empty paragraph after it.
+      // No empty paragraph after the footnotes list or a poll.
       starterKit: { trailingNode: { notAfter: ['footnotes', 'pollBlock'] } },
       ...suggestionConfig(true),
     }),

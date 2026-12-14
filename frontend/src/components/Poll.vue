@@ -525,9 +525,9 @@ function selectOption(title: string) {
  * poll picking a new option replaces the previous answer.
  */
 async function toggleOption(option: GPPollOption, checked: boolean) {
-  // Drive the tick from our own state rather than the checkbox's: a cancelled dialog or a
-  // rejected request has to snap it back, and syncSelectedAnswers is the one thing that
-  // knows what the server actually recorded.
+  // Drive the tick from our own state rather than the checkbox's: a rejected request has
+  // to snap it back, and syncSelectedAnswers is the one thing that knows what the server
+  // actually recorded.
   if (checked && !_poll.value.multiple_answers) {
     // One answer per voter, so the previous tick has to clear the moment the new one
     // lands — submit_vote drops it server-side, but not until the round trip returns.
