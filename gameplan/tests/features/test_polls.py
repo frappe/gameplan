@@ -16,6 +16,7 @@ go through `stop_poll` or straight at the document —
 `test_only_the_author_and_moderators_can_save_a_poll` locks that.
 """
 
+import hashlib
 import html
 import json
 from contextlib import contextmanager
@@ -168,23 +169,6 @@ class TestPollVoting(PollTestCase):
 		with self.assertRaisesRegex(frappe.ValidationError, "Anonymous polls cannot allow multiple answers"):
 			self.poll(anonymous=1, multiple_answers=1)
 
-	def test_anonymous_poll_records_the_voter_but_not_their_choice(self):
-		poll = self.poll(anonymous=1)
-
-		self.vote(poll, self.second_member, "Yes")
-		self.assertEqual(self.ballots(poll), [(self.second_member.name, None)])
-		self.assert_tally(poll, 1, Yes=(1, 100))
-
-		# It keeps the one-vote-per-user guard...
-		self.vote(poll, self.second_member, "No")
-		self.assert_tally(poll, 1, Yes=(1, 100), No=(0, 0))
-
-		# ...and its votes cannot be retracted.
-		with self.as_user(self.second_member), self.assertRaises(frappe.ValidationError):
-			poll.retract_vote()
-		poll.reload()
-		self.assertEqual(poll.total_votes, 1)
-
 	def test_multiple_answer_poll(self):
 		"""`multiple_answers` lifts the one-vote guard to one vote per user *per option*.
 
@@ -220,6 +204,171 @@ class TestPollVoting(PollTestCase):
 		self.retract(poll, self.member)
 		self.assertEqual(self.ballots(poll), [(self.second_member.name, "Yes")])
 		self.assert_tally(poll, 1, Yes=(1, 100), No=(0, 0), Later=(0, 0))
+
+
+class TestAnonymousPoll(PollTestCase):
+	def add_untagged_vote(self, poll, user, option):
+		poll.append("votes", {"user": user.name})
+		self.option(poll, option).votes += 1
+		poll.update_tallies()
+		poll.save(ignore_permissions=True)
+		poll.reload()
+
+	def test_anonymous_vote_stores_a_tag_and_the_choice_but_not_the_voter(self):
+		poll = self.poll(anonymous=1)
+
+		self.vote(poll, self.second_member, "Yes")
+
+		self.assertEqual(poll.total_votes, 1)
+		[vote] = poll.votes
+		self.assertIsNone(vote.user)
+		self.assertEqual(vote.option, "Yes")
+		self.assertEqual(len(vote.voter_tag), 64)
+		self.assertEqual(self.option(poll, "Yes").votes, 1)
+		self.assertEqual(self.option(poll, "Yes").percentage, 100)
+
+	def test_the_tag_is_keyed_and_differs_per_poll(self):
+		first = self.poll(anonymous=1)
+		second = self.poll(anonymous=1)
+		self.vote(first, self.second_member, "Yes")
+		self.vote(second, self.second_member, "Yes")
+
+		plain = hashlib.sha256(f"gp-poll-vote:{first.name}:{self.second_member.name}".encode()).hexdigest()
+		self.assertNotEqual(first.votes[0].voter_tag, plain)
+		self.assertNotEqual(first.votes[0].voter_tag, second.votes[0].voter_tag)
+
+	def test_voting_again_changes_an_anonymous_vote(self):
+		poll = self.poll(anonymous=1)
+		self.vote(poll, self.member, "Yes")
+
+		self.vote(poll, self.member, "No")
+
+		self.assertEqual(poll.total_votes, 1)
+		self.assertEqual([v.option for v in poll.votes], ["No"])
+		self.assertEqual(self.option(poll, "Yes").votes, 0)
+		self.assertEqual(self.option(poll, "No").votes, 1)
+		self.assertEqual(self.option(poll, "No").percentage, 100)
+
+	def test_an_anonymous_vote_can_be_retracted_and_cast_again(self):
+		poll = self.poll(anonymous=1)
+		self.vote(poll, self.member, "Yes")
+
+		with self.as_user(self.member):
+			poll.retract_vote()
+		poll.reload()
+
+		self.assertEqual(poll.votes, [])
+		self.assertEqual(poll.total_votes, 0)
+		self.assertEqual(self.option(poll, "Yes").votes, 0)
+
+		self.vote(poll, self.member, "No")
+		self.assertEqual(self.option(poll, "No").votes, 1)
+
+	def test_one_voter_cannot_retract_another_voters_anonymous_vote(self):
+		poll = self.poll(anonymous=1)
+		self.vote(poll, self.member, "Yes")
+
+		with self.as_user(self.second_member):
+			poll.retract_vote()
+		poll.reload()
+
+		self.assertEqual(poll.total_votes, 1)
+		self.assertEqual(self.option(poll, "Yes").votes, 1)
+
+	def test_saving_an_anonymous_vote_does_not_record_the_voter(self):
+		poll = self.poll(anonymous=1)
+
+		self.vote(poll, self.second_member, "Yes")
+
+		self.assertEqual(poll.modified_by, self.member.name)
+		for row in poll.votes + poll.options:
+			self.assertEqual(row.modified_by, self.member.name)
+			self.assertEqual(row.owner, self.member.name)
+
+	def test_a_vote_from_before_voter_tags_still_counts_but_is_final(self):
+		poll = self.poll(anonymous=1)
+		self.add_untagged_vote(poll, self.second_member, "Yes")
+
+		self.vote(poll, self.second_member, "No")
+		self.assertEqual(self.option(poll, "Yes").votes, 1)
+		self.assertEqual(self.option(poll, "No").votes, 0)
+
+		with self.as_user(self.second_member), self.assertRaises(frappe.ValidationError):
+			poll.retract_vote()
+
+	def test_a_member_receives_only_their_own_anonymous_vote(self):
+		poll = self.poll(anonymous=1)
+		self.vote(poll, self.member, "Yes")
+		self.vote(poll, self.second_member, "No")
+
+		with self.as_user(self.second_member):
+			votes = poll.as_dict()["votes"]
+		self.assertEqual([(v.user, v.option) for v in votes], [(self.second_member.name, "No")])
+
+		with self.as_user(self.admin):
+			self.assertEqual(frappe.get_doc("GP Poll", poll.name).as_dict()["votes"], [])
+
+	def test_reading_the_poll_through_the_api_keeps_your_own_vote(self):
+		poll = self.poll(anonymous=1)
+		self.vote(poll, self.second_member, "No")
+
+		with self.as_user(self.second_member):
+			doc = frappe.get_doc("GP Poll", poll.name)
+			doc.apply_fieldlevel_read_permissions()
+			data = doc.as_dict()
+
+		self.assertEqual([(v.user, v.option) for v in data["votes"]], [(self.second_member.name, "No")])
+		self.assertEqual(data["total_votes"], 1)
+
+	def test_list_queries_never_return_voter_tags(self):
+		poll = self.poll(anonymous=1)
+		self.vote(poll, self.second_member, "Yes")
+
+		with self.as_user(self.member):
+			rows = frappe.get_list(
+				"GP Poll",
+				fields=["name", "votes.voter_tag", "`tabGP Poll Vote`.voter_tag as tag"],
+				filters={"name": poll.name},
+			)
+
+		self.assertTrue(rows)
+		for row in rows:
+			self.assertIsNone(row.get("voter_tag"))
+			self.assertIsNone(row.get("tag"))
+
+	def test_a_named_poll_still_shows_every_vote(self):
+		poll = self.poll()
+		self.vote(poll, self.member, "Yes")
+		self.vote(poll, self.second_member, "No")
+
+		with self.as_user(self.second_member):
+			votes = poll.as_dict()["votes"]
+		self.assertEqual(len(votes), 2)
+
+	def test_saving_a_client_copy_of_an_anonymous_poll_keeps_every_vote(self):
+		poll = self.poll(anonymous=1)
+		self.vote(poll, self.member, "Yes")
+		self.vote(poll, self.second_member, "No")
+
+		with self.as_user(self.member):
+			copy = frappe.get_doc(poll.as_dict())
+			copy.title = "Renamed"
+			copy.save()
+
+		poll.reload()
+		self.assertEqual(poll.title, "Renamed")
+		self.assertEqual(sorted(v.option for v in poll.votes), ["No", "Yes"])
+		self.assertTrue(all(v.voter_tag and not v.user for v in poll.votes))
+
+	def test_old_and_new_anonymous_votes_count_one_voter_each(self):
+		poll = self.poll(anonymous=1)
+		self.add_untagged_vote(poll, self.second_member, "Yes")
+
+		self.vote(poll, self.member, "No")
+
+		self.assertEqual(poll.total_votes, 2)
+		self.assertEqual(self.option(poll, "Yes").percentage, 50)
+		self.assertEqual(self.option(poll, "No").percentage, 50)
 
 
 class TestStoppingAPoll(PollTestCase):

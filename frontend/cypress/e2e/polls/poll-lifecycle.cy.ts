@@ -79,8 +79,9 @@ describe('Poll lifecycle', () => {
     pollChoice('Pizza').should('have.attr', 'aria-checked', 'true')
     cy.contains('1 vote').should('exist')
 
-    // A radio cannot clear itself, so leaving the poll unanswered goes through the menu.
-    cy.selectDropdownOption('Poll options', 'Retract vote')
+    // A radio cannot clear itself, so leaving the poll unanswered goes through the
+    // Retract vote button under the options.
+    cy.contains('button', 'Retract vote').click()
     cy.dialog('button:contains("Retract vote")').click()
     cy.wait('@retractVote')
     pollChoice('Pizza').should('have.attr', 'aria-checked', 'false')

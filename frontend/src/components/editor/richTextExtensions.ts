@@ -20,7 +20,7 @@ export function richTextExtensions(opts: { suggestions?: boolean } = {}) {
       heading: { levels: [...gameplanHeadingLevels] },
       table: { cellMinWidth: 25 },
       // The footnotes list closes the document; no empty paragraph after it.
-      starterKit: { trailingNode: { notAfter: ['footnotes'] } },
+      starterKit: { trailingNode: { notAfter: ['footnotes', 'pollBlock'] } },
       // The kit's stock slash registry is replaced by the same registry plus the
       // gameplan-only "Collapsible section" and "Footnote" commands.
       slashCommands: false,
