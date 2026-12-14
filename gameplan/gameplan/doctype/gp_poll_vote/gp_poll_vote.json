@@ -8,7 +8,8 @@
  "engine": "InnoDB",
  "field_order": [
   "user",
-  "option"
+  "option",
+  "voter_tag"
  ],
  "fields": [
   {
@@ -16,20 +17,26 @@
    "fieldtype": "Link",
    "in_list_view": 1,
    "label": "User",
-   "options": "User",
-   "reqd": 1
+   "options": "User"
   },
   {
    "fieldname": "option",
    "fieldtype": "Data",
    "in_list_view": 1,
    "label": "Option"
+  },
+  {
+   "description": "Anonymous polls: a keyed hash of the voter, in place of the user.",
+   "fieldname": "voter_tag",
+   "fieldtype": "Data",
+   "label": "Voter Tag",
+   "permlevel": 1
   }
  ],
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2023-05-10 16:53:16.263855",
+ "modified": "2026-12-14 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Gameplan",
  "name": "GP Poll Vote",

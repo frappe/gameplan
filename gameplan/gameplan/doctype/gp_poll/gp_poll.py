@@ -1,12 +1,15 @@
 # Copyright (c) 2023, Frappe Technologies Pvt Ltd and contributors
 # For license information, please see license.txt
 
+import hashlib
+import hmac
 from datetime import datetime
 
 import frappe
 from frappe import _
 from frappe.model.document import Document
 from frappe.utils import DATETIME_FORMAT, cint, cstr, flt, get_datetime
+from frappe.utils.password import get_encryption_key
 
 from gameplan.mixins.archivable import check_if_space_is_archived
 from gameplan.mixins.reactions import HasReactions
@@ -62,6 +65,18 @@ class GPPoll(HasReactions, Document, GPPollAttributes):
 	"""
 
 	on_delete_set_null = ["GP Discussion", "GP Notification"]
+
+	def as_dict(self, *args, **kwargs):
+		data = super().as_dict(*args, **kwargs)
+		if self.anonymous and "votes" in data:
+			stored = frappe.get_all(
+				"GP Poll Vote",
+				filters={"parenttype": "GP Poll", "parent": self.name},
+				fields=["user", "option", "voter_tag"],
+			)
+			own = self.own_anonymous_vote(stored)
+			data["votes"] = [frappe._dict(user=frappe.session.user, option=own.option)] if own else []
+		return data
 
 	def before_insert(self):
 		self.check_if_discussion_is_closed()
@@ -145,8 +160,12 @@ class GPPoll(HasReactions, Document, GPPollAttributes):
 		before = self.get_doc_before_save()
 		if before is None:
 			return
+		if self.anonymous:
+			self.set("votes", [d.as_dict() for d in before.votes])
 		stored_counts = {d.name: (cint(d.votes), flt(d.percentage)) for d in before.options}
-		votes_changed = [(d.user, d.option) for d in self.votes] != [(d.user, d.option) for d in before.votes]
+		votes_changed = [(d.user, d.option, d.voter_tag) for d in self.votes] != [
+			(d.user, d.option, d.voter_tag) for d in before.votes
+		]
 		counts_changed = any(
 			(cint(d.votes), flt(d.percentage)) != stored_counts.get(d.name, (0, 0)) for d in self.options
 		)
@@ -190,11 +209,17 @@ class GPPoll(HasReactions, Document, GPPollAttributes):
 		selected = self.get_option(option)
 
 		if self.anonymous:
-			# An anonymous vote records the voter without their choice, so there is no row
-			# to tie a second answer to (or to retract later): one vote per voter, always.
-			if self.has_voted():
+			own = self.own_anonymous_vote()
+			if own and (not own.voter_tag or own.option == selected.title):
 				return
-			self.append("votes", {"user": frappe.session.user})
+			if own:
+				self.move_anonymous_count(own.option, -1)
+				own.option = selected.title
+			else:
+				self.append(
+					"votes",
+					{"voter_tag": _voter_tag(self.name, frappe.session.user), "option": selected.title},
+				)
 			selected.votes = (selected.votes or 0) + 1
 		else:
 			if self.has_voted(option=selected.title):
@@ -218,7 +243,16 @@ class GPPoll(HasReactions, Document, GPPollAttributes):
 		check_if_space_is_archived(self, action="retract votes from", content_type="polls")
 		self.check_if_stopped()
 		if self.anonymous:
-			frappe.throw(_("Cannot retract vote for anonymous poll"))
+			own = self.own_anonymous_vote()
+			if not own:
+				return
+			if not own.voter_tag:
+				frappe.throw(_("This vote was cast before anonymous votes could be retracted"))
+			self.move_anonymous_count(own.option, -1)
+			self.votes = [d for d in self.votes if d is not own]
+			self.update_tallies()
+			self.save_after_voting()
+			return
 		user = frappe.session.user
 		self.votes = [
 			d for d in self.votes if not (d.user == user and (option is None or d.option == option))
@@ -278,7 +312,15 @@ class GPPoll(HasReactions, Document, GPPollAttributes):
 		from storage before the vote method runs, so this save carries only the
 		server-computed vote rows and tallies.
 		"""
+		self.flags.hide_voter = self.anonymous
 		self.save(ignore_permissions=True)
+
+	def set_user_and_timestamp(self):
+		super().set_user_and_timestamp()
+		if self.flags.hide_voter:
+			self.modified_by = self.owner
+			for d in self.get_all_children():
+				d.owner = d.modified_by = self.owner
 
 	def check_can_participate(self):
 		if not can_view_content(frappe.session.user, self):
@@ -292,7 +334,27 @@ class GPPoll(HasReactions, Document, GPPollAttributes):
 
 	def has_voted(self, option=None, user=None):
 		user = user or frappe.session.user
+		if self.anonymous and user == frappe.session.user:
+			own = self.own_anonymous_vote()
+			return bool(own) and (option is None or own.option == option)
 		return any(d.user == user and (option is None or d.option == option) for d in self.votes)
+
+	def own_anonymous_vote(self, rows=None):
+		user = frappe.session.user
+		tag = _voter_tag(self.name, user)
+		return next(
+			(
+				d
+				for d in (self.votes if rows is None else rows)
+				if d.get("voter_tag") == tag or (d.get("user") == user and not d.get("voter_tag"))
+			),
+			None,
+		)
+
+	def move_anonymous_count(self, title, change):
+		option = next((d for d in self.options if d.title == title), None)
+		if option:
+			option.votes = max((option.votes or 0) + change, 0)
 
 	def update_tallies(self):
 		"""Recompute the derived counts from the vote rows.
@@ -309,8 +371,8 @@ class GPPoll(HasReactions, Document, GPPollAttributes):
 		"""
 		self.total_votes = len(self.votes)
 		if not self.anonymous:
-			# An anonymous vote row has no option, so its per-option counter is
-			# incremented when the vote is cast and cannot be recomputed here.
+			# Anonymous votes cast before voter tags have no option, so anonymous
+			# per-option counters are moved as votes change and not recomputed here.
 			for option in self.options:
 				option.votes = len([d for d in self.votes if d.option == option.title])
 		voters = self.count_voters()
@@ -320,11 +382,16 @@ class GPPoll(HasReactions, Document, GPPollAttributes):
 	def count_voters(self):
 		"""How many distinct people have voted. One vote row per voter, except on a
 		multiple-answer poll, where a voter has one row per option they picked."""
-		return len({d.user for d in self.votes})
+		return len({d.voter_tag or d.user for d in self.votes})
 
 	def check_if_stopped(self):
 		if poll_has_stopped(self.stopped_at):
 			frappe.throw(_("Poll has ended"))
+
+
+def _voter_tag(poll, user):
+	message = f"gp-poll-vote:{poll}:{user}".encode()
+	return hmac.new(get_encryption_key().encode(), message, hashlib.sha256).hexdigest()
 
 
 def get_permission_query_conditions(user):

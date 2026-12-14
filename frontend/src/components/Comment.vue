@@ -117,7 +117,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, defineAsyncComponent } from 'vue'
+import { ref, computed, defineAsyncComponent, provide } from 'vue'
 import { Dropdown, Tooltip } from 'frappe-ui'
 import { useDoctype, useList } from 'frappe-ui'
 import { copyToClipboard, errorText, fullTimestamp, hasPendingUpload, postTimestamp } from '@/utils'
@@ -136,7 +136,11 @@ import { refuseOffline } from '@/data/offline/requests'
 import { useUser, useSessionUser } from '@/data/users'
 import type { Space } from '@/data/spaces'
 import { canDeleteContent, canEditContent } from '@/utils/permissions'
-import { postedPollInContent } from '@/components/PollBlock/poll-draft'
+import {
+  commentPollMenuKey,
+  postedPollInContent,
+  type PollMenuItem,
+} from '@/components/PollBlock/poll-draft'
 import { captureError } from '@/utils/errorReporting'
 import { confirmDelete } from '@/utils/confirmDelete'
 
@@ -273,7 +277,11 @@ const copyLink = (comment: GPComment) => {
   copyToClipboard(url)
 }
 
+const pollMenuItems = ref<PollMenuItem[]>([])
+provide(commentPollMenuKey, pollMenuItems)
+
 const dropdownOptions = computed(() => [
+  ...pollMenuItems.value,
   {
     label: 'Edit',
     icon: 'lucide-edit',

@@ -2,7 +2,7 @@
   <NodeViewWrapper class="not-prose my-3" contenteditable="false">
     <div
       v-if="node.attrs.poll"
-      class="min-w-[50%] max-w-fit rounded-6 border border-outline-gray-2 px-4 py-3"
+      class="rounded-6 border border-outline-gray-2 px-4 pt-4 sm:min-w-[50%] sm:max-w-fit"
     >
       <Poll
         v-if="poll"

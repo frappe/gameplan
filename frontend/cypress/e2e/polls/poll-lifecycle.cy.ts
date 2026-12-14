@@ -185,8 +185,9 @@ describe('Poll lifecycle', () => {
     assertShare('Yes', '0%')
     assertShare('No', '100%')
 
-    // A radio cannot clear itself, so leaving the poll unanswered goes through the menu.
-    cy.selectDropdownOption('Poll options', 'Retract vote')
+    // A radio cannot clear itself, so leaving the poll unanswered goes through the
+    // Retract vote button under the options.
+    cy.contains('button', 'Retract vote').click()
     cy.dialog('button:contains("Retract vote")').click()
     cy.wait('@retractVote')
     pollChoice('No').should('have.attr', 'aria-checked', 'false')
@@ -289,6 +290,7 @@ describe('Poll lifecycle', () => {
     cy.visit(`/g/community/${community}/space/${space}/discussion/${discussion}`)
     cy.contains('Archived poll').should('be.visible')
     cy.contains('button', 'End poll').should('not.exist')
+    cy.contains('button', 'Retract vote').should('not.exist')
     pollChoice('Yes').should('be.disabled')
 
     cy.contains('button', 'Results').click()
@@ -297,7 +299,6 @@ describe('Poll lifecycle', () => {
 
     cy.iconButton('Poll options').click()
     cy.get('[role="menuitem"]:visible').contains('Copy link').should('be.visible')
-    cy.get('[role="menuitem"]:visible').should('not.contain.text', 'Retract vote')
     cy.get('[role="menuitem"]:visible').should('not.contain.text', 'Delete')
     cy.get('body').type('{esc}')
 

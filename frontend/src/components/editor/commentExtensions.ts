@@ -41,7 +41,7 @@ export function commentExtensions(
       heading: { levels: [...gameplanHeadingLevels] },
       table: { cellMinWidth: 25 },
       // The footnotes list closes the document; no empty paragraph after it.
-      starterKit: { trailingNode: { notAfter: ['footnotes'] } },
+      starterKit: { trailingNode: { notAfter: ['footnotes', 'pollBlock'] } },
       ...suggestionConfig(true),
     }),
     // TaskItem requires TaskList; Iframe ships the `openIframeDialog` command and
