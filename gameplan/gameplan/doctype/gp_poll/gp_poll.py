@@ -333,6 +333,20 @@ class GPPoll(HasReactions, Document, GPPollAttributes):
 			for d in self.get_all_children():
 				d.owner = d.modified_by = self.owner
 
+	def notify_update(self):
+		if not self.flags.hide_voter:
+			return super().notify_update()
+		frappe.publish_realtime(
+			"doc_update",
+			{"modified": self.modified, "doctype": self.doctype, "name": self.name},
+			doctype=self.doctype,
+			docname=self.name,
+			after_commit=True,
+		)
+		frappe.publish_realtime(
+			"list_update", {"doctype": self.doctype, "name": self.name}, after_commit=True
+		)
+
 	def check_can_participate(self):
 		if not can_view_content(frappe.session.user, self):
 			frappe.throw(_("You do not have access to this poll"), frappe.PermissionError)

@@ -285,6 +285,23 @@ class TestAnonymousPoll(PollTestCase):
 			self.assertEqual(row.modified_by, self.member.name)
 			self.assertEqual(row.owner, self.member.name)
 
+	def test_anonymous_voting_does_not_broadcast_the_voter(self):
+		poll = self.poll(anonymous=1)
+
+		with (
+			patch.object(frappe, "publish_realtime") as publish,
+			patch("frappe.realtime.publish_realtime") as realtime_publish,
+		):
+			self.vote(poll, self.second_member, "Yes")
+			self.vote(poll, self.second_member, "No")
+			with self.as_user(self.second_member):
+				poll.retract_vote()
+
+		calls = publish.call_args_list + realtime_publish.call_args_list
+		self.assertIn("list_update", [call.args[0] for call in publish.call_args_list])
+		for call in calls:
+			self.assertNotIn(self.second_member.name, repr(call))
+
 	def test_a_vote_from_before_voter_tags_still_counts_but_is_final(self):
 		poll = self.poll(anonymous=1)
 		self.add_untagged_vote(poll, self.second_member, "Yes")
