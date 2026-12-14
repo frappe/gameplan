@@ -169,14 +169,16 @@ describe('Poll lifecycle', () => {
     cy.visit(`/g/community/${community}/space/${space}/discussion/${discussion}`)
     cy.contains('Ship on Friday?').should('be.visible')
     pollAnswer('Yes').should('be.enabled')
-    cy.selectDropdownOption('Poll options', 'End poll')
+    cy.get('button[aria-label="Poll options"]').should('not.exist')
+    cy.selectDropdownOption('Comment options', 'End poll')
     cy.dialog('button:contains("End poll")').click()
     cy.wait('@stopPoll')
 
     cy.contains('Ended').should('exist')
-    // Nothing is left in a stopped multiple-answer poll's menu, so the button is hidden.
-    cy.get('button[aria-label="Poll options"]').should('not.exist')
     pollAnswer('Yes').should('be.disabled')
+    cy.iconButton('Comment options').click()
+    cy.get('[role="menuitem"]:visible').should('not.contain.text', 'End poll')
+    cy.get('body').type('{esc}')
   })
 
   // A poll is a post like any other, so it carries reactions too, and its author hears
