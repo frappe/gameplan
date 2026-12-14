@@ -240,12 +240,10 @@ class GPProject(HasVisibility, ManageMembersMixin, Archivable, Document):
 		if frappe.flags.read_only:
 			return
 
-		values = {"user": frappe.session.user, "project": self.name}
+		values = {"user": frappe.session.user, "project": str(self.name)}
 		existing = frappe.db.get_value("GP Project Visit", values)
 		if existing:
-			visit = frappe.get_doc("GP Project Visit", existing)
-			visit.last_visit = frappe.utils.now()
-			visit.save(ignore_permissions=True)
+			frappe.db.set_value("GP Project Visit", existing, "last_visit", frappe.utils.now())
 		else:
 			visit = frappe.get_doc(doctype="GP Project Visit")
 			visit.update(values)

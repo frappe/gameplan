@@ -192,12 +192,10 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 		GPUnreadRecord.mark_discussion_as_read_for_user(self.name, frappe.session.user)
 
 		# Keep old system for analytics/backward compatibility
-		values = {"user": frappe.session.user, "discussion": self.name}
+		values = {"user": frappe.session.user, "discussion": str(self.name)}
 		existing = frappe.db.get_value("GP Discussion Visit", values)
 		if existing:
-			visit = frappe.get_doc("GP Discussion Visit", existing)
-			visit.last_visit = frappe.utils.now()
-			visit.save(ignore_permissions=True)
+			frappe.db.set_value("GP Discussion Visit", existing, "last_visit", frappe.utils.now())
 		else:
 			visit = frappe.get_doc(doctype="GP Discussion Visit")
 			visit.update(values)
