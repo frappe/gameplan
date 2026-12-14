@@ -82,10 +82,11 @@ import { BottomSheet } from 'frappe-ui'
 import { isGameplanAdmin, useSessionUser } from '@/data/users'
 import { hasUnseenEntries, openChangelog } from '@/data/changelog'
 import UnseenDot from '@/components/Changelog/UnseenDot.vue'
-import { session } from '@/data/session'
+import { logOut } from '@/data/session'
 import { tasksAndPagesEnabled } from '@/data/tasksAndPages'
 import { useIsMobile } from '@/utils/useIsMobile'
 import { useTheme, type Theme } from '@/utils/useTheme'
+import { offlineDownloadsEnabled } from '@/data/offlineDownloads'
 
 interface MoreItem {
   label: string
@@ -135,6 +136,7 @@ const avatarStyle = computed(() => ({
   backgroundColor: sessionUser.image_background_color || undefined,
 }))
 const userBio = computed(() => sessionUser.bio?.trim())
+const offlineLabel = computed(() => (offlineDownloadsEnabled.value ? 'On' : 'Off'))
 
 const itemGroups = computed<MoreItemGroup[]>(() => {
   const workspaceItems: MoreItem[] = [
@@ -216,10 +218,20 @@ const itemGroups = computed<MoreItemGroup[]>(() => {
           onClick: cycleTheme,
           value: THEME_META[currentTheme.value].label,
         },
+        ...(sessionUser.isGuest
+          ? []
+          : [
+              {
+                label: 'Offline',
+                icon: 'lucide-cloud-download',
+                route: { name: 'OfflineSettings' },
+                value: offlineLabel.value,
+              },
+            ]),
         {
           label: 'Log out',
           icon: 'lucide-log-out',
-          onClick: () => session.logout.submit().catch(() => {}),
+          onClick: () => logOut().catch(() => {}),
         },
       ],
     },

@@ -39,6 +39,18 @@
                 aria-hidden="true"
               />
               <!-- The bar-coloured padding cuts the dot out of the avatar, as on the desktop rail. -->
+              <!-- No rail on a phone: offline is marked on the avatar instead, in the
+                   corner opposite the What's new dot. -->
+              <span
+                v-if="!isOnline"
+                class="absolute -bottom-1 -right-1 flex rounded-full bg-surface-elevation-2 p-0.5"
+              >
+                <span
+                  class="flex size-4 items-center justify-center rounded-full bg-surface-gray-9"
+                >
+                  <span class="lucide-wifi-off size-2.5 text-ink-base" aria-hidden="true" />
+                </span>
+              </span>
               <span
                 v-if="hasUnseenEntries"
                 class="absolute -right-1 -top-1 rounded-full bg-surface-elevation-2 p-0.5"
@@ -67,6 +79,7 @@ import UserAvatar from './UserAvatar.vue'
 import UnseenDot from './Changelog/UnseenDot.vue'
 import { hasUnseenEntries } from '@/data/changelog'
 import { readOnlyMode } from '@/data/readOnlyMode'
+import { isOnline } from '@/data/online'
 import { useActiveNavRoute } from '@/utils/navigationTarget'
 
 const route = useRoute()

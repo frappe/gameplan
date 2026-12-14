@@ -15,6 +15,9 @@
          (pages/SettingsPage.vue). -->
     <SettingsDialog v-if="$session.isLoggedIn && usersReady && !isMobileViewport" />
     <ChangelogDialog v-if="$session.isLoggedIn" />
+    <!-- Announces the connection for screen readers; the rail and the mobile tab bar
+         show it. -->
+    <span role="status" class="sr-only">{{ isOnline ? '' : "You're offline" }}</span>
   </FrappeUIProvider>
 </template>
 
@@ -24,6 +27,7 @@ import { loadRouteLocation, useRoute, useRouter } from 'vue-router'
 import { FrappeUIProvider } from 'frappe-ui'
 import { users, usersReady } from '@/data/users'
 import { session } from '@/data/session'
+import { isOnline } from '@/data/online'
 import { useIsMobile } from '@/utils/useIsMobile'
 import { useTheme } from '@/utils/useTheme'
 import { useCursorStyle } from '@/utils/useCursorStyle'

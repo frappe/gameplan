@@ -7,6 +7,7 @@ import { hasContent } from '@/data/draftStore'
 import { drafts } from '@/data/drafts'
 import { useGroupedSpaceOptions } from '@/data/groupedSpaces'
 import { canPostInSpace, getSpace } from '@/data/spaces'
+import { refuseOffline } from '@/data/offline/requests'
 import { useSessionUser, useUser } from '@/data/users'
 import { tags } from '@/data/tags'
 import type { GPDiscussion } from '@/types/doctypes'
@@ -280,6 +281,8 @@ export function useNewDiscussion() {
   async function publish() {
     hasInteracted.value = true
     submitError.value = null
+    // Offline the draft stays; publishing waits for the connection.
+    if (refuseOffline()) return
     if (!validateDraft(true) || uploading.value) return
 
     publishing.value = true
@@ -344,6 +347,7 @@ export function useNewDiscussion() {
   }
 
   async function scheduleDraft(localDateTime: string) {
+    if (refuseOffline()) return false
     hasInteracted.value = true
     submitError.value = null
     if (!validateDraft(true)) return false
@@ -372,6 +376,7 @@ export function useNewDiscussion() {
   }
 
   async function unscheduleDraft() {
+    if (refuseOffline()) return
     if (!draft.saved.value) return
     scheduling.value = true
     try {
@@ -395,6 +400,7 @@ export function useNewDiscussion() {
     }
 
     confirmDelete({
+      worksOffline: true,
       title: 'Delete this draft?',
       message: "The draft will be deleted. This can't be undone.",
       // A refusal shows in the dialog, and the draft is kept.
