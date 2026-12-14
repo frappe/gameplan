@@ -7,7 +7,7 @@ import subprocess
 import frappe
 from frappe import _, safe_decode
 from frappe.core.api.file import get_max_file_size
-from frappe.utils import cint, get_system_timezone
+from frappe.utils import get_system_timezone
 from frappe.utils.telemetry import capture
 
 from gameplan import __version__, is_new_site
@@ -57,11 +57,9 @@ def get_boot():
 			"max_file_size": get_max_file_size(),
 			"app_version": get_app_version(),
 			"system_timezone": get_system_timezone(),
-			# Whether someone who is not signed in may read Anonymous-tier spaces here, and
-			# whether they may create an account. The SPA uses both only to decide what to
-			# show; the server enforces each on its own.
+			# Whether someone who is not signed in may read Anonymous-tier spaces here. The SPA
+			# uses it only to decide what to show; the server enforces it on its own.
 			"public_access_enabled": public_access_enabled(),
-			"signup_enabled": not cint(frappe.get_website_settings("disable_signup")),
 			"enable_tasks_and_pages": bool(
 				frappe.db.get_single_value("GP Settings", "enable_tasks_and_pages")
 			),

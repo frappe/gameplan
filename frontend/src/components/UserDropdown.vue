@@ -20,7 +20,7 @@ import { hasUnseenEntries, openChangelog } from '@/data/changelog'
 import { useUser } from '@/data/users'
 import { logOut } from '@/data/session'
 import { useTheme } from '@/utils/useTheme'
-import { isAnonymousVisitor, loginUrl, signupEnabled, signupUrl } from '@/utils/publicAccess'
+import { isAnonymousVisitor, loginUrl } from '@/utils/publicAccess'
 import { tasksAndPagesEnabled } from '@/data/tasksAndPages'
 
 const user = useUser()
@@ -128,14 +128,6 @@ const dropdownItems = computed(() => [
     label: 'Log out',
     condition: () => !isAnonymousVisitor(),
     onClick: () => logOut().catch(() => {}),
-  },
-  {
-    icon: 'lucide-user-plus',
-    label: 'Sign up',
-    condition: () => isAnonymousVisitor() && signupEnabled(),
-    onClick: () => {
-      window.location.href = signupUrl()
-    },
   },
   {
     icon: 'lucide-log-in',

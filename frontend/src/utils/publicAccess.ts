@@ -27,11 +27,6 @@ export function isPublicVisitor(): boolean {
   return isAnonymousVisitor() && publicAccessEnabled()
 }
 
-/** Whether visitors may create their own account (Website Settings, "Disable signup"). */
-export function signupEnabled(): boolean {
-  return Boolean(window.signup_enabled)
-}
-
 function currentPath(path?: string) {
   if (path) return path
   const { pathname, search, hash } = window.location
@@ -41,11 +36,6 @@ function currentPath(path?: string) {
 /** Frappe's login page, returning to `path` (or the current page) afterwards. */
 export function loginUrl(path?: string): string {
   return '/login?redirect-to=' + encodeURIComponent(currentPath(path))
-}
-
-/** Frappe's own signup form, returning to `path` (or the current page) afterwards. */
-export function signupUrl(path?: string): string {
-  return loginUrl(path) + '#signup'
 }
 
 /**

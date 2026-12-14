@@ -41,7 +41,6 @@ declare global {
     /** Boot data: whether people who are not signed in may read Anonymous-tier spaces. */
     public_access_enabled?: boolean
     /** Boot data: whether the site lets people create their own account. */
-    signup_enabled?: boolean
     /** Present only while Cypress drives the app. */
     Cypress?: unknown
     /** The realtime socket, exposed only under Cypress so specs can fake server events. */
