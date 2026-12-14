@@ -99,7 +99,7 @@ describe('Draft saves across devices and tabs', () => {
   it('keeps discussion edits open until discard succeeds and allows retry', () => {
     cy.visit(`/g/community/${community}/space/${space}/discussion/${discussion}`)
     cy.intercept('POST', CREATE).as('editDraft')
-    cy.selectDropdownOption('Discussion Options', 'Edit')
+    cy.selectDropdownOption('Discussion options', 'Edit')
     cy.get('input[placeholder="Title"]').should('be.visible')
     cy.get('.ProseMirror').first().click().type('{moveToEnd} with unsent discussion edits')
     cy.wait('@editDraft')
@@ -117,6 +117,8 @@ describe('Draft saves across devices and tabs', () => {
     cy.wait('@failedDiscard')
     cy.contains('Discard temporarily unavailable').should('be.visible')
     cy.get('.ProseMirror').first().should('contain.text', 'with unsent discussion edits')
+    // The confirm dialog closes after its request fails. Retry once it has gone, as a person would.
+    cy.get('[role="dialog"]').should('not.exist')
     cy.intercept('DELETE', '**/api/v2/document/GP%20Draft/*').as('discardRetry')
     cy.button('Discard').click()
     cy.contains('[role="dialog"] button', 'Discard changes').click()

@@ -18,7 +18,7 @@ import { settingsShortcutLabel, showSettingsDialog } from '@/components/Settings
 import UnseenDot from '@/components/Changelog/UnseenDot.vue'
 import { hasUnseenEntries, openChangelog } from '@/data/changelog'
 import { useUser } from '@/data/users'
-import { session } from '@/data/session'
+import { logOut } from '@/data/session'
 import { useTheme } from '@/utils/useTheme'
 import { isAnonymousVisitor, loginUrl, signupEnabled, signupUrl } from '@/utils/publicAccess'
 import { tasksAndPagesEnabled } from '@/data/tasksAndPages'
@@ -127,7 +127,7 @@ const dropdownItems = computed(() => [
     icon: 'lucide-log-out',
     label: 'Log out',
     condition: () => !isAnonymousVisitor(),
-    onClick: () => session.logout.submit().catch(() => {}),
+    onClick: () => logOut().catch(() => {}),
   },
   {
     icon: 'lucide-user-plus',

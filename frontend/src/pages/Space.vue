@@ -80,6 +80,7 @@ import { isSpacePinned } from '@/data/pinnedSpaces'
 import { useCommunity } from '@/data/communities'
 import { useOwnedRouteWrites } from '@/composables/useOwnedRouteWrites'
 import { isPublicVisitor } from '@/utils/publicAccess'
+import { whenOnline } from '@/data/online'
 
 const props = defineProps<{
   communityId: string
@@ -129,7 +130,10 @@ function routeParam(value: string | string[] | undefined) {
 }
 
 onMounted(() => {
-  if (space.value && !publicVisitor.value) trackSpaceVisit(props.spaceId)
+  // A missed visit only leaves the space's read state as it was; the next visit records it.
+  if (space.value && !publicVisitor.value) {
+    whenOnline(() => trackSpaceVisit(props.spaceId).catch(() => {}))
+  }
 })
 
 // A space archived here stays in the sidebar only while you are on it.
