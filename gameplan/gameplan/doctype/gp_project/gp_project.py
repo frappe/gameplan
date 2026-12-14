@@ -76,11 +76,11 @@ class GPProject(ManageMembersMixin, Archivable, Document):
 		GPUnreadRecord.delete_unread_records_for_project(self.name)
 
 	def update_discussions_count(self):
-		total_discussions = frappe.db.count("GP Discussion", filters={"project": self.name})
+		total_discussions = frappe.db.count("GP Discussion", filters={"project": str(self.name)})
 		self.db_set("discussions_count", total_discussions)
 
 	def update_tasks_count(self):
-		total_tasks = frappe.db.count("GP Task", filters={"project": self.name})
+		total_tasks = frappe.db.count("GP Task", filters={"project": str(self.name)})
 		self.db_set("tasks_count", total_tasks)
 
 	@frappe.whitelist(methods=["POST"])
@@ -185,7 +185,7 @@ class GPProject(ManageMembersMixin, Archivable, Document):
 	def remove_guest(self, email: str):
 		"""Remove guest access to this Space for the user with `email`."""
 		require_can_invite_guest(self)
-		name = frappe.db.get_value("GP Guest Access", {"project": self.name, "user": email})
+		name = frappe.db.get_value("GP Guest Access", {"project": str(self.name), "user": email})
 		if name:
 			frappe.delete_doc("GP Guest Access", name)
 
@@ -197,7 +197,7 @@ class GPProject(ManageMembersMixin, Archivable, Document):
 		if frappe.flags.read_only:
 			return
 
-		values = {"user": frappe.session.user, "project": self.name}
+		values = {"user": frappe.session.user, "project": str(self.name)}
 		existing = frappe.db.get_value("GP Project Visit", values)
 		if existing:
 			visit = frappe.get_doc("GP Project Visit", existing)
@@ -265,7 +265,7 @@ class GPProject(ManageMembersMixin, Archivable, Document):
 		# precondition on every archive.
 		pins = frappe.qb.get_query(
 			"GP Pinned Project",
-			filters={"project": self.name},
+			filters={"project": str(self.name)},
 			fields=["name"],
 			ignore_permissions=True,
 		).run(pluck="name")
@@ -278,7 +278,7 @@ class GPProject(ManageMembersMixin, Archivable, Document):
 		"""Mark all discussions as read using a project-level timestamp."""
 		self.require_view_access()
 		user = frappe.session.user
-		project_name = self.name
+		project_name = str(self.name)
 		now = frappe.utils.now()
 
 		# new unread record system
