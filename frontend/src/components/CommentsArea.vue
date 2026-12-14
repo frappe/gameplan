@@ -429,7 +429,9 @@ const comments = useList<GPComment>({
       if (!comment) return
       scrollToItem(comment)
     } else {
-      if (route.query.fromSearch || !comments.data?.length) return
+      // Signed-in readers land on the newest reply. Logged-out readers have no read
+      // history, so they start at the top of the post like any public page.
+      if (route.query.fromSearch || isAnonymousVisitor() || !comments.data?.length) return
       scrollToEnd()
     }
     positionedFor = String(props.name)
