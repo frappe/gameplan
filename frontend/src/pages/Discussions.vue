@@ -43,6 +43,7 @@
         label="New discussion"
         :route="{ name: 'NewDiscussion', params: { communityId } }"
       />
+      <PublicLoginButtons v-else />
     </div>
   </PageHeader>
   <div class="body-container pt-5 pb-40">

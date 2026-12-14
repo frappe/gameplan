@@ -57,6 +57,7 @@
           <SpaceHeaderActionsTarget placement="title" class="shrink-0" />
         </div>
         <SpaceHeaderActionsTarget />
+        <PublicLoginButtons v-if="publicVisitor" />
       </div>
     </PageHeader>
     <component class="flex-1" v-if="space" :is="Component" :space="space" />

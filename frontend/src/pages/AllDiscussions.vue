@@ -23,6 +23,7 @@
       label="New discussion"
       :route="{ name: 'LegacyNewDiscussion' }"
     />
+    <PublicLoginButtons v-else />
   </PageHeader>
   <div class="body-container pt-5 pb-40">
     <template v-if="!publicVisitor">

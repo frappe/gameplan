@@ -14,6 +14,7 @@
       <template #prefix>
         <PageHeaderUpButton :to="spaceRoute" />
       </template>
+      <template v-if="isAnonymousVisitor()" #suffix><PublicLoginButtons /></template>
     </PageHeaderMobile>
     <PageHeader class="hidden sm:flex">
       <SpaceBreadcrumbs
@@ -24,6 +25,7 @@
       <span class="hidden text-md-medium text-ink-gray-8 print:inline">
         {{ [communityTitle, space?.title].filter(Boolean).join(' / ') }}
       </span>
+      <PublicLoginButtons v-if="isAnonymousVisitor()" class="print:hidden" />
     </PageHeader>
     <div class="discussion-container">
       <!-- Only when nothing is cached: a refresh keeps the current copy on screen. -->
@@ -479,7 +481,8 @@ import {
 import { openingPollCacheKey } from '@/data/discussionTimeline'
 import { useCommandPaletteCommands } from './CommandPalette/registry'
 import { useOwnedRouteWrites } from '@/composables/useOwnedRouteWrites'
-import { isAnonymousVisitor } from '@/utils/publicAccess'
+import PublicLoginButtons from '@/components/Public/PublicLoginButtons.vue'
+import { isAnonymousVisitor, publicListUrl } from '@/utils/publicAccess'
 
 const props = defineProps<{
   postId: string
@@ -610,7 +613,8 @@ const showRevisionsDialog = ref(false)
 // one renders inside the post, so the post's own editor needs it provided here.
 const openingPolls = useList<GPPoll>({
   doctype: 'GP Poll',
-  cacheKey: openingPollCacheKey(props.postId),
+  url: publicListUrl('GP Poll'),
+  cacheKey: isAnonymousVisitor() ? undefined : openingPollCacheKey(props.postId),
   fields: POLL_FIELDS,
   filters: { discussion: props.postId, opening_post: 1 },
   limit: 1,
