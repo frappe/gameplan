@@ -321,6 +321,9 @@ class TestAnonymousPoll(PollTestCase):
 		with self.as_user(self.second_member):
 			votes = poll.as_dict()["votes"]
 		self.assertEqual([(v.user, v.option) for v in votes], [(self.second_member.name, "No")])
+		self.assertEqual((votes[0].doctype, votes[0].parent), ("GP Poll Vote", str(poll.name)))
+		self.assertTrue(votes[0].name)
+		self.assertNotIn("voter_tag", votes[0])
 
 		with self.as_user(self.admin):
 			self.assertEqual(frappe.get_doc("GP Poll", poll.name).as_dict()["votes"], [])

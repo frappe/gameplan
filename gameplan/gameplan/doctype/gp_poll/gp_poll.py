@@ -74,10 +74,24 @@ class GPPoll(HasReactions, Document, GPPollAttributes):
 			stored = frappe.get_all(
 				"GP Poll Vote",
 				filters={"parenttype": "GP Poll", "parent": self.name},
-				fields=["user", "option", "voter_tag"],
+				fields=[
+					"name",
+					"idx",
+					"parent",
+					"parentfield",
+					"parenttype",
+					"creation",
+					"modified",
+					"user",
+					"option",
+					"voter_tag",
+				],
 			)
 			own = self.own_anonymous_vote(stored)
-			data["votes"] = [frappe._dict(user=frappe.session.user, option=own.option)] if own else []
+			if own:
+				own.pop("voter_tag")
+				own.update(doctype="GP Poll Vote", user=frappe.session.user)
+			data["votes"] = [own] if own else []
 		return for_viewer(self.doctype, data)
 
 	def before_insert(self):
