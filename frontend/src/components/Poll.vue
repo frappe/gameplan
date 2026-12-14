@@ -53,7 +53,7 @@
         <div>
           <Tooltip :text="fullTimestamp(_poll.creation)">
             <time class="text-ink-gray-5" :datetime="_poll.creation">
-              {{ relativeTimestamp(_poll.creation) }}
+              {{ postTimestamp(_poll.creation) }}
             </time>
           </Tooltip>
         </div>
@@ -237,7 +237,7 @@ import {
   endTimeLabel,
   errorText,
   fullTimestamp,
-  relativeTimestamp,
+  postTimestamp,
   timeAgo,
 } from '@/utils'
 import { confirmDelete } from '@/utils/confirmDelete'
