@@ -61,12 +61,14 @@ class TestPublicPageBody(GameplanTestCase):
 		community = create_community("Crawler Community", visibility=VISIBILITY_GENERAL)
 		space = create_space("Crawler Space", community, visibility=VISIBILITY_PUBLIC)
 		self.path = discussion_path(create_discussion("Crawler thread", space, owner=self.member))
+		general = create_space("Crawler Team Space", community, visibility=VISIBILITY_GENERAL)
+		self.private_path = discussion_path(create_discussion("Team thread", general, owner=self.member))
 
-	def context(self, user_agent):
+	def context(self, user_agent, path=None):
 		headers = {}
 		with (
 			public_access(),
-			self.as_request(self.path, headers={"User-Agent": user_agent}, response_headers=headers),
+			self.as_request(path or self.path, headers={"User-Agent": user_agent}, response_headers=headers),
 			patch.object(frappe.db, "commit"),
 		):
 			return g.get_context(), headers
@@ -81,3 +83,10 @@ class TestPublicPageBody(GameplanTestCase):
 		self.assertFalse(context.render_public_body)
 		self.assertEqual(context.seo.discussion.title, "Crawler thread")
 		self.assertEqual(headers["Vary"], "User-Agent")
+
+	def test_a_private_link_answers_404_but_still_starts_the_app(self):
+		# The app sends the visitor to Log in and back; crawlers see the 404 and drop the URL.
+		context, _headers = self.context(BROWSERS[0], self.private_path)
+		self.assertEqual(context.http_status_code, 404)
+		self.assertIsNone(context.seo)
+		self.assertFalse(context.render_public_body)

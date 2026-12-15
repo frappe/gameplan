@@ -311,7 +311,11 @@
           class="mt-5"
           icon="lucide-search-x"
           title="No results"
-          description="Try different words or fewer filters."
+          :description="
+            publicVisitor
+              ? 'No results in public discussions. Log in to search everything you have access to.'
+              : 'Try different words or fewer filters.'
+          "
         />
         <div v-else class="mt-5 -mx-2.5 pb-20">
           <List :columns="['auto', 'minmax(0,1fr)']" class="list-row-px-2.5" divider="inset">

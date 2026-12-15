@@ -306,7 +306,10 @@ const dropdownOptions = computed(() => [
     label: isBookmarked.value ? 'Remove bookmark' : 'Bookmark',
     icon: isBookmarked.value ? 'lucide-bookmark-minus' : 'lucide-bookmark',
     onClick: () => runBookmark(isBookmarked.value ? 'remove_bookmark' : 'add_bookmark'),
-    condition: () => Boolean(props.bookmarks) && (isBookmarked.value || !props.comment.deleted_at),
+    condition: () =>
+      !isAnonymousVisitor() &&
+      Boolean(props.bookmarks) &&
+      (isBookmarked.value || !props.comment.deleted_at),
   },
   {
     label: 'Accept as answer',

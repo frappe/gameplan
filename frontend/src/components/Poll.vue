@@ -174,6 +174,13 @@
     >
       Show results
     </Button>
+    <Button
+      v-if="embedded && !isStopped && isAnonymousVisitor()"
+      class="-mt-2 mb-3"
+      size="sm"
+      label="Log in to vote"
+      @click="goToLogin"
+    />
     <div v-if="!embedded" class="mt-3 flex flex-wrap items-center justify-between gap-2">
       <Reactions doctype="GP Poll" :name="poll.name" :read-only-mode="readOnlyMode" />
       <Button

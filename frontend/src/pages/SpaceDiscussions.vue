@@ -46,7 +46,7 @@
       <DiscussionSortDropdown />
     </div>
     <DiscussionFeedBar
-      v-else
+      v-else-if="!publicVisitor"
       v-model="feedType"
       :counts="{ unread: getSpaceUnreadCount(spaceId) }"
       @mark-all-as-read="currentSpace && markAllAsRead([spaceId], currentSpace.title)"

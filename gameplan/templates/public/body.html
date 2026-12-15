@@ -16,7 +16,7 @@
   {% endif %}
   {% if seo.discussion %}
   <article>
-    <p>{{ seo.discussion.owner | e }} · <time datetime="{{ seo.discussion.creation | e }}">{{ seo.discussion.creation | e }}</time></p>
+    <p>{{ seo.discussion.author_name | e }} · <time datetime="{{ seo.discussion.creation | e }}">{{ seo.discussion.date | e }}</time></p>
     <div class="public-post">{{ seo.discussion.content }}</div>
   </article>
   {% for poll in seo.polls %}
@@ -28,7 +28,7 @@
   <section aria-label="Replies">
     {% for comment in seo.comments %}
     <article id="comment-{{ comment.name | e }}">
-      <p>{{ comment.owner | e }} · <time datetime="{{ comment.creation | e }}">{{ comment.creation | e }}</time></p>
+      <p>{{ comment.author_name | e }} · <time datetime="{{ comment.creation | e }}">{{ comment.date | e }}</time></p>
       {% if comment.deleted_at %}<p>This message is deleted.</p>
       {% else %}<div class="public-post">{{ comment.content }}</div>{% endif %}
     </article>

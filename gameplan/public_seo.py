@@ -17,6 +17,7 @@ from frappe.utils import get_url
 from gameplan.permissions import can_view_community, can_view_content, can_view_space
 from gameplan.public_access import public_access_enabled
 from gameplan.public_lists import public_list
+from gameplan.public_payload import public_profiles
 from gameplan.visibility import is_anonymous_eligible_community, is_anonymous_eligible_space
 
 PAGE_SIZE = 50
@@ -254,11 +255,25 @@ def discussion_page(name, page):
 	seo.comments = comments
 	for comment in comments:
 		comment.content = public_html(comment.content) if not comment.deleted_at else ""
+	# Owners arrive as profile handles. The page shows the name and date the app shows.
+	names = author_names([discussion.owner, *(comment.owner for comment in comments)])
+	for post in (discussion, *comments):
+		post.author_name = names.get(post.owner) or post.owner
+		post.date = readable_date(post.creation)
 	seo.breadcrumbs = [
 		frappe._dict(title=community.title, path=community_path(community.name)),
 		frappe._dict(title=space.title, path=space_path(space)),
 	]
 	return seo
+
+
+def author_names(handles):
+	"""Full names of public authors, keyed by profile handle."""
+	return {profile["handle"]: profile["full_name"] for profile in public_profiles(handles)}
+
+
+def readable_date(value):
+	return frappe.utils.format_date(value, "d MMMM yyyy") if value else ""
 
 
 def linked_reply_page(discussion, default):

@@ -89,7 +89,8 @@
       />
     </Transition>
 
-    <UserDropdown>
+    <!-- A visitor who is not signed in has no account to open; the header offers Log in. -->
+    <UserDropdown v-if="!isAnonymousVisitor()">
       <template #trigger="{ open }">
         <button
           type="button"

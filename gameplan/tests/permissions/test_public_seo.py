@@ -55,6 +55,10 @@ class TestPublicSEO(GameplanTestCase):
 		self.assertIn('name="twitter:card"', head)
 		self.assertIn("Public <b>body</b>", body)
 		self.assertIn("Public reply", body)
+		# Authors by the names the app shows, and dates a reader can read.
+		self.assertIn(self.member.full_name, body)
+		self.assertIn(self.second_member.full_name, body)
+		self.assertIn(frappe.utils.format_date(self.post.creation, "d MMMM yyyy"), body)
 		self.assertNotIn(self.member.name, head + body)
 		self.assertNotIn(self.second_member.name, head + body)
 		self.assertNotIn("Secret", head + body)
@@ -91,6 +95,20 @@ class TestPublicSEO(GameplanTestCase):
 			second = share_image(str(self.post.name)).data
 		self.assertNotEqual(before, after)
 		self.assertNotEqual(first, second)
+
+	def test_share_card_names_the_author_and_the_place(self):
+		with (
+			public_access(),
+			self.as_request("/api/method/gameplan.share_cards.image", user="Guest"),
+			patch("gameplan.share_cards.render_card", return_value=b"png") as render,
+			# Kept out of the card cache, which the other tests read real images from.
+			patch.object(frappe.cache, "get_value", return_value=None),
+			patch.object(frappe.cache, "set_value"),
+		):
+			share_image(str(self.post.name))
+		card = render.call_args.kwargs
+		self.assertEqual(card["author"], self.member.full_name)
+		self.assertEqual(card["place"], "SEO Community · SEO Space")
 
 	def test_share_card_font_fallback_never_draws_missing_glyph_boxes(self):
 		for text in ("हिन्दी में चर्चा", "中文讨论", "مرحبا", "Hello 😊"):

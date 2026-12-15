@@ -12,7 +12,7 @@ from werkzeug.wrappers import Response
 
 from gameplan.public_access import public_access_enabled
 from gameplan.public_payload import handles_for
-from gameplan.public_seo import public_viewer, read_public_doc, text_preview
+from gameplan.public_seo import author_names, public_viewer, read_public_doc, text_preview
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
@@ -22,16 +22,18 @@ def image(discussion: str, v: str = ""):
 	with public_viewer():
 		post = read_public_doc("GP Discussion", discussion)
 		space = read_public_doc("GP Project", post.project)
-		read_public_doc("GP Team", space.team)
+		community = read_public_doc("GP Team", space.team)
+		# The document is read raw, so its owner is an account id; names go by handle.
+		handle = handles_for([post.owner]).get(post.owner)
 		data = {
 			"title": text_preview(post.title),
 			"description": text_preview(post.content),
-			"space": space.title or "Discussion",
-			"author": handles_for({post.owner}).get(post.owner) or "",
+			"place": " · ".join(filter(None, (community.title, space.title))) or "Discussion",
+			"author": author_names([handle]).get(handle, "") if handle else "",
 			"replies": post.comments_count or 0,
 		}
 	key = (
-		"gameplan:share-card:v2:"
+		"gameplan:share-card:v3:"
 		+ hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 	)
 	content = frappe.cache.get_value(key)
@@ -123,14 +125,17 @@ def lines(draw, text, face, width, limit):
 	return result
 
 
-def render_card(title, description, space, author, replies):
+def render_card(title, description, place, author, replies):
 	image = Image.new("RGB", (1200, 630), "#faf9f6")
 	draw = ImageDraw.Draw(image)
 	logo = Image.open(frappe.get_app_path("gameplan", "public", "gameplan_logo_256.png")).convert("RGBA")
 	logo = logo.resize((52, 52), Image.Resampling.LANCZOS)
 	image.paste(logo, (72, 57), logo)
 	draw.text((140, 61), "Gameplan", font=font("SemiBold", 35), fill="#242424")
-	draw.text((72, 165), "COMMUNITY DISCUSSION", font=font("SemiBold", 20), fill="#a75c00")
+	place, place_font = text_font(place, "SemiBold", 22)
+	place_text = lines(draw, place, place_font, 1056, 1)
+	if place_text:
+		draw.text((72, 163), place_text[0], font=place_font, fill="#616161")
 	y = 215
 	title, title_font = text_font(title, "SemiBold", 62)
 	for line in lines(draw, title, title_font, 1040, 3):
@@ -141,8 +146,7 @@ def render_card(title, description, space, author, replies):
 		draw.text((74, y + 18), line, font=description_font, fill="#646464")
 		y += 37
 	draw.line((72, 516, 1128, 516), fill="#e6e3dd", width=2)
-	footer = [space, *([f"@{author}"] if author else [])]
-	footer.append(f"{replies} {'response' if replies == 1 else 'responses'}")
+	footer = [*([author] if author else []), f"{replies} {'reply' if replies == 1 else 'replies'}"]
 	footer, footer_font = text_font("  ·  ".join(footer), "Medium", 25)
 	footer_text = lines(draw, footer, footer_font, 1056, 1)
 	if footer_text:

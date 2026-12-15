@@ -25,13 +25,22 @@ def get_context():
 	frappe.local.no_cache = True
 	frappe.local.response_headers["Cache-Control"] = "private, no-store"
 	frappe.local.response_headers["Vary"] = "User-Agent"
-	seo = get_public_page()
+	not_found = False
+	try:
+		seo = get_public_page()
+	except frappe.DoesNotExistError:
+		# A visitor who is not signed in asked for something that is not public. Answer 404,
+		# so crawlers drop it, but start the app, which offers a Log in that returns here:
+		# the visitor is often a member whose session ran out.
+		seo, not_found = None, True
 	csrf_token = frappe.sessions.get_csrf_token()
 	# A GET request is not committed, and the new CSRF token must outlive it.
 	frappe.db.commit()  # nosemgrep: frappe-manual-commit
 	# Crawlers get the page as HTML. A browser starts the app, and the same HTML would show
 	# unstyled until the app replaces it.
 	context = frappe._dict(seo=seo, render_public_body=bool(seo) and is_crawler())
+	if not_found:
+		context.http_status_code = 404
 	context.boot = get_boot()
 	context.boot.csrf_token = csrf_token
 	if frappe.session.user != "Guest":
