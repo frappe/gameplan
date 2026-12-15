@@ -16,7 +16,7 @@
           v-for="option in visibilityOptions"
           :key="option.value"
           :value="option.value"
-          :label="option.value"
+          :label="option.label"
           :description="option.description"
         />
       </RadioGroup>

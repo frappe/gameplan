@@ -161,6 +161,7 @@ import { canInviteGuests, canManageSpace } from '@/utils/permissions'
 import { GPGuestAccess, GPInvitation, GPProject } from '@/types/doctypes'
 import {
   isMemberAccess,
+  tierLabel,
   visibilityDescription,
   VISIBILITY_PUBLIC,
   visibilityTier,
@@ -215,7 +216,7 @@ let guestsAndInvites = computed(() => {
   return [...(guests.data || []), ...(pending.data || [])]
 })
 
-const accessLabel = computed(() => visibilityTier(space.value?.visibility))
+const accessLabel = computed(() => tierLabel(visibilityTier(space.value?.visibility)))
 const accessDescription = computed(() => {
   const description = visibilityDescription(
     'GP Project',

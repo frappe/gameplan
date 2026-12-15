@@ -191,13 +191,13 @@ const activeRoute = useActiveNavRoute()
 const sessionUser = computed(() => useSessionUser())
 
 const spacesList = computed(() => communitySpaces.list)
-// General Spaces sit under the Spaces heading; Public and Member Access ones get a
+// General Spaces sit under the Spaces heading; Public and Members only ones get a
 // heading of their own, so the list says who can read them without marking each row.
 const spaceGroups = computed(() => {
   const groups = [
     { label: '', spaces: [] as typeof spacesList.value },
     { label: 'Public', spaces: [] as typeof spacesList.value },
-    { label: 'Member Access', spaces: [] as typeof spacesList.value },
+    { label: 'Members only', spaces: [] as typeof spacesList.value },
   ]
   for (const space of spacesList.value) {
     const audience = notableAudience(space.visibility)

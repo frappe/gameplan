@@ -1,7 +1,7 @@
 <template>
   <!-- Phones draw a second line of details under the name, so the row grows to fit;
        desktop keeps its one-line 40px. -->
-  <ListRow class="max-md:h-auto max-md:py-3 md:h-10">
+  <ListRow class="max-lg:h-auto max-lg:py-3 lg:h-10">
     <ListCell>
       <IconPicker :modelValue="space.icon || ''" @update:modelValue="updateIcon">
         <template #default="{ togglePopover }">
@@ -31,9 +31,9 @@
             @keydown.enter.prevent="saveTitle"
           />
         </div>
-        <div class="mt-0.5 truncate text-sm text-ink-gray-5 md:hidden">
+        <div class="mt-0.5 truncate text-sm text-ink-gray-5 lg:hidden">
           {{
-            [visibilityTier(space.visibility), contentLabel, guestsLabel]
+            [tierLabel(visibilityTier(space.visibility)), contentLabel, guestsLabel]
               .filter(Boolean)
               .join(' · ')
           }}
@@ -41,17 +41,17 @@
       </div>
     </ListCell>
 
-    <ListCell class="max-md:hidden">
+    <ListCell class="max-lg:hidden">
       <div class="flex min-w-0 items-center gap-1.5 text-sm text-ink-gray-5">
         <span :class="[visibilityIcon(space.visibility), 'size-3.5 shrink-0']" aria-hidden="true" />
-        <span class="truncate">{{ visibilityTier(space.visibility) }}</span>
+        <span class="truncate">{{ tierLabel(visibilityTier(space.visibility)) }}</span>
       </div>
     </ListCell>
-    <ListCell class="max-md:hidden">
+    <ListCell class="max-lg:hidden">
       <div class="w-full truncate text-sm text-ink-gray-5">{{ contentLabel }}</div>
     </ListCell>
 
-    <ListCell v-if="showGuests" class="max-md:hidden">
+    <ListCell v-if="showGuests" class="max-lg:hidden">
       <div class="w-full truncate text-sm text-ink-gray-5">{{ guestsLabel }}</div>
     </ListCell>
 
@@ -81,7 +81,7 @@ import { readOnlyMode } from '@/data/readOnlyMode'
 import { useSessionUser } from '@/data/users'
 import type { GPProject } from '@/types/doctypes'
 import { canManageSpace, canMoveContentToSpace } from '@/utils/permissions'
-import { visibilityIcon, visibilityTier } from '@/utils/visibility'
+import { tierLabel, visibilityIcon, visibilityTier } from '@/utils/visibility'
 
 const props = defineProps<{
   space: Space

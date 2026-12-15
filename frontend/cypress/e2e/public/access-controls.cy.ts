@@ -33,7 +33,7 @@ describe('Public access regression checks', () => {
         body: { data: { discussions_made_public: toPublic ? 25 : 0 } },
       })
     })
-    cy.contains('[role="radio"]', 'Member Access').click()
+    cy.contains('[role="radio"]', 'Members only').click()
     cy.contains('[role="radio"]', 'Public').click()
     cy.wait('@oldImpact')
     cy.contains('button', 'Change visibility').should('be.disabled')
@@ -64,12 +64,9 @@ describe('Public access regression checks', () => {
     openCommunityVisibility()
     cy.get('[role="dialog"] [role="radio"]').should('have.length', 2)
     cy.contains('[role="dialog"] [role="radio"]', 'Public').should('not.exist')
-    cy.contains('[role="radio"]', 'Member Access').click()
+    cy.contains('[role="radio"]', 'Members only').click()
     cy.contains('[role="dialog"] button', 'Change visibility').click()
-    cy.contains(
-      '[role="dialog"]',
-      'Make these Spaces General or Member Access first: Announcements',
-    )
+    cy.contains('[role="dialog"]', 'Make these Spaces General or Members only first: Announcements')
   })
 
   it('shows matching counts and tier filters for communities and spaces', () => {
@@ -81,7 +78,7 @@ describe('Public access regression checks', () => {
     cy.visit(`/g/settings/communities/${ids.community}/spaces`)
     cy.contains('button[role="combobox"]', 'All active (3)').click()
     cy.contains('[role="option"]', 'General (1)').should('be.visible')
-    cy.contains('[role="option"]', 'Member Access (1)').should('be.visible')
+    cy.contains('[role="option"]', 'Members only (1)').should('be.visible')
     cy.contains('[role="option"]', 'Public (1)').click()
     cy.get('input[aria-label="Space title"]')
       .should('have.length', 1)

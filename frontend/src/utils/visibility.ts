@@ -44,6 +44,14 @@ export function visibilityTier(value?: string | null): Visibility {
     : VISIBILITY_MEMBER_ACCESS
 }
 
+/**
+ * How the UI names a tier. The stored value stays "Member Access"; people read
+ * "Members only".
+ */
+export function tierLabel(tier: Visibility): string {
+  return tier === VISIBILITY_MEMBER_ACCESS ? 'Members only' : tier
+}
+
 /** Whether only the people on the member list may read something with this tier. */
 export function isMemberAccess(value?: string | null): boolean {
   return visibilityTier(value) === VISIBILITY_MEMBER_ACCESS
@@ -109,7 +117,7 @@ export function visibilityDescription(
 export function publicBlockedReason(community?: CommunityContext): string {
   if (!community || !isMemberAccess(community.visibility)) return ''
   const name = community.title || 'This Community'
-  return `${name} is Member Access, so its Spaces cannot be Public.`
+  return `${name} is Members only, so its Spaces cannot be Public.`
 }
 
 /**
@@ -128,6 +136,7 @@ export function creatableVisibilityOptions(
       const blocked = tier === VISIBILITY_PUBLIC ? publicBlockedReason(community) : ''
       return {
         value: tier,
+        label: tierLabel(tier),
         disabled: Boolean(blocked),
         description: blocked || visibilityDescription(doctype, tier, community),
       }
@@ -145,7 +154,7 @@ export function visibilityFilterOptions(doctype: VisibilityDoctype, records: Vis
   return [
     { label: `All active (${active.length})`, value: 'All' },
     ...tiersFor(doctype).map((tier) => ({
-      label: `${tier} (${active.filter((record) => visibilityTier(record.visibility) === tier).length})`,
+      label: `${tierLabel(tier)} (${active.filter((record) => visibilityTier(record.visibility) === tier).length})`,
       value: tier,
     })),
     ...(archived ? [{ label: `Archived (${archived})`, value: 'Archived' }] : []),

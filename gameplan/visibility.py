@@ -141,7 +141,7 @@ def check_community_can_close(community):
 	public = public_spaces_blocking_close(community.name)
 	if public:
 		frappe.throw(
-			_("Make these Spaces General or Member Access first: {0}").format(", ".join(public)),
+			_("Make these Spaces General or Members only first: {0}").format(", ".join(public)),
 			title=_("This Community has Public Spaces"),
 		)
 

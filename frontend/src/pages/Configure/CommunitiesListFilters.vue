@@ -1,7 +1,7 @@
 <template>
   <div class="flex items-center gap-2">
     <TextInput
-      class="min-w-0 flex-1 sm:flex-none"
+      class="min-w-0 flex-1 lg:flex-none"
       v-model="search"
       placeholder="Search communities"
     >

@@ -10,15 +10,18 @@
     v-if="filteredSpaces.length"
     :columns="{
       base: ['minmax(0,1fr)', 'auto'],
-      md: hasGuests
-        ? ['minmax(8rem,1fr)', '9rem', '13rem', '5rem', '1.5rem']
-        : ['minmax(8rem,1fr)', '9rem', '13rem', '1.5rem'],
+      // Up to lg the settings dialog is narrower than these columns, so rows stack.
+      lg: hasGuests
+        ? ['minmax(8rem,1fr)', '8rem', '10rem', '4.5rem', '1.75rem']
+        : ['minmax(8rem,1fr)', '8rem', '10rem', '1.75rem'],
     }"
-    class="list-gap-12 max-md:list-gap-1"
+    class="list-gap-6 max-lg:list-gap-1"
   >
     <!-- Sticky at the settings scroll-viewport top — it rests exactly where it
          pins, so it never visibly moves. -->
-    <ListHeader class="sticky top-0 z-10 bg-surface-elevation-1 max-md:hidden">
+    <!-- `!` because frappe-ui's list CSS sets the header's display: grid and loads after
+         ours, so a plain max-lg:hidden loses at equal specificity. -->
+    <ListHeader class="sticky top-0 z-10 bg-surface-elevation-1 max-lg:!hidden">
       <ListHeaderCell>Space</ListHeaderCell>
       <ListHeaderCell>Visibility</ListHeaderCell>
       <ListHeaderCell>Content</ListHeaderCell>

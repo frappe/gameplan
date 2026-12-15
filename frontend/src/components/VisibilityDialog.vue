@@ -16,7 +16,7 @@
           v-for="tier in tiers"
           :key="tier.value"
           :value="tier.value"
-          :label="tier.value + (tier.value === current ? ' (current)' : '')"
+          :label="tierLabel(tier.value) + (tier.value === current ? ' (current)' : '')"
           :description="tier.description"
           :disabled="tier.disabled"
           @click="error && selected === tier.value && choose(tier.value)"
@@ -27,7 +27,7 @@
         v-if="blockedBy.length"
         theme="amber"
         :title="`${title} has Public Spaces`"
-        :description="`Make ${blockedBy.length === 1 ? 'this Space' : 'these Spaces'} General or Member Access first: ${blockedBy.join(', ')}.`"
+        :description="`Make ${blockedBy.length === 1 ? 'this Space' : 'these Spaces'} General or Members only first: ${blockedBy.join(', ')}.`"
       />
       <div
         v-else-if="changing"
@@ -54,6 +54,7 @@ import { publicAccessEnabled } from '@/utils/publicAccess'
 import {
   type CommunityContext,
   publicBlockedReason,
+  tierLabel,
   tiersFor,
   visibilityDescription,
   VISIBILITY_MEMBER_ACCESS,

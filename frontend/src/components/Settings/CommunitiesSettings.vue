@@ -53,11 +53,11 @@
           v-model:visibility-filter="spaceFilter"
         >
           <template #action>
-            <!-- Icon alone on phones, where the search needs the width. -->
+            <!-- Icon alone below lg, where the search needs the width. -->
             <Button
               v-if="canCreateSpace"
-              :icon="isPhone ? 'lucide-plus' : undefined"
-              :icon-left="isPhone ? undefined : 'lucide-plus'"
+              :icon="compactHeader ? 'lucide-plus' : undefined"
+              :icon-left="compactHeader ? undefined : 'lucide-plus'"
               label="New space"
               @click="openNewSpaceDialog"
             />
@@ -72,8 +72,8 @@
           <template #action>
             <Button
               v-if="canManageSelectedCommunity"
-              :icon="isPhone ? 'lucide-plus' : undefined"
-              :icon-left="isPhone ? undefined : 'lucide-plus'"
+              :icon="compactHeader ? 'lucide-plus' : undefined"
+              :icon-left="compactHeader ? undefined : 'lucide-plus'"
               label="Add members"
               :disabled="Boolean(selectedCommunity.archived_at)"
               @click="showAddMembers = true"
@@ -89,11 +89,11 @@
         <!-- pb-3 keeps the gap to the column header, which lives at the top
              of the scroll viewport (a sticky ListHeader in CommunitiesList)
              instead of being duplicated here. -->
-        <!-- One line on every width: on phones the search box gives up its width and the
+        <!-- One line on every width: below lg the search box gives up its width and the
              two actions are icons. -->
         <div class="mt-4 flex items-center justify-between gap-3 pb-3">
           <CommunitiesListFilters
-            class="min-w-0 flex-1 sm:flex-none"
+            class="min-w-0 flex-1 lg:flex-none"
             v-model:search="search"
             v-model:visibility-filter="visibilityFilter"
           />
@@ -103,16 +103,16 @@
             <!-- Beside "New community" the header has no room to spare, so a
                  manager gets the icon alone and the label in a tooltip. -->
             <Button
-              :icon="showNewCommunityButton || isPhone ? 'lucide-settings-2' : undefined"
-              :icon-left="showNewCommunityButton || isPhone ? undefined : 'lucide-settings-2'"
-              :tooltip="showNewCommunityButton || isPhone ? 'Customize sidebar' : undefined"
+              :icon="showNewCommunityButton || compactHeader ? 'lucide-settings-2' : undefined"
+              :icon-left="showNewCommunityButton || compactHeader ? undefined : 'lucide-settings-2'"
+              :tooltip="showNewCommunityButton || compactHeader ? 'Customize sidebar' : undefined"
               label="Customize sidebar"
               @click="customizeSidebar"
             />
             <Button
               v-if="showNewCommunityButton"
-              :icon="isPhone ? 'lucide-plus' : undefined"
-              :icon-left="isPhone ? undefined : 'lucide-plus'"
+              :icon="compactHeader ? 'lucide-plus' : undefined"
+              :icon-left="compactHeader ? undefined : 'lucide-plus'"
               label="New community"
               @click="newCommunityDialog = true"
             />
@@ -199,6 +199,7 @@ import { communities } from '@/data/communities'
 import { useSessionUser } from '@/data/users'
 import { canManageCommunity, isGlobalAdmin } from '@/utils/permissions'
 import { useIsMobile } from '@/utils/useIsMobile'
+import { useMediaQuery } from '@vueuse/core'
 import CommunitiesList from '@/pages/Configure/CommunitiesList.vue'
 import CommunitiesListFilters from '@/pages/Configure/CommunitiesListFilters.vue'
 import ConfigureEmptyState from '@/pages/Configure/ConfigureEmptyState.vue'
@@ -254,6 +255,9 @@ function customizeSidebar() {
 // Decides icon-only buttons and, with a community open, that this panel draws the
 // phone page header itself (back to the list, the community title, the switcher).
 const isPhone = useIsMobile()
+// Below lg the settings dialog is too narrow for labelled header buttons beside the
+// search box, so they show their icon alone, with the label as a tooltip.
+const compactHeader = useMediaQuery('(max-width: 1023px)')
 watch(
   () => Boolean(isPhone.value && selectedCommunityId.value),
   (owns) => (panelOwnsPageHeader.value = owns),
@@ -279,8 +283,8 @@ const showNewCommunityButton = computed(
 const canCreateSpace = computed(() =>
   Boolean(
     selectedCommunity.value &&
-      canManageSelectedCommunity.value &&
-      !selectedCommunity.value.archived_at,
+    canManageSelectedCommunity.value &&
+    !selectedCommunity.value.archived_at,
   ),
 )
 function openCommunitySpaces(communityId: string) {

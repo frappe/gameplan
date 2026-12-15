@@ -31,20 +31,23 @@
     v-else-if="filteredCommunities.length"
     :columns="{
       base: ['minmax(0,1fr)', 'auto'],
-      md: [
-        'minmax(12rem,6fr)',
-        'minmax(9rem,2fr)',
-        'minmax(6rem,1.2fr)',
-        'minmax(6rem,1.2fr)',
+      // Up to lg the settings dialog is narrower than these columns, so rows stack.
+      lg: [
+        'minmax(8rem,3fr)',
+        'minmax(7.5rem,2fr)',
+        'minmax(5.5rem,1fr)',
+        'minmax(6.5rem,1fr)',
         '5.75rem',
       ],
     }"
-    class="list-gap-12 max-md:list-gap-2"
+    class="list-gap-6 max-lg:list-gap-2"
   >
     <!-- Sticky at the settings scroll-viewport top — it rests exactly where it
          pins, so it never visibly moves. px-1.5 aligns the labels with the
          ghost-button text in the rows below. -->
-    <ListHeader class="sticky top-0 z-10 bg-surface-elevation-1 max-md:hidden">
+    <!-- `!` because frappe-ui's list CSS sets the header's display: grid and loads after
+         ours, so a plain max-lg:hidden loses at equal specificity. -->
+    <ListHeader class="sticky top-0 z-10 bg-surface-elevation-1 max-lg:!hidden">
       <ListHeaderCell>Community</ListHeaderCell>
       <ListHeaderCell>Visibility</ListHeaderCell>
       <ListHeaderCell class="px-1.5">Spaces</ListHeaderCell>

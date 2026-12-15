@@ -1,8 +1,8 @@
 <template>
   <!-- Phones draw a second line of details under the name, so the row grows to fit;
        desktop keeps its one-line 40px. -->
-  <ListRow class="max-md:h-auto max-md:py-3 md:h-10">
-    <ListCell class="gap-2 max-md:gap-3">
+  <ListRow class="max-lg:h-auto max-lg:py-3 lg:h-10">
+    <ListCell class="gap-2 max-lg:gap-3">
       <CommunityImageUploader v-if="canManage" :community="community" class="shrink-0" />
       <CommunityImage
         v-else
@@ -16,7 +16,7 @@
         </div>
         <!-- Phones fold the Spaces / Members columns into one line under the name; the
              two counts are still the way into those views, as plain text links. -->
-        <div class="mt-0.5 truncate text-sm text-ink-gray-5 md:hidden">
+        <div class="mt-0.5 truncate text-sm text-ink-gray-5 lg:hidden">
           <button
             type="button"
             class="hover:text-ink-gray-7"
@@ -38,7 +38,7 @@
       </div>
     </ListCell>
 
-    <ListCell class="max-md:hidden">
+    <ListCell class="max-lg:hidden">
       <div class="flex min-w-0 items-center gap-1.5 text-sm text-ink-gray-5">
         <span
           :class="[visibilityIcon(community.visibility), 'size-3.5 shrink-0']"
@@ -47,7 +47,7 @@
         <span class="truncate">{{ visibilityLabel }}</span>
       </div>
     </ListCell>
-    <ListCell class="max-md:hidden">
+    <ListCell class="max-lg:hidden">
       <Button
         size="xs"
         variant="ghost"
@@ -56,7 +56,7 @@
         @click="emit('view-spaces', community.name)"
       />
     </ListCell>
-    <ListCell class="max-md:hidden">
+    <ListCell class="max-lg:hidden">
       <Button
         size="xs"
         variant="ghost"
@@ -86,7 +86,7 @@ import CommunityImage from '@/components/CommunityImage.vue'
 import { isCommunityJoined, type Community } from '@/data/communities'
 import { useSessionUser } from '@/data/users'
 import { canManageCommunity } from '@/utils/permissions'
-import { isMemberAccess, visibilityIcon, visibilityTier } from '@/utils/visibility'
+import { isMemberAccess, tierLabel, visibilityIcon, visibilityTier } from '@/utils/visibility'
 import CommunityImageUploader from './CommunityImageUploader.vue'
 import CommunityOptions from './CommunityOptions.vue'
 import MembershipButton from './MembershipButton.vue'
@@ -116,7 +116,7 @@ const showMembershipButton = computed(() => {
 // "What is public right now?" is the audit question, so a General community says how
 // many of its spaces are open to anyone.
 const visibilityLabel = computed(() => {
-  const tier = visibilityTier(props.community.visibility)
+  const tier = tierLabel(visibilityTier(props.community.visibility))
   if (!props.publicSpacesCount) return tier
   return `${tier} · ${props.publicSpacesCount} public`
 })

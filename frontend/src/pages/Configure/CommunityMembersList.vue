@@ -25,12 +25,14 @@
     v-if="filteredMembers.length"
     :columns="{
       base: ['1.5rem', 'minmax(0,1fr)', '1.5rem'],
-      md: ['1.25rem', 'minmax(12rem,1fr)', 'minmax(12rem,1fr)', '8rem', '1.5rem'],
+      lg: ['1.25rem', 'minmax(12rem,1fr)', 'minmax(12rem,1fr)', '8rem', '1.5rem'],
     }"
   >
     <!-- Sticky at the settings scroll-viewport top — it rests exactly where it
          pins, so it never visibly moves. -->
-    <ListHeader class="sticky top-0 z-10 bg-surface-elevation-1 max-md:hidden">
+    <!-- `!` because frappe-ui's list CSS sets the header's display: grid and loads after
+         ours, so a plain max-lg:hidden loses at equal specificity. -->
+    <ListHeader class="sticky top-0 z-10 bg-surface-elevation-1 max-lg:!hidden">
       <ListHeaderCell class="col-span-2">Member</ListHeaderCell>
       <ListHeaderCell>Email</ListHeaderCell>
       <ListHeaderCell>Role</ListHeaderCell>
