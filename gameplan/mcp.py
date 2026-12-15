@@ -15,7 +15,7 @@ Gameplan is an async discussions app. The UI says Community for GP Team and Spac
 - React to a GP Discussion, GP Comment or GP Poll with its react method, args {"operations": [{"emoji": "👍", "operation": "add" or "remove"}]}. Bookmark with add_bookmark and remove_bookmark.
 - Vote with GP Poll submit_vote {"option": "<option title>"}. Undo with retract_vote. The owner closes a poll now with stop_poll, or later with schedule_end {"ends_at": "<YYYY-MM-DD HH:MM:SS, site time>"}. Remove the end time with unschedule_end.
 - Search posts with call_method gameplan.api.search_sqlite, args {"query": "<text>"}.
-- Change membership with GP Project join, leave, add_member {"user": "<user ID>"} and remove_member, or GP Team add_members {"users": ["<user ID>"]} and remove_member. A user ID is the User's name, not their email: find it by filtering User on email.
+- Change membership with GP Project join, leave, add_member {"user": "<user ID>"} and remove_member, or GP Team add_members {"users": ["<user ID>"]} and remove_member. A user ID is the User's name, not their email: find it with call_method gameplan.api.get_user_info, which lists Gameplan users with their name and email.
 - Gameplan admins invite people with call_method gameplan.api.invite_by_email, args {"emails": "<comma separated emails>", "role": "Gameplan Member"}.
 - Do not create or edit GP Reaction, GP Bookmark, GP Unread Record, GP Discussion Visit or GP Notification. They hold each person's own state."""  # noqa: E501
 AGENT_INSTRUCTIONS_HEADING = AGENT_INSTRUCTIONS.splitlines()[0]
