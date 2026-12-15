@@ -72,10 +72,14 @@ class Seeder:
 		self.users: dict[str, str] = {}  # slug -> user ID
 		self.files: dict[str, str] = {}  # file name -> file_url
 		self.emojis: dict[str, str] = {}  # emoji slug -> image file_url
-		self.maya: str | None = None
 		self.maya_last_visit: datetime | None = None
 		self.counts: dict[str, int] = {}
 		self._deferred_closes: dict[str, str] = {}  # discussion name -> closer user ID
+
+	@property
+	def maya(self) -> str | None:
+		"""Maya's user ID, once her user event has replayed."""
+		return self.users.get("maya")
 
 	# ---- public entry point -------------------------------------------------
 
@@ -288,8 +292,6 @@ class Seeder:
 		).insert(ignore_permissions=True)
 		self.users[event["slug"]] = user.name
 		self.refs[event["id"]] = ("User", user.name)
-		if email == MAYA_EMAIL:
-			self.maya = user.name
 
 		# The User after_insert hook auto-creates the profile; enrich it.
 		profile = frappe.get_doc("GP User Profile", {"user": user.name})
