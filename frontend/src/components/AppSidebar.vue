@@ -41,62 +41,67 @@
           </div>
 
           <nav class="mt-0.5 space-y-0.5">
-            <SidebarItem
-              v-for="space in spacesList"
-              :key="space.name"
-              :route="{ name: 'Space', params: { communityId: space.team, spaceId: space.name } }"
-              :active="isActiveSpace(space.name)"
-              :class="space.archived_at && 'opacity-60'"
-            >
-              <template #prefix>
-                <SpaceIcon :icon="space.icon" class="size-4" />
-              </template>
+            <template v-for="group in spaceGroups" :key="group.label">
+              <SidebarLabel v-if="group.label" class="mt-3 flex h-7 items-center">{{
+                group.label
+              }}</SidebarLabel>
+              <SidebarItem
+                v-for="space in group.spaces"
+                :key="space.name"
+                :route="{ name: 'Space', params: { communityId: space.team, spaceId: space.name } }"
+                :active="isActiveSpace(space.name)"
+                :class="space.archived_at && 'opacity-60'"
+              >
+                <template #prefix>
+                  <SpaceIcon :icon="space.icon" class="size-4" />
+                </template>
 
-              <span class="flex-1 inline-flex items-center gap-1 truncate text-sm">
-                <span class="truncate">{{ space.title }}</span>
-                <PushPin
-                  v-if="isSpacePinned(space.name)"
-                  class="size-3 shrink-0 text-ink-gray-5"
-                  aria-hidden="true"
-                />
-              </span>
+                <span class="flex-1 inline-flex items-center gap-1 truncate text-sm">
+                  <span class="truncate">{{ space.title }}</span>
+                  <PushPin
+                    v-if="isSpacePinned(space.name)"
+                    class="size-3 shrink-0 text-ink-gray-5"
+                    aria-hidden="true"
+                  />
+                </span>
 
-              <template #suffix>
-                <!--
+                <template #suffix>
+                  <!--
                     Count and options menu share one cell: the count fades out on
                     row hover/focus while the "…" menu fades in. The group is
                     SidebarItem's root (`group/sidebar-item`). A touch screen has no
                     hover, so there the menu always shows, beside the count.
                   -->
-                <div
-                  class="relative me-1 flex h-7 w-7 shrink-0 items-center justify-end gap-1 [@media(hover:none)]:w-auto"
-                >
-                  <span
-                    v-if="getSpaceUnreadCount(space.name) > 0"
-                    class="absolute end-1 text-xs text-ink-gray-5 transition-opacity group-hover/sidebar-item:opacity-0 group-focus-within/sidebar-item:opacity-0 [@media(hover:none)]:static [@media(hover:none)]:!opacity-100"
+                  <div
+                    class="relative me-1 flex h-7 w-7 shrink-0 items-center justify-end gap-1 [@media(hover:none)]:w-auto"
                   >
-                    {{ getSpaceUnreadCount(space.name) }}
-                  </span>
-                  <Dropdown
-                    v-if="!publicView"
-                    :options="spaceOptions(space)"
-                    align="start"
-                    side="right"
-                  >
-                    <template #default="{ open }">
-                      <Button
-                        :variant="open ? 'subtle' : 'ghost'"
-                        size="xs"
-                        icon="lucide-more-horizontal text-ink-gray-5"
-                        :label="`${space.title} options`"
-                        class="absolute end-0 -me-0.5 opacity-0 group-hover/sidebar-item:opacity-100 group-focus-within/sidebar-item:opacity-100 [@media(hover:none)]:static [@media(hover:none)]:opacity-100"
-                        :class="open ? 'opacity-100' : ''"
-                      />
-                    </template>
-                  </Dropdown>
-                </div>
-              </template>
-            </SidebarItem>
+                    <span
+                      v-if="getSpaceUnreadCount(space.name) > 0"
+                      class="absolute end-1 text-xs text-ink-gray-5 transition-opacity group-hover/sidebar-item:opacity-0 group-focus-within/sidebar-item:opacity-0 [@media(hover:none)]:static [@media(hover:none)]:!opacity-100"
+                    >
+                      {{ getSpaceUnreadCount(space.name) }}
+                    </span>
+                    <Dropdown
+                      v-if="!publicView"
+                      :options="spaceOptions(space)"
+                      align="start"
+                      side="right"
+                    >
+                      <template #default="{ open }">
+                        <Button
+                          :variant="open ? 'subtle' : 'ghost'"
+                          size="xs"
+                          icon="lucide-more-horizontal text-ink-gray-5"
+                          :label="`${space.title} options`"
+                          class="absolute end-0 -me-0.5 opacity-0 group-hover/sidebar-item:opacity-100 group-focus-within/sidebar-item:opacity-100 [@media(hover:none)]:static [@media(hover:none)]:opacity-100"
+                          :class="open ? 'opacity-100' : ''"
+                        />
+                      </template>
+                    </Dropdown>
+                  </div>
+                </template>
+              </SidebarItem>
+            </template>
 
             <!-- The page's LoadError box is too tall for this column, so the sidebar
                  says the same thing in its empty-message style. -->
@@ -177,6 +182,7 @@ import CommunityDropdown from './CommunityDropdown.vue'
 import NewSpaceDialog from './NewSpaceDialog.vue'
 import SpaceIcon from './SpaceIcon.vue'
 import PushPin from './icons/PushPin.vue'
+import { notableAudience } from '@/utils/visibility'
 import PushPinSlash from './icons/PushPinSlash.vue'
 
 const props = withDefaults(defineProps<{ publicView?: boolean }>(), { publicView: false })
@@ -185,6 +191,20 @@ const activeRoute = useActiveNavRoute()
 const sessionUser = computed(() => useSessionUser())
 
 const spacesList = computed(() => communitySpaces.list)
+// General Spaces sit under the Spaces heading; Public and Member Access ones get a
+// heading of their own, so the list says who can read them without marking each row.
+const spaceGroups = computed(() => {
+  const groups = [
+    { label: '', spaces: [] as typeof spacesList.value },
+    { label: 'Public', spaces: [] as typeof spacesList.value },
+    { label: 'Member Access', spaces: [] as typeof spacesList.value },
+  ]
+  for (const space of spacesList.value) {
+    const audience = notableAudience(space.visibility)
+    groups[audience === 'Public' ? 1 : audience === 'Member Access' ? 2 : 0].spaces.push(space)
+  }
+  return groups.filter((group) => group.spaces.length)
+})
 const showNewSpaceDialog = ref(false)
 
 // The newest unseen "What's new" entry, until the dialog is opened or the card dismissed.

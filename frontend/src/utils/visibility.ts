@@ -57,9 +57,10 @@ export function visibilityIcon(value?: string | null) {
 }
 
 /**
- * The audience worth telling someone who writes in a space: Member Access, or Public
- * while the site allows public reading. General, the default, is not called out, and a
- * visitor who is not signed in is never told: everything they can open is public.
+ * The audience a space is called out with, as a sidebar group and in the reply box:
+ * Member Access, or Public while the site allows public reading. General, the default,
+ * is not called out, and a visitor who is not signed in is never told: everything they
+ * can open is public.
  */
 export function notableAudience(
   value?: string | null,

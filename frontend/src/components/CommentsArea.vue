@@ -235,10 +235,6 @@
               can-attach-poll
               :placeholder="inPublicSpace ? 'Add a public comment...' : 'Add a comment...'"
             />
-            <p v-if="inPublicSpace" class="mt-2 flex items-center gap-1.5 text-sm text-ink-gray-5">
-              <span class="lucide-earth size-3.5 shrink-0" aria-hidden="true" />
-              Public Space. Anyone can read what you post here, without signing in.
-            </p>
           </div>
         </div>
       </div>
