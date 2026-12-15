@@ -41,6 +41,7 @@ import { computed, ref, watch } from 'vue'
 import { Dialog, ErrorMessage, Radio, RadioGroup, toast, useDoctype } from 'frappe-ui'
 import { isGameplanAdmin } from '@/data/users'
 import { errorText } from '@/utils'
+import { publicAccessEnabled } from '@/utils/publicAccess'
 import {
   publicBlockedReason,
   tiersFor,
@@ -149,9 +150,29 @@ async function choose(tier: Visibility) {
   }
 }
 
+const becomingPublic = computed(
+  () =>
+    selected.value === VISIBILITY_PUBLIC &&
+    current.value !== VISIBILITY_PUBLIC &&
+    publicAccessEnabled(),
+)
+
 const impactLines = computed(() => {
   const i = impact.value
   if (!i) return []
+  if (becomingPublic.value) {
+    // Once anyone with the link can read it, a count of signed-in people gaining access
+    // understates who can see it, so say who can and how much is exposed.
+    const lines = ['Anyone with the link will be able to read it, without signing in.']
+    if (i.discussions_made_public) {
+      lines.push(
+        `${countLabel(i.discussions_made_public, 'discussion')} and ${
+          i.discussions_made_public === 1 ? 'its' : 'their'
+        } replies ${verb(i.discussions_made_public, 'becomes', 'become')} public, including everything already posted.`,
+      )
+    }
+    return lines
+  }
   const lines = [
     i.users_gaining_access &&
       `${countLabel(i.users_gaining_access, 'person', 'people')} will be able to read it.`,
