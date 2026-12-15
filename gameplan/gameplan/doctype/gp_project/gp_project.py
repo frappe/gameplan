@@ -68,8 +68,12 @@ class GPProject(HasVisibility, ManageMembersMixin, Archivable, Document):
 
 	def before_insert(self):
 		self.set_default_visibility()
+		# The creator is always a member. Anyone else they pick in the New Space dialog
+		# joins too, as add_member would let them do the moment the Space exists.
+		requested = [row.user for row in self.members if row.user]
 		self.set("members", [])
-		self.append("members", {"user": frappe.session.user})
+		for user in dict.fromkeys([frappe.session.user, *requested]):
+			self.append("members", {"user": user})
 
 	def validate(self):
 		self.check_visibility_change_allowed()

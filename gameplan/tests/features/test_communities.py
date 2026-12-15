@@ -161,6 +161,20 @@ class TestCommunityMembership(GameplanTestCase):
 		with self.as_user(self.member), self.assertRaises(frappe.PermissionError):
 			community.add_members([self.second_member.name])
 
+	def test_new_space_keeps_the_members_picked_when_creating_it(self):
+		community = create_community("Picked Members Community", members=[self.member, self.second_member])
+
+		with self.as_user(self.member):
+			space = frappe.get_doc(
+				doctype="GP Project",
+				title="Picked Members Space",
+				team=community.name,
+				visibility=VISIBILITY_MEMBER_ACCESS,
+				members=[{"user": self.second_member.name}, {"user": self.member.name}],
+			).insert()
+
+		self.assertEqual([row.user for row in space.members], [self.member.name, self.second_member.name])
+
 	def test_global_admin_can_manage_any_community(self):
 		community = create_community("Globally Managed Community", members=[self.member])
 
