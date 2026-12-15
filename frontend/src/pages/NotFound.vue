@@ -22,10 +22,7 @@
         :title="shownTitle"
         description="The link may be wrong, or you may need to log in to see this page."
       >
-        <div class="mt-4 flex justify-center gap-2">
-          <Button variant="solid" label="Log in" :href="loginUrl()" />
-          <Button variant="subtle" label="Public discussions" :route="{ name: 'AllDiscussions' }" />
-        </div>
+        <Button class="mt-4" variant="subtle" label="Log in" :href="loginUrl()" />
       </EmptyStateBox>
       <EmptyStateBox v-else icon="lucide-link-2-off" :title="title" :description="description">
         <Button class="mt-4" variant="subtle" label="Go to Home" :route="homeRoute" />

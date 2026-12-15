@@ -31,7 +31,7 @@
       />
       <div
         v-else-if="changing"
-        class="space-y-1.5 rounded border border-outline-gray-2 px-3 py-2.5"
+        class="space-y-1.5 rounded-6 border border-outline-gray-2 px-3 py-2.5"
       >
         <div class="text-base-medium text-ink-gray-8">What this changes</div>
         <div v-if="impactLoading" class="text-p-sm text-ink-gray-5">Working it out…</div>

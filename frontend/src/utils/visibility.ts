@@ -57,11 +57,11 @@ export function visibilityIcon(value?: string | null) {
 }
 
 /**
- * The badge a space's header carries: Member Access, or Public while the site allows
- * public reading. General, the default, carries none, and a visitor who is not signed in
- * sees no Public badge: everything they can open is public. Lists carry no mark.
+ * The audience worth telling someone who writes in a space: Member Access, or Public
+ * while the site allows public reading. General, the default, is not called out, and a
+ * visitor who is not signed in is never told: everything they can open is public.
  */
-export function audienceBadge(
+export function notableAudience(
   value?: string | null,
 ): typeof VISIBILITY_PUBLIC | typeof VISIBILITY_MEMBER_ACCESS | null {
   const tier = visibilityTier(value)

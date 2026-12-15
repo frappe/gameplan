@@ -3,26 +3,22 @@
     <template #prefix="{ item }">
       <component :is="item.prefix" v-if="item.prefix" class="me-1.5 size-5 text-ink-gray-6" />
     </template>
-    <template #suffix="{ item }">
-      <Badge v-if="item.badge" class="ms-2" :label="item.badge" />
-    </template>
   </Breadcrumbs>
 </template>
 
 <script setup lang="ts">
 import { computed, h } from 'vue'
-import { Badge, Breadcrumbs } from 'frappe-ui'
+import { Breadcrumbs } from 'frappe-ui'
 import { useSpace } from '@/data/spaces'
 import type { RouteLocationRaw } from 'vue-router'
 import SpaceIcon from './SpaceIcon.vue'
-import { audienceBadge } from '@/utils/visibility'
 
 const props = defineProps<{
   spaceId: string
   items?: {
     label: string
     route?: RouteLocationRaw
-    badge?: string | null
+    suffix?: any
     prefix?: any
     onClick?: () => void
   }[]
@@ -37,7 +33,6 @@ const breadcrumbItems = computed(() => {
     {
       label: space.value?.title,
       prefix: h(SpaceIcon, { icon: space.value?.icon }),
-      badge: space.value ? audienceBadge(space.value.visibility) : null,
       route: space.value
         ? { name: 'Space', params: { communityId: space.value.team, spaceId: space.value.name } }
         : undefined,
