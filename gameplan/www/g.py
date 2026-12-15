@@ -30,7 +30,7 @@ def get_context():
 	return context
 
 
-@frappe.whitelist(methods=["POST"], allow_guest=True)
+@frappe.whitelist(methods=["POST"], allow_guest=True, rate_limit=None)
 def get_context_for_dev():
 	if not frappe.conf.developer_mode:
 		frappe.throw("This method is only meant for developer mode")

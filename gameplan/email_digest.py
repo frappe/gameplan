@@ -168,7 +168,7 @@ def get_digest_email_context(profile, digest):
 	}
 
 
-@frappe.whitelist(allow_guest=True, methods=["GET"])
+@frappe.whitelist(allow_guest=True, methods=["GET"], rate_limit=None)
 def open_digest_preferences(
 	user: str,
 	redirect: str = DIGEST_PREFERENCES_REDIRECT,
