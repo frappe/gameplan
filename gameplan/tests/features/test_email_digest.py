@@ -225,7 +225,7 @@ class TestEmailDigest(GameplanTestCase):
 
 		sendmail.assert_called_once()
 		email = sendmail.call_args.kwargs
-		self.assertEqual(email["recipients"], [self.user.name])
+		self.assertEqual(email["recipients"], [self.user.email])
 		self.assertEqual(email["subject"], "Your Weekly Gameplan digest")
 		self.assertEqual(email["template"], "email_digest")
 		self.assertEqual(len(email["args"]["notifications"]), 1)

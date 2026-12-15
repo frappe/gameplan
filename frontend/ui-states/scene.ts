@@ -82,7 +82,7 @@ export const testPeople = {
   /** A second Gameplan Member in every scenario's community. */
   member2: { email: 'member2@example.com', fullName: 'Felix Novak', password: 'admin' },
   /** A Gameplan Guest, with access only where a scenario grants it. */
-  guest: { email: 'guest@example.com', fullName: 'Chloe Kim', password: 'admin' },
+  guest: { email: 'gameplan-guest@example.com', fullName: 'Chloe Kim', password: 'admin' },
   /** A Gameplan Member outside every community. */
   outsider: { email: 'outsider@example.com', fullName: 'Dev Patel', password: 'admin' },
 } satisfies Record<string, Person>

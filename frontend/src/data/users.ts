@@ -56,7 +56,8 @@ export interface UserInfo {
    * True for a record `useUser` invented because the id is not in the store — either the
    * user list has not loaded yet, or the user is not in it at all (`get_user_info` only
    * returns users holding a Gameplan role). Its `full_name` is a guess (the local part of
-   * the email), so callers with a better name of their own should prefer theirs.
+   * an email-shaped id, the id itself for Administrator and Guest, otherwise "Unknown"),
+   * so callers with a better name of their own should prefer theirs.
    */
   isPlaceholder?: boolean
 }
@@ -148,10 +149,12 @@ export function updateUserInfo(user: UserInfo) {
   if (listedUser) Object.assign(listedUser, user)
 }
 
+const STANDARD_USERS = ['Administrator', 'Guest']
+
 // Shared so `useUser('')` is referentially stable across renders, and never lands in
 // `usersByName` (its key would be the empty string and the next unknown actor would
 // inherit whatever the last one merged into it).
-const unknownUser = getPlaceholderUser('', 'Unknown')
+const unknownUser = getPlaceholderUser('')
 
 /**
  * Resolve a user id to its `UserInfo`, or to a placeholder (`isPlaceholder`) when the id
@@ -165,21 +168,28 @@ const unknownUser = getPlaceholderUser('', 'Unknown')
  * viewer's own name ended up rendered as the actor on someone else's activity whenever
  * the actor field came back empty.
  */
-export function useUser(...args: [] | [email: string | null | undefined]): UserInfo {
-  let email = args.length === 0 ? session.user : args[0]
-  if (email === 'sessionUser') {
-    email = session.user
+export function useUser(...args: [] | [user: string | null | undefined]): UserInfo {
+  let user = args.length === 0 ? session.user : args[0]
+  if (user === 'sessionUser') {
+    user = session.user
   }
-  if (!email) return unknownUser
-  if (!usersByName[email]) {
-    usersByName[email] = getPlaceholderUser(email, email.split('@')[0])
+  if (!user) return unknownUser
+  if (!usersByName[user]) {
+    usersByName[user] = getPlaceholderUser(user)
   }
-  return usersByName[email]
+  return usersByName[user]
 }
 
-function getPlaceholderUser(email: string, full_name: string) {
+function getPlaceholderUser(user: string) {
+  const email = user.includes('@') ? user : ''
+  let full_name = 'Unknown'
+  if (email) {
+    full_name = email.split('@')[0]
+  } else if (STANDARD_USERS.includes(user)) {
+    full_name = user
+  }
   return {
-    name: email,
+    name: user,
     email: email,
     full_name: full_name,
     isPlaceholder: true,

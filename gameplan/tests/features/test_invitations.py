@@ -18,7 +18,7 @@ domain behavior underneath it:
 from unittest.mock import MagicMock, patch
 
 import frappe
-from frappe.utils import add_days, now, today
+from frappe.utils import add_days, get_user_by_email, now, today
 
 from gameplan.api import _invite_by_email, accept_invitation
 from gameplan.gameplan.doctype.gp_invitation.gp_invitation import GPInvitation, expire_invitations
@@ -59,6 +59,11 @@ class TestInvitationCreation(InvitationTestCase):
 		self.assertTrue(invitation.key)
 		self.assertEqual(invitation.invited_by, self.admin.name)
 		self.assertEqual(invitation.role, "Gameplan Member")
+
+	def test_a_standard_users_email_cannot_be_invited(self):
+		admin_email = frappe.db.get_value("User", "Administrator", "email")
+		with self.as_user(self.admin), self.assertRaises(frappe.ValidationError):
+			self.make_invitation(admin_email)
 
 	def test_guest_invitation_requires_a_space(self):
 		with self.assertRaises(frappe.ValidationError):
@@ -132,20 +137,18 @@ class TestInvitationCreation(InvitationTestCase):
 	def test_a_guest_granted_access_gets_the_space_immediately(self):
 		"""accept() owns the GP Guest Access rows, so the direct path must not lose
 		them. This is why grant_access reuses accept() instead of setting the role."""
-		create_user("oauth-guest@example.com", "Oauth Guest")
+		user = create_user("oauth-guest@example.com", "Oauth Guest")
 		community = create_community("Direct Guest Community")
 		space = create_space("Direct Guest Space", community, is_private=1)
 
 		_invite_by_email("oauth-guest@example.com", role="Gameplan Guest", projects=[space.name])
 
-		self.assertIn("Gameplan Guest", frappe.get_roles("oauth-guest@example.com"))
-		self.assertTrue(
-			frappe.db.exists("GP Guest Access", {"user": "oauth-guest@example.com", "project": space.name})
-		)
+		self.assertIn("Gameplan Guest", frappe.get_roles(user.name))
+		self.assertTrue(frappe.db.exists("GP Guest Access", {"user": user.name, "project": space.name}))
 
 	def test_a_directly_granted_member_joins_public_communities(self):
 		"""The direct path runs through accept(), so it inherits the join for free."""
-		create_user("oauth-joiner@example.com", "Oauth Joiner")
+		user = create_user("oauth-joiner@example.com", "Oauth Joiner")
 		community = create_community("Direct Join Community")
 
 		_invite_by_email("oauth-joiner@example.com", role="Gameplan Member")
@@ -156,7 +159,7 @@ class TestInvitationCreation(InvitationTestCase):
 				{
 					"parenttype": "GP Team",
 					"parent": community.name,
-					"user": "oauth-joiner@example.com",
+					"user": user.name,
 				},
 			)
 		)
@@ -168,7 +171,7 @@ class TestInvitationCreation(InvitationTestCase):
 		self.assertEqual(invitation.status, "Pending")
 		self.assertEqual(result["invited"], ["brand-new@example.com"])
 		self.assertEqual(result["granted"], [])
-		self.assertFalse(frappe.db.exists("User", "brand-new@example.com"))
+		self.assertFalse(get_user_by_email("brand-new@example.com"))
 
 	def test_a_disabled_account_is_skipped_not_invited(self):
 		"""Granting a role changes nothing while the account cannot sign in, and an
@@ -259,9 +262,10 @@ class TestInvitationAccept(InvitationTestCase):
 
 		invitation.accept()
 
-		self.assertTrue(frappe.db.exists("User", "fresh@example.com"))
-		self.assertEqual(frappe.db.get_value("User", "fresh@example.com", "user_type"), "Website User")
-		self.assertIn("Gameplan Member", frappe.get_roles("fresh@example.com"))
+		user = get_user_by_email("fresh@example.com")
+		self.assertTrue(user)
+		self.assertEqual(frappe.db.get_value("User", user, "user_type"), "Website User")
+		self.assertIn("Gameplan Member", frappe.get_roles(user))
 		self.assertEqual(invitation.status, "Accepted")
 		self.assertTrue(invitation.accepted_at)
 
@@ -286,14 +290,17 @@ class TestInvitationAccept(InvitationTestCase):
 		invitation.accept()
 
 		self.assertTrue(
-			frappe.db.exists("GP Guest Access", {"user": "guest-accept@example.com", "project": space.name})
+			frappe.db.exists(
+				"GP Guest Access",
+				{"user": get_user_by_email("guest-accept@example.com"), "project": space.name},
+			)
 		)
 
 	def joined_communities(self, email):
 		return set(
 			frappe.db.get_all(
 				"GP Member",
-				filters={"parenttype": "GP Team", "user": email},
+				filters={"parenttype": "GP Team", "user": get_user_by_email(email)},
 				pluck="parent",
 			)
 		)
@@ -351,7 +358,7 @@ class TestInvitationAccept(InvitationTestCase):
 
 		rows = frappe.db.count(
 			"GP Member",
-			{"parenttype": "GP Team", "parent": community.name, "user": "already-in@example.com"},
+			{"parenttype": "GP Team", "parent": community.name, "user": member.name},
 		)
 		self.assertEqual(rows, 1)
 
@@ -363,7 +370,7 @@ class TestInvitationAccept(InvitationTestCase):
 		with self.assertRaises(frappe.ValidationError):
 			invitation.accept()
 
-		self.assertFalse(frappe.db.exists("User", "too-late@example.com"))
+		self.assertFalse(get_user_by_email("too-late@example.com"))
 
 
 class TestAcceptInvitationEndpoint(InvitationTestCase):
@@ -400,7 +407,7 @@ class TestAcceptInvitationEndpoint(InvitationTestCase):
 		accept_invitation(key=invitation.flags.invite_key)
 
 		self.assert_sent_to_invalid_page("expired")
-		self.assertFalse(frappe.db.exists("User", "expired-link@example.com"))
+		self.assertFalse(get_user_by_email("expired-link@example.com"))
 
 	def test_new_user_is_routed_to_password_setup(self):
 		"""A freshly minted account has no password yet, so the endpoint must send
@@ -416,11 +423,11 @@ class TestAcceptInvitationEndpoint(InvitationTestCase):
 
 	def test_existing_user_is_sent_to_the_app_to_sign_in(self):
 		"""An account that was here before the invitation signs in the way it always has."""
-		create_member("has-password@example.com")
+		member = create_member("has-password@example.com")
 		# A Date field, so it must hold a date. MariaDB coerces a datetime silently, but the
 		# SQLite backend stores the string as given and frappe's `date` converter then fails
 		# to parse it on every subsequent read of the row.
-		frappe.db.set_value("User", "has-password@example.com", "last_password_reset_date", today())
+		frappe.db.set_value("User", member.name, "last_password_reset_date", today())
 		invitation = self.make_invitation("has-password@example.com", role="Gameplan Admin")
 
 		previous = getattr(frappe.local, "login_manager", None)
@@ -433,7 +440,7 @@ class TestAcceptInvitationEndpoint(InvitationTestCase):
 
 		self.assertEqual(frappe.local.response.get("type"), "redirect")
 		self.assertEqual(frappe.local.response.get("location"), "/g")
-		self.assertIn("Gameplan Admin", frappe.get_roles("has-password@example.com"))
+		self.assertIn("Gameplan Admin", frappe.get_roles(member.name))
 
 	def test_a_new_invitee_who_opens_the_link_again_gets_a_new_password_link(self):
 		"""The first password link may be lost. Until a password is set, the invite link
@@ -450,13 +457,15 @@ class TestAcceptInvitationEndpoint(InvitationTestCase):
 		self.assertNotEqual(frappe.local.response.get("location"), first_link)
 		self.assertEqual(frappe.db.get_value("GP Invitation", invitation.name, "status"), "Accepted")
 
-		frappe.db.set_value("User", "opens-twice@example.com", "last_password_reset_date", today())
+		frappe.db.set_value(
+			"User", get_user_by_email("opens-twice@example.com"), "last_password_reset_date", today()
+		)
 		accept_invitation(key=key)
 
 		self.assert_sent_to_invalid_page("accepted")
 
 	def test_an_existing_account_that_opens_the_link_again_gets_a_message(self):
-		create_member("existing-twice@example.com")
+		member = create_member("existing-twice@example.com")
 		invitation = self.make_invitation("existing-twice@example.com", role="Gameplan Admin")
 		accept_invitation(key=invitation.flags.invite_key)
 
@@ -469,13 +478,13 @@ class TestAcceptInvitationEndpoint(InvitationTestCase):
 			frappe.local.login_manager = previous
 
 		self.assert_sent_to_invalid_page("accepted")
-		self.assertFalse(frappe.db.get_value("User", "existing-twice@example.com", "reset_password_key"))
+		self.assertFalse(frappe.db.get_value("User", member.name, "reset_password_key"))
 
 	def test_an_account_made_before_accepting_gets_a_message_when_it_opens_the_link_again(self):
 		"""An account created after the invitation was sent, but not by accepting it,
 		signs in the way it always has, and a reopened link only shows a message."""
 		invitation = self.make_invitation("joined-meanwhile@example.com")
-		create_member("joined-meanwhile@example.com")
+		member = create_member("joined-meanwhile@example.com")
 		key = invitation.flags.invite_key
 
 		accept_invitation(key=key)
@@ -484,7 +493,7 @@ class TestAcceptInvitationEndpoint(InvitationTestCase):
 		accept_invitation(key=key)
 
 		self.assert_sent_to_invalid_page("accepted")
-		self.assertFalse(frappe.db.get_value("User", "joined-meanwhile@example.com", "reset_password_key"))
+		self.assertFalse(frappe.db.get_value("User", member.name, "reset_password_key"))
 
 	def test_a_signed_in_user_without_gameplan_gets_the_message_page(self):
 		"""They cannot open /g, so a redirect there would end on an access error."""
@@ -516,7 +525,9 @@ class TestAcceptInvitationEndpoint(InvitationTestCase):
 		with patch.object(type(invitation), "get_password_link", return_value="/update-password?key=stub"):
 			accept_invitation(key=invitation.flags.invite_key)
 
-		self.assertTrue(frappe.db.exists("GP User Profile", {"user": "invited-member@example.com"}))
+		self.assertTrue(
+			frappe.db.exists("GP User Profile", {"user": get_user_by_email("invited-member@example.com")})
+		)
 
 
 class TestExpireInvitations(InvitationTestCase):
