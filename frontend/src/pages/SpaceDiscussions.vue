@@ -38,7 +38,10 @@
         </Button>
       </template>
     </SpaceHeaderActions>
-    <div v-if="!publicVisitor && tasksAndPagesEnabled" class="mb-3 flex items-center justify-between gap-2">
+    <div
+      v-if="!publicVisitor && tasksAndPagesEnabled"
+      class="mb-3 flex items-center justify-between gap-2"
+    >
       <SpaceTabs :spaceId="spaceId" />
       <DiscussionSortDropdown />
     </div>
@@ -72,6 +75,7 @@
         open-on-click
         autofocus
       />
+      <MovePublicNotice :from="spaceId" :to="selectedSpace" :count="selectedDiscussions.length" />
       <ErrorMessage
         class="mt-2"
         :message="
@@ -106,6 +110,7 @@ import DiscussionList from '@/components/DiscussionList.vue'
 import SpaceHeaderActions from '@/components/SpaceHeaderActions.vue'
 import DropdownMoreOptions from '@/components/DropdownMoreOptions.vue'
 import SpaceAccessDialog from '@/components/SpaceAccessDialog.vue'
+import MovePublicNotice from '@/components/MovePublicNotice.vue'
 import PushPin from '@/components/icons/PushPin.vue'
 import PushPinSlash from '@/components/icons/PushPinSlash.vue'
 import { useGroupedSpaceOptions } from '@/data/groupedSpaces'

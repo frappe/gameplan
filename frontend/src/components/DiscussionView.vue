@@ -278,6 +278,7 @@
             autofocus
             open-on-click
           />
+          <MovePublicNotice :from="currentSpaceId" :to="discussionMoveDialog.project" />
           <ErrorMessage
             class="mt-2"
             :message="
@@ -431,6 +432,7 @@ import UserProfileLink from './UserProfileLink.vue'
 // Lazy: htmldiff-js + motion-v only load when a viewer opens edit history.
 const RevisionsDialog = defineAsyncComponent(() => import('./RevisionsDialog.vue'))
 import SpaceBreadcrumbs from './SpaceBreadcrumbs.vue'
+import MovePublicNotice from '@/components/MovePublicNotice.vue'
 import LoadError from './LoadError.vue'
 import OfflineContentFallback from './OfflineContentFallback.vue'
 import StickyRowFade from './StickyRowFade.vue'
