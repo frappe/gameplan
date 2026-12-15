@@ -4,9 +4,11 @@
  *
  * - Public (spaces only): anyone with the link, no account needed, when the space's
  *   community is General.
- * - General: any signed-in Gameplan user.
+ * - General: any signed-in Gameplan user. A General community can hold Public spaces.
  * - Member Access: only people on the member list.
  */
+
+import { publicAccessEnabled } from '@/utils/publicAccess'
 
 export const VISIBILITY_PUBLIC = 'Public'
 export const VISIBILITY_GENERAL = 'General'
@@ -60,6 +62,17 @@ export const VISIBILITY_DESCRIPTIONS: Record<Visibility, string> = {
   [VISIBILITY_MEMBER_ACCESS]: 'Only people on the explicit member list',
 }
 
+/**
+ * What a tier means for this doctype. A General community is read by signed-in users,
+ * but the Public spaces in it are open to anyone, so its description says so.
+ */
+export function visibilityDescription(doctype: VisibilityDoctype, tier: Visibility): string {
+  if (doctype === 'GP Team' && tier === VISIBILITY_GENERAL && publicAccessEnabled()) {
+    return 'Any signed-in Gameplan user. Spaces in it can be made Public, for anyone with the link'
+  }
+  return VISIBILITY_DESCRIPTIONS[tier]
+}
+
 /** Why a space cannot be Public in a community, or '' when it can. */
 export function publicBlockedReason(communityVisibility?: string | null): string {
   return isMemberAccess(communityVisibility)
@@ -87,7 +100,7 @@ export function creatableVisibilityOptions(
     (tier) => tier !== VISIBILITY_PUBLIC || (isAdmin && !publicBlockedReason(communityVisibility)),
   )
   return FORM_ORDER.filter((tier) => tiers.includes(tier)).map((tier) => ({
-    label: `${tier} — ${VISIBILITY_DESCRIPTIONS[tier]}`,
+    label: `${tier} — ${visibilityDescription(doctype, tier)}`,
     value: tier,
   }))
 }

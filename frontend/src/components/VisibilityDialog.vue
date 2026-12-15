@@ -44,7 +44,7 @@ import { errorText } from '@/utils'
 import {
   publicBlockedReason,
   tiersFor,
-  VISIBILITY_DESCRIPTIONS,
+  visibilityDescription,
   VISIBILITY_PUBLIC,
   type Visibility,
   visibilityTier,
@@ -79,7 +79,7 @@ const tiers = computed(() =>
     return {
       value,
       disabled: Boolean(blocked) && value !== current.value,
-      description: blocked || VISIBILITY_DESCRIPTIONS[value] + '.',
+      description: blocked || visibilityDescription(props.doctype, value) + '.',
     }
   }),
 )
