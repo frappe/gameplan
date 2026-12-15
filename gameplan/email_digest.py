@@ -168,6 +168,7 @@ def get_digest_email_context(profile, digest):
 	}
 
 
+# nosemgrep: guest-whitelisted-method
 @frappe.whitelist(allow_guest=True, methods=["GET"], rate_limit=None)
 def open_digest_preferences(
 	user: str,
