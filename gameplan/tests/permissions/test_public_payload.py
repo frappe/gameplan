@@ -39,6 +39,7 @@ from gameplan.tests.fixtures import (
 	create_poll,
 	create_space,
 	create_user,
+	grant_guest_access,
 )
 from gameplan.tests.fixtures import public_access as switched_on
 from gameplan.tests.permissions.test_anonymous_access import ANONYMOUS_READABLE_DOCTYPES
@@ -241,6 +242,38 @@ class TestPublicDocuments(PublicContentTestCase):
 			self.assertEqual(get_user_info(self.member_handle)[0].name, self.member_handle)
 			self.assertIn(self.guest.name, {row.name for row in directory})
 			self.assertNotIn(self.member.name, frappe.as_json([payload, directory]))
+
+	def test_a_public_sign_up_sees_the_people_who_post_in_public_spaces(self):
+		# The outsider posts only in a General space and the admin not at all, so a guest
+		# who reaches nothing but the public site does not see them.
+		with switched_on(), self.as_user(self.guest):
+			names = {row.name for row in get_user_info()}
+		self.assertEqual(names, {self.guest.name, self.member_handle, self.second_handle})
+
+	def test_a_public_sign_up_counts_only_public_posts(self):
+		create_discussion("Payload Team Discussion", self.general_space, owner=self.member)
+		with switched_on(), self.as_user(self.guest):
+			row = next(row for row in get_user_info() if row.name == self.member_handle)
+		self.assertEqual(row.discussions_count_3m, 1)
+
+	def test_a_public_sign_up_lists_only_public_authors_on_the_people_page(self):
+		from gameplan.gameplan.doctype.gp_user_profile.gp_user_profile import get_list
+
+		create_discussion("Payload Team Discussion", self.general_space, owner=self.member)
+		with switched_on(), self.as_user(self.guest):
+			rows = get_list(fields=["user"], limit=100)
+		users = {row.user for row in rows}
+		self.assertNotIn(self.outsider.name, users)
+		self.assertNotIn(self.admin.name, users)
+		member = next(row for row in rows if row.user == self.member.name)
+		self.assertEqual(member.discussions_count, 1)
+
+	def test_an_invited_guest_still_sees_the_whole_directory(self):
+		grant_guest_access(self.guest, self.general_space)
+		outsider_handle = handles_for([self.outsider.name])[self.outsider.name]
+		with switched_on(), self.as_user(self.guest):
+			names = {row.name for row in get_user_info()}
+		self.assertIn(outsider_handle, names)
 
 	def test_an_account_without_gameplan_access_cannot_read_the_directory(self):
 		user = create_user("unassigned@example.com", "Unassigned")

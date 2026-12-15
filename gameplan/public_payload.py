@@ -399,6 +399,30 @@ def public_profiles(handles) -> list[dict]:
 	]
 
 
+def is_public_only_guest(user) -> bool:
+	"""A guest who reaches Gameplan only through public Spaces: signed up, never invited.
+
+	They see the people whose posts they can read, and activity counted in public Spaces.
+	"""
+	import gameplan
+
+	return gameplan.is_guest(user) and not frappe.db.exists("GP Guest Access", {"user": user})
+
+
+def public_spaces_query():
+	Project = frappe.qb.DocType("GP Project")
+	return frappe.qb.from_(Project).select(Project.name).where(Project.is_anonymous_readable == 1)
+
+
+def public_discussions_query():
+	Discussion = frappe.qb.DocType("GP Discussion")
+	return (
+		frappe.qb.from_(Discussion)
+		.select(Discussion.name)
+		.where(Discussion.project.isin(public_spaces_query()))
+	)
+
+
 def public_authors(users) -> set:
 	"""Find accounts credited on public discussions, comments or polls in three queries."""
 	if not users:

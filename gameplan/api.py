@@ -11,6 +11,12 @@ from frappe.utils import cint, cstr, split_emails, validate_email_address
 
 import gameplan
 from gameplan.gameplan.doctype.gp_invitation.gp_invitation import get_invitation, grant_access
+from gameplan.public_payload import (
+	is_public_only_guest,
+	public_authors,
+	public_discussions_query,
+	public_spaces_query,
+)
 from gameplan.realtime import notify_notification_count_changed, unread_notification_count
 from gameplan.roles import GAMEPLAN_ROLES, has_app_access
 from gameplan.utils import validate_type
@@ -52,26 +58,39 @@ def get_user_info(user: str | None = None):
 		distinct=True,
 	).run(as_dict=1)
 
-	# Get discussion counts for last 3 months
+	# Someone who joined from the public site, and was never invited anywhere, sees the
+	# people whose posts they can read: the authors of public content, as on a forum.
+	# Staff who never post publicly stay out of their People list and @-mentions.
+	public_only = is_public_only_guest(frappe.session.user)
+	if public_only:
+		visible = public_authors({u.name for u in users}) | {frappe.session.user}
+		users = [u for u in users if u.name in visible]
+
+	# Posts in the last 3 months. A public-only guest sees counts from public Spaces only.
+	since = frappe.utils.add_months(frappe.utils.now(), -3)
+	user_names = [u.name for u in users] or [""]
 	Discussion = frappe.qb.DocType("GP Discussion")
-	discussion_counts = (
+	discussions = (
 		frappe.qb.from_(Discussion)
 		.select(Discussion.owner, Count(Discussion.name).as_("count"))
-		.where(Discussion.creation >= frappe.utils.add_months(frappe.utils.now(), -3))
-		.where(Discussion.owner.isin([u.name for u in users]))
-		.groupby(Discussion.owner)
-	).run(as_dict=1)
-	discussion_count_map = {d.owner: d.count for d in discussion_counts}
-
-	# Get comment counts for last 3 months
+		.where(Discussion.creation >= since)
+		.where(Discussion.owner.isin(user_names))
+	)
 	Comment = frappe.qb.DocType("GP Comment")
-	comment_counts = (
+	comments = (
 		frappe.qb.from_(Comment)
 		.select(Comment.owner, Count(Comment.name).as_("count"))
-		.where(Comment.creation >= frappe.utils.add_months(frappe.utils.now(), -3))
-		.where(Comment.owner.isin([u.name for u in users]))
-		.groupby(Comment.owner)
-	).run(as_dict=1)
+		.where(Comment.creation >= since)
+		.where(Comment.owner.isin(user_names))
+	)
+	if public_only:
+		discussions = discussions.where(Discussion.project.isin(public_spaces_query()))
+		comments = comments.where(Comment.reference_doctype == "GP Discussion").where(
+			Comment.reference_name.isin(public_discussions_query())
+		)
+	discussion_counts = discussions.groupby(Discussion.owner).run(as_dict=1)
+	discussion_count_map = {d.owner: d.count for d in discussion_counts}
+	comment_counts = comments.groupby(Comment.owner).run(as_dict=1)
 	comment_count_map = {c.owner: c.count for c in comment_counts}
 
 	roles = frappe.db.get_all(
