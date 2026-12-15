@@ -41,13 +41,6 @@
           <p v-else class="min-w-0 truncate">
             <span>{{ $user(post.by).full_name.trim() }}</span>
             <span v-if="showSpaceName">&nbsp;in {{ placeLabel }}</span>
-            <span
-              v-if="showSpaceName && spaceAudienceIcon"
-              :class="[
-                spaceAudienceIcon,
-                'ms-0.5 inline-block h-3 w-3 align-[-1px] text-ink-gray-6',
-              ]"
-            />
             <span>:&nbsp;{{ post.content }}</span>
           </p>
         </div>
@@ -120,10 +113,9 @@ import { ListRow, ListCell } from 'frappe-ui/list'
 import UserAvatarWithHover from './UserAvatarWithHover.vue'
 import PushPin from './icons/PushPin.vue'
 import { getCommunity } from '@/data/communities'
-import { getSpace, useSpace } from '@/data/spaces'
+import { getSpace } from '@/data/spaces'
 import { Discussion } from '@/data/discussions'
 import { fullTimestamp, relativeTimestamp } from '@/utils'
-import { audienceIcon } from '@/utils/visibility'
 import { isPublicVisitor } from '@/utils/publicAccess'
 import { useIsMobile } from '@/utils/useIsMobile'
 
@@ -190,10 +182,6 @@ const timestamp = computed(() => {
   return { at, tooltip: props.showCreatedAt ? `Started ${date}` : date }
 })
 
-const space = useSpace(() => props.discussion.project)
 const isMobile = useIsMobile()
 const placeFirst = computed(() => isPublicVisitor() && isMobile.value)
-const spaceAudienceIcon = computed(() =>
-  space.value ? audienceIcon(space.value.visibility) : null,
-)
 </script>

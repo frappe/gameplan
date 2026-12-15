@@ -299,7 +299,7 @@ import {
   PUBLIC_PAGE_SIZE,
 } from '@/utils/publicAccess'
 import PublicJoinPrompt from '@/components/Public/PublicJoinPrompt.vue'
-import { audienceIcon } from '@/utils/visibility'
+import { audienceBadge, VISIBILITY_PUBLIC } from '@/utils/visibility'
 
 interface Props {
   doctype: string
@@ -352,7 +352,7 @@ const props = withDefaults(defineProps<Props>(), {
 })
 
 // Replies here are readable by anyone on the internet, so the composer says so.
-const inPublicSpace = computed(() => audienceIcon(props.space?.visibility) === 'lucide-earth')
+const inPublicSpace = computed(() => audienceBadge(props.space?.visibility) === VISIBILITY_PUBLIC)
 
 const emit = defineEmits<{
   'composer-resize': []

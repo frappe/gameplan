@@ -57,22 +57,19 @@ export function visibilityIcon(value?: string | null) {
 }
 
 /**
- * The mark a space carries in lists and headers: a lock for Member Access, an earth for
- * Public while the site allows public reading. General, the default, carries none, and a
- * visitor who is not signed in sees no earth: everything they can open is public.
+ * The badge a space's header carries: Member Access, or Public while the site allows
+ * public reading. General, the default, carries none, and a visitor who is not signed in
+ * sees no Public badge: everything they can open is public. Lists carry no mark.
  */
-export function audienceIcon(value?: string | null): 'lucide-lock' | 'lucide-earth' | null {
+export function audienceBadge(
+  value?: string | null,
+): typeof VISIBILITY_PUBLIC | typeof VISIBILITY_MEMBER_ACCESS | null {
   const tier = visibilityTier(value)
-  if (tier === VISIBILITY_MEMBER_ACCESS) return 'lucide-lock'
+  if (tier === VISIBILITY_MEMBER_ACCESS) return VISIBILITY_MEMBER_ACCESS
   if (tier === VISIBILITY_PUBLIC && publicAccessEnabled() && !isAnonymousVisitor()) {
-    return 'lucide-earth'
+    return VISIBILITY_PUBLIC
   }
   return null
-}
-
-/** The tooltip for an `audienceIcon`. */
-export function audienceLabel(value?: string | null): string {
-  return audienceIcon(value) === 'lucide-earth' ? 'Public' : 'Member Access'
 }
 
 /** The community a space sits in, as far as describing the space's audience needs. */
@@ -91,7 +88,7 @@ export function visibilityDescription(
   community?: CommunityContext,
 ): string {
   if (tier === VISIBILITY_PUBLIC) {
-    return 'Anyone on the internet, no account needed. Search engines can list it.'
+    return 'Anyone on the internet, no account needed.'
   }
   if (tier === VISIBILITY_MEMBER_ACCESS) {
     return doctype === 'GP Team'
@@ -111,33 +108,29 @@ export function visibilityDescription(
 export function publicBlockedReason(community?: CommunityContext): string {
   if (!community || !isMemberAccess(community.visibility)) return ''
   const name = community.title || 'This Community'
-  return `${name} is a Member Access Community. Only Spaces in a General Community can be Public.`
+  return `${name} is Member Access, so its Spaces cannot be Public.`
 }
 
-// Creation forms lead with the default and keep the widest audience last.
-const FORM_ORDER: readonly Visibility[] = [
-  VISIBILITY_GENERAL,
-  VISIBILITY_MEMBER_ACCESS,
-  VISIBILITY_PUBLIC,
-]
-
 /**
- * The tiers a creation form offers. Only a Gameplan Admin may create a Public space; the
- * server refuses it from anyone else, and inside a Member Access community.
+ * The tiers a creation form offers, in the same order as the visibility dialog. Only a
+ * Gameplan Admin may create a Public space, so it is left out for anyone else, and shown
+ * disabled with the reason inside a Member Access community, where the server refuses it.
  */
 export function creatableVisibilityOptions(
   doctype: VisibilityDoctype,
   isAdmin: boolean,
   community?: CommunityContext,
 ) {
-  const tiers = tiersFor(doctype).filter(
-    (tier) => tier !== VISIBILITY_PUBLIC || (isAdmin && !publicBlockedReason(community)),
-  )
-  return FORM_ORDER.filter((tier) => tiers.includes(tier)).map((tier) => ({
-    label: tier,
-    value: tier,
-    description: visibilityDescription(doctype, tier, community),
-  }))
+  return tiersFor(doctype)
+    .filter((tier) => tier !== VISIBILITY_PUBLIC || isAdmin)
+    .map((tier) => {
+      const blocked = tier === VISIBILITY_PUBLIC ? publicBlockedReason(community) : ''
+      return {
+        value: tier,
+        disabled: Boolean(blocked),
+        description: blocked || visibilityDescription(doctype, tier, community),
+      }
+    })
 }
 
 export function matchesVisibility(record: VisibleRecord, filter: VisibilityFilter) {

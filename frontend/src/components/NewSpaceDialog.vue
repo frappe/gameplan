@@ -32,26 +32,24 @@
           />
         </div>
       </div>
-      <div class="flex items-center space-x-2">
-        <div class="w-7 h-7"></div>
-        <div class="w-full">
-          <FormControl
-            type="select"
-            label="Visibility"
-            :options="visibilityOptions"
-            :description="selectedVisibilityDescription"
-            v-model="newSpace.doc.visibility"
-          />
-          <Alert
-            v-if="newSpace.doc.visibility === VISIBILITY_PUBLIC && publicAccessEnabled()"
-            class="mt-3"
-            theme="amber"
-            title="This will be public"
-            description="Anyone on the internet will be able to read this Space and everything posted in it, without signing in. Search engines can list it."
-          />
-        </div>
-      </div>
     </div>
+    <RadioGroup v-model="newSpace.doc.visibility" class="mt-4" label="Who can read" padded>
+      <Radio
+        v-for="option in visibilityOptions"
+        :key="option.value"
+        :value="option.value"
+        :label="option.value"
+        :description="option.description"
+        :disabled="option.disabled"
+      />
+    </RadioGroup>
+    <Alert
+      v-if="newSpace.doc.visibility === VISIBILITY_PUBLIC && publicAccessEnabled()"
+      class="mt-3"
+      theme="amber"
+      title="This will be public"
+      description="Anyone on the internet will be able to read this Space and everything posted in it, without signing in. Search engines can list it."
+    />
     <div class="mt-4">
       <ErrorMessage :message="newSpace.error" />
     </div>
@@ -69,7 +67,8 @@ import {
   Alert,
   Dialog,
   ErrorMessage,
-  FormControl,
+  Radio,
+  RadioGroup,
   TextInput,
   Combobox,
   type ComboboxOption,
@@ -113,12 +112,8 @@ const visibilityOptions = computed(() =>
     getCommunity(props.lockedCommunityId || selectedCommunity.value || ''),
   ),
 )
-const selectedVisibilityDescription = computed(
-  () =>
-    visibilityOptions.value.find((option) => option.value === newSpace.doc.visibility)?.description,
-)
 watch(visibilityOptions, (options) => {
-  if (!options.some((option) => option.value === newSpace.doc.visibility)) {
+  if (!options.some((o) => o.value === newSpace.doc.visibility && !o.disabled)) {
     newSpace.doc.visibility = VISIBILITY_GENERAL
   }
 })

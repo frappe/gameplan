@@ -11,13 +11,15 @@
         autofocus
         @keydown.enter.prevent="submit"
       />
-      <FormControl
-        v-model="visibility"
-        type="select"
-        label="Visibility"
-        :options="visibilityOptions"
-        :description="selectedVisibilityDescription"
-      />
+      <RadioGroup v-model="visibility" label="Who can read" padded>
+        <Radio
+          v-for="option in visibilityOptions"
+          :key="option.value"
+          :value="option.value"
+          :label="option.value"
+          :description="option.description"
+        />
+      </RadioGroup>
       <ErrorMessage :message="communities.insert.error" />
     </div>
 
@@ -39,7 +41,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Button, Dialog, ErrorMessage, FormControl, TextInput } from 'frappe-ui'
+import { Button, Dialog, ErrorMessage, Radio, RadioGroup, TextInput } from 'frappe-ui'
 import { communities } from '@/data/communities'
 import type { GPTeam } from '@/types/doctypes'
 import { isGameplanAdmin } from '@/data/users'
@@ -56,9 +58,6 @@ const emit = defineEmits<{
 const title = ref('')
 const visibility = ref<CommunityVisibility>(VISIBILITY_GENERAL)
 const visibilityOptions = computed(() => creatableVisibilityOptions('GP Team', isGameplanAdmin()))
-const selectedVisibilityDescription = computed(
-  () => visibilityOptions.value.find((option) => option.value === visibility.value)?.description,
-)
 
 const canSubmit = computed(() => Boolean(title.value.trim()) && !communities.insert.loading)
 

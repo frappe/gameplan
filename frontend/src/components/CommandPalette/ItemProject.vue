@@ -15,10 +15,6 @@
     <span class="min-w-0 flex-1 truncate font-medium text-ink-gray-7">
       {{ item.title }}&nbsp;
     </span>
-    <span
-      v-if="audienceIcon(space.visibility)"
-      :class="[audienceIcon(space.visibility), 'ms-0.5 size-3 shrink-0 text-ink-gray-6']"
-    />
   </div>
 </template>
 <script setup lang="ts">
@@ -26,7 +22,6 @@ import { useSpace } from '@/data/spaces'
 import { useCommunity } from '@/data/communities'
 import SpaceIcon from '@/components/SpaceIcon.vue'
 import type { CommandPaletteItem } from './registry'
-import { audienceIcon } from '@/utils/visibility'
 
 const props = defineProps<{
   item: CommandPaletteItem

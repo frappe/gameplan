@@ -1,13 +1,15 @@
 <template>
   <div>
     <!-- A page with a parent keeps its phone header, so the up button still leads out. -->
-    <PageHeaderMobile v-if="upTo" class="sm:hidden" :title="title">
+    <PageHeaderMobile v-if="upTo" class="sm:hidden" :title="shownTitle">
       <template #prefix>
         <PageHeaderUpButton :to="upTo" />
       </template>
     </PageHeaderMobile>
     <PageHeader :class="{ 'hidden sm:flex': upTo }">
-      <slot name="breadcrumbs">
+      <!-- The caller's trail says "Not found", which a visitor must not be told. -->
+      <Breadcrumbs v-if="anonymous" :items="[{ label: shownTitle }]" />
+      <slot v-else name="breadcrumbs">
         <Breadcrumbs :items="[{ label: 'Not found' }]" />
       </slot>
     </PageHeader>
@@ -17,8 +19,8 @@
       <EmptyStateBox
         v-if="anonymous"
         icon="lucide-link-2-off"
-        title="This page is not public"
-        description="It may have moved, or you may need to log in to see it."
+        :title="shownTitle"
+        description="The link may be wrong, or you may need to log in to see this page."
       >
         <div class="mt-4 flex justify-center gap-2">
           <Button variant="solid" label="Log in" :href="loginUrl()" />
@@ -65,5 +67,7 @@ defineSlots<{
 
 const homeRoute = computed(() => getHomeRoute())
 
-usePageMeta(() => ({ title: anonymous ? 'Not public' : props.title }))
+const shownTitle = computed(() => (anonymous ? 'Page unavailable' : props.title))
+
+usePageMeta(() => ({ title: shownTitle.value }))
 </script>

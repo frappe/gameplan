@@ -181,7 +181,7 @@ const impactLines = computed(() => {
     // who can see it, so say who can and how much is exposed.
     const lines = [
       'Anyone on the internet will be able to find and read it without signing in, including search engines.',
-      'Anyone can sign up from the public site and reply, with limits on new accounts.',
+      'Anyone can sign up and reply, with limits on new accounts.',
     ]
     if (i.discussions_made_public) {
       lines.push(
