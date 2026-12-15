@@ -25,8 +25,9 @@ from gameplan.tests.fixtures import (
 )
 from gameplan.tests.fixtures import public_access as switched
 from gameplan.visibility import (
-	VISIBILITY_ANONYMOUS,
+	VISIBILITY_GENERAL,
 	VISIBILITY_MEMBER_ACCESS,
+	VISIBILITY_PUBLIC,
 )
 
 ANONYMOUS = "Guest"
@@ -35,9 +36,9 @@ ANONYMOUS = "Guest"
 class TestPublicRead(GameplanTestCase):
 	def setUp(self):
 		super().setUp()
-		self.public_community = create_community("Public Read Community", visibility=VISIBILITY_ANONYMOUS)
+		self.public_community = create_community("Public Read Community", visibility=VISIBILITY_GENERAL)
 		self.public_space = create_space(
-			"Public Read Space", self.public_community, visibility=VISIBILITY_ANONYMOUS
+			"Public Read Space", self.public_community, visibility=VISIBILITY_PUBLIC
 		)
 		self.general_space = create_space("Public Read General Space", self.public_community)
 		self.private_space = create_space(

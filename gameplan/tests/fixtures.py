@@ -15,8 +15,11 @@ from frappe.model.document import Document
 
 from gameplan.public_access import PUBLIC_ACCESS_CONFIG_KEY
 from gameplan.visibility import (
+	COMMUNITY_TIERS,
+	SPACE_TIERS,
 	VISIBILITY_GENERAL,
-	VISIBILITY_TIERS,
+	VISIBILITY_MEMBER_ACCESS,
+	VISIBILITY_PUBLIC,
 )
 
 
@@ -79,13 +82,18 @@ def create_space(title, community, *, visibility=VISIBILITY_GENERAL, members=())
 
 
 def create_visibility_matrix(title, *, community_members=(), space_members=()):
-	"""Create all nine community/space tier pairs without assuming their permissions."""
+	"""Create every allowed community/space tier pair without assuming their permissions.
+
+	A Public space cannot sit in a Member Access community, so that pair is left out.
+	"""
 	spaces = {}
-	for community_tier in VISIBILITY_TIERS:
+	for community_tier in COMMUNITY_TIERS:
 		community = create_community(
 			f"{title} {community_tier} Community", visibility=community_tier, members=community_members
 		)
-		for space_tier in VISIBILITY_TIERS:
+		for space_tier in SPACE_TIERS:
+			if not is_allowed_pair(community_tier, space_tier):
+				continue
 			spaces[(community_tier, space_tier)] = create_space(
 				f"{title} {community_tier}/{space_tier}",
 				community,
@@ -93,6 +101,10 @@ def create_visibility_matrix(title, *, community_members=(), space_members=()):
 				members=space_members,
 			)
 	return spaces
+
+
+def is_allowed_pair(community_tier, space_tier):
+	return not (community_tier == VISIBILITY_MEMBER_ACCESS and space_tier == VISIBILITY_PUBLIC)
 
 
 def public_access(on=True):

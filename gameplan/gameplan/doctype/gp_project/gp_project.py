@@ -24,7 +24,11 @@ from gameplan.permissions import (
 )
 from gameplan.public_payload import for_viewer
 from gameplan.utils.document import with_stored_document
-from gameplan.visibility import is_anonymous_eligible_space, require_admin_to_publish
+from gameplan.visibility import (
+	check_public_space_placement,
+	is_anonymous_eligible_space,
+	require_admin_to_publish,
+)
 
 DEFAULT_SPACE_ICON = "lucide-hash"
 PROJECT_TEAM_DOCTYPES = [
@@ -69,6 +73,7 @@ class GPProject(HasVisibility, ManageMembersMixin, Archivable, Document):
 
 	def validate(self):
 		self.check_visibility_change_allowed()
+		check_public_space_placement(self)
 		# Covers both a new Space and a move. Creating a Space checks only the role, and
 		# any member of a private Space may manage it, so the Community needs its own check.
 		if (

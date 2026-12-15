@@ -21,8 +21,9 @@ from gameplan.tests.fixtures import create_community, create_discussion, create_
 from gameplan.tests.fixtures import public_access as switched
 from gameplan.tests.permissions.test_anonymous_access import GUEST_REACHABLE_ENDPOINTS
 from gameplan.visibility import (
-	VISIBILITY_ANONYMOUS,
+	VISIBILITY_GENERAL,
 	VISIBILITY_MEMBER_ACCESS,
+	VISIBILITY_PUBLIC,
 )
 from gameplan.www.robots import gameplan_robots_rules
 
@@ -105,8 +106,8 @@ class TestRateLimits(GameplanTestCase):
 class TestRobots(GameplanTestCase):
 	def setUp(self):
 		super().setUp()
-		community = create_community("Robots Community", visibility=VISIBILITY_ANONYMOUS)
-		self.public_space = create_space("Robots Public", community, visibility=VISIBILITY_ANONYMOUS)
+		community = create_community("Robots Community", visibility=VISIBILITY_GENERAL)
+		self.public_space = create_space("Robots Public", community, visibility=VISIBILITY_PUBLIC)
 		self.general_space = create_space("Robots General", community)
 		self.allow = f"Allow: /g/community/{community.name}/space/{self.public_space.name}/"
 
@@ -122,7 +123,7 @@ class TestRobots(GameplanTestCase):
 		with switched(False):
 			self.assertNotIn("Allow:", gameplan_robots_rules())
 
-	def test_a_space_leaving_anonymous_leaves_robots_txt(self):
+	def test_a_space_leaving_public_leaves_robots_txt(self):
 		self.public_space.set_visibility(VISIBILITY_MEMBER_ACCESS)
 		with switched():
 			self.assertNotIn(self.allow, gameplan_robots_rules())
@@ -139,8 +140,8 @@ class TestRobots(GameplanTestCase):
 class TestAudit(GameplanTestCase):
 	def setUp(self):
 		super().setUp()
-		community = create_community("Audit Community", visibility=VISIBILITY_ANONYMOUS)
-		self.public_space = create_space("Audit Public", community, visibility=VISIBILITY_ANONYMOUS)
+		community = create_community("Audit Community", visibility=VISIBILITY_GENERAL)
+		self.public_space = create_space("Audit Public", community, visibility=VISIBILITY_PUBLIC)
 		self.general_space = create_space("Audit General", community)
 		create_discussion("Audit Discussion", self.public_space)
 

@@ -10,10 +10,10 @@ from gameplan.realtime import notify_unread_counts_changed
 from gameplan.roles import GAMEPLAN_ROLES
 from gameplan.utils.document import with_stored_document
 from gameplan.visibility import (
-	VISIBILITY_ANONYMOUS,
 	VISIBILITY_GENERAL,
-	VISIBILITY_TIERS,
+	VISIBILITY_PUBLIC,
 	refresh_anonymous_readable,
+	tiers_for,
 	visibility_tier,
 )
 
@@ -34,11 +34,11 @@ class HasVisibility:
 			self.visibility = VISIBILITY_GENERAL
 
 	def check_visibility_change_allowed(self):
-		"""Require a global admin for tier changes and Anonymous inserts on every save route."""
+		"""Require a global admin for tier changes and Public inserts on every save route."""
 		if is_global_admin(frappe.session.user):
 			return
 		if self.is_new():
-			if visibility_tier(self.visibility) == VISIBILITY_ANONYMOUS:
+			if visibility_tier(self.visibility) == VISIBILITY_PUBLIC:
 				frappe.throw(
 					_("Only Gameplan Admins can make something readable without signing in"),
 					frappe.PermissionError,
@@ -82,7 +82,7 @@ class HasVisibility:
 	@with_stored_document
 	def set_visibility(self, visibility: str):
 		"""Change the tier through the same audited save used by Desk and REST."""
-		validate_visibility_action(visibility)
+		validate_visibility_action(self.doctype, visibility)
 		self.visibility = visibility
 		self.save()
 
@@ -90,7 +90,7 @@ class HasVisibility:
 	@with_stored_document
 	def get_visibility_change_impact(self, visibility: str):
 		"""Preview the actual reader rules inside a savepoint, then roll back the change."""
-		validate_visibility_action(visibility)
+		validate_visibility_action(self.doctype, visibility)
 
 		users = gameplan_users()
 		spaces = self.get_affected_space_names()
@@ -121,15 +121,15 @@ class HasVisibility:
 			# Readable without signing in once the public access switch is on.
 			"discussions_made_public": count_discussions(public_after - public_before),
 			"discussions_no_longer_public": count_discussions(public_before - public_after),
-			"leaving_anonymous": self.visibility == VISIBILITY_ANONYMOUS
-			and visibility != VISIBILITY_ANONYMOUS,
+			# Some space that was readable without signing in stops being so.
+			"leaving_public": bool(public_before - public_after),
 		}
 
 
-def validate_visibility_action(visibility):
+def validate_visibility_action(doctype, visibility):
 	if not is_global_admin(frappe.session.user):
 		frappe.throw(_("Only Gameplan Admins can change visibility"), frappe.PermissionError)
-	if visibility not in VISIBILITY_TIERS:
+	if visibility not in tiers_for(doctype):
 		frappe.throw(_("Unknown visibility: {0}").format(visibility))
 
 

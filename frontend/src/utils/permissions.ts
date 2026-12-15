@@ -1,7 +1,7 @@
 import type { Community } from '@/data/communities'
 import { getCommunity } from '@/data/communities'
 import type { Space } from '@/data/spaces'
-import { isMemberAccess, VISIBILITY_ANONYMOUS } from '@/utils/visibility'
+import { isMemberAccess, VISIBILITY_GENERAL, VISIBILITY_PUBLIC } from '@/utils/visibility'
 
 type PermissionUser = {
   name?: string | null
@@ -37,10 +37,10 @@ export function isAnonymousEligibleSpace(space: Space | null | undefined) {
   return Boolean(
     space &&
     !space.archived_at &&
-    space.visibility === VISIBILITY_ANONYMOUS &&
+    space.visibility === VISIBILITY_PUBLIC &&
     community &&
     !community.archived_at &&
-    community.visibility === VISIBILITY_ANONYMOUS,
+    community.visibility === VISIBILITY_GENERAL,
   )
 }
 

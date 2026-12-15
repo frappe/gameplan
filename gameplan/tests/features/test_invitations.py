@@ -31,9 +31,9 @@ from gameplan.tests.fixtures import (
 	create_user,
 )
 from gameplan.visibility import (
-	VISIBILITY_ANONYMOUS,
 	VISIBILITY_GENERAL,
 	VISIBILITY_MEMBER_ACCESS,
+	VISIBILITY_PUBLIC,
 )
 
 
@@ -148,13 +148,14 @@ class TestInvitationCreation(InvitationTestCase):
 			frappe.db.exists("GP Guest Access", {"user": "oauth-guest@example.com", "project": space.name})
 		)
 
-	def test_a_directly_granted_member_joins_general_and_anonymous_communities(self):
+	def test_a_directly_granted_member_joins_general_communities_with_or_without_public_spaces(self):
 		"""The direct path runs through accept(), so it inherits the join for free."""
 		create_user("oauth-joiner@example.com", "Oauth Joiner")
 		communities = [
-			create_community(f"Direct Join {tier} Community", visibility=tier)
-			for tier in (VISIBILITY_GENERAL, VISIBILITY_ANONYMOUS)
+			create_community(f"Direct Join {label} Community", visibility=VISIBILITY_GENERAL)
+			for label in ("Plain", "Public")
 		]
+		create_space("Direct Join Public Space", communities[1], visibility=VISIBILITY_PUBLIC)
 
 		_invite_by_email("oauth-joiner@example.com", role="Gameplan Member")
 
@@ -311,7 +312,7 @@ class TestInvitationAccept(InvitationTestCase):
 		Membership does not gate either open tier. It decides what the sidebar lists.
 		"""
 		first = create_community("General One", visibility=VISIBILITY_GENERAL)
-		second = create_community("Anonymous One", visibility=VISIBILITY_ANONYMOUS)
+		second = create_community("Anonymous One", visibility=VISIBILITY_GENERAL)
 		invitation = self.make_invitation("joiner@example.com")
 
 		invitation.accept()

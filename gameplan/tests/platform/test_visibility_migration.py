@@ -12,9 +12,9 @@ from gameplan.patches.backfill_visibility_from_is_private import execute as back
 from gameplan.tests.base import GameplanTestCase
 from gameplan.tests.fixtures import create_community, create_space
 from gameplan.visibility import (
-	VISIBILITY_ANONYMOUS,
 	VISIBILITY_GENERAL,
 	VISIBILITY_MEMBER_ACCESS,
+	VISIBILITY_PUBLIC,
 	VISIBILITY_TIERS,
 )
 
@@ -34,7 +34,7 @@ def find_visibility_backfill_mismatches() -> list[str]:
 		for row in rows:
 			if row.visibility not in VISIBILITY_TIERS:
 				mismatches.append(f"{doctype} {row.name}: visibility is {row.visibility!r}")
-			elif row.visibility == VISIBILITY_ANONYMOUS:
+			elif row.visibility == VISIBILITY_PUBLIC:
 				mismatches.append(f"{doctype} {row.name}: backfilled to Anonymous")
 			elif (row.visibility == VISIBILITY_MEMBER_ACCESS) != bool(cint(row.is_private)):
 				mismatches.append(
@@ -80,7 +80,7 @@ class TestVisibilityBackfill(GameplanTestCase):
 		backfill_visibility()
 
 		for doctype in ("GP Team", "GP Project"):
-			self.assertFalse(frappe.db.exists(doctype, {"visibility": VISIBILITY_ANONYMOUS}), doctype)
+			self.assertFalse(frappe.db.exists(doctype, {"visibility": VISIBILITY_PUBLIC}), doctype)
 
 	def test_verification_passes_after_the_backfill(self):
 		self.assertTrue(find_visibility_backfill_mismatches())
@@ -93,7 +93,7 @@ class TestVisibilityBackfill(GameplanTestCase):
 		backfill_visibility()
 		set_raw(self.open_community, visibility=None)
 		set_raw(self.closed_community, visibility=VISIBILITY_GENERAL)
-		set_raw(self.open_space, visibility=VISIBILITY_ANONYMOUS)
+		set_raw(self.open_space, visibility=VISIBILITY_PUBLIC)
 
 		mismatches = find_visibility_backfill_mismatches()
 
@@ -248,6 +248,7 @@ LEGACY_PRIVACY_REFERENCES = {
 	"gameplan/tests/platform/test_attachments.py": 2,
 	"gameplan/tests/features/test_drafts.py": 1,
 	"gameplan/tests/permissions/test_public_file.py": 4,
+	"gameplan/tests/features/test_offline_downloads.py": 5,
 	"gameplan/tests/platform/test_profile_image_ownership.py": 4,
 }
 SOURCE_SUFFIXES = {".py", ".ts", ".vue", ".js", ".json", ".jsonl"}

@@ -24,10 +24,7 @@ from datetime import datetime, timedelta
 import frappe
 from frappe.utils import add_days, getdate, now_datetime
 
-from gameplan.visibility import (
-	VISIBILITY_GENERAL,
-	VISIBILITY_TIERS,
-)
+from gameplan.visibility import VISIBILITY_GENERAL, tiers_for
 
 MAYA_EMAIL = "maya@moonhollow.studio"
 DEMO_EMAIL_DOMAIN = "@moonhollow.studio"
@@ -139,7 +136,8 @@ class Seeder:
 			if event_type in {"community", "space"}:
 				if "is_private" in event:
 					problems.append(f"line {number}: use visibility instead of is_private")
-				if event.get("visibility", VISIBILITY_GENERAL) not in VISIBILITY_TIERS:
+				doctype = "GP Team" if event_type == "community" else "GP Project"
+				if event.get("visibility", VISIBILITY_GENERAL) not in tiers_for(doctype):
 					problems.append(f"line {number}: invalid visibility tier")
 
 			problems.extend(

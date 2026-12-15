@@ -115,8 +115,8 @@ class TestAudienceScaling(GameplanTestCase):
 		from gameplan.tests.fixtures import create_task
 
 		with patch.dict(frappe.conf, gameplan_public_access_enabled=1, gameplan_demo_enabled=0):
-			community = create_community("Public task", visibility="Anonymous")
-			space = create_space("Public task Space", community, visibility="Anonymous")
+			community = create_community("Public task", visibility="General")
+			space = create_space("Public task Space", community, visibility="Public")
 			task = create_task("Private task", space, owner=self.member)
 			reply = frappe.get_doc(
 				doctype="GP Comment",

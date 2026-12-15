@@ -9,9 +9,14 @@ describe('Public access regression checks', () => {
   })
 
   function openVisibility() {
-    cy.request('POST', `/api/v2/document/GP Team/${ids.community}/method/set_visibility`, {
-      visibility: 'General',
-    })
+    cy.viewport(1280, 800)
+    cy.visit(`/g/community/${ids.community}/space/${ids.general_space}/discussions`)
+    cy.selectDropdownOption('Space actions', 'Visibility')
+    cy.scope('dialog').find('button[aria-label="Change visibility"]').click()
+    cy.contains('[role="dialog"]', 'Visibility of General').should('be.visible')
+  }
+
+  function openCommunityVisibility() {
     cy.visit('/g/settings/communities')
     cy.iconButton('Open Source Community Options').click()
     cy.contains('[role="menuitem"]', 'Visibility').click()
@@ -21,15 +26,15 @@ describe('Public access regression checks', () => {
   it('ignores an earlier preview while the public exposure preview is pending', () => {
     openVisibility()
     cy.intercept('POST', '**/method/get_visibility_change_impact', (req) => {
-      const anonymous = req.body.visibility === 'Anonymous'
-      req.alias = anonymous ? 'publicImpact' : 'oldImpact'
+      const toPublic = req.body.visibility === 'Public'
+      req.alias = toPublic ? 'publicImpact' : 'oldImpact'
       req.reply({
-        delay: anonymous ? 1200 : 200,
-        body: { data: { discussions_made_public: anonymous ? 25 : 0 } },
+        delay: toPublic ? 1200 : 200,
+        body: { data: { discussions_made_public: toPublic ? 25 : 0 } },
       })
     })
     cy.contains('[role="radio"]', 'Member Access').click()
-    cy.contains('[role="radio"]', 'Anonymous').click()
+    cy.contains('[role="radio"]', 'Public').click()
     cy.wait('@oldImpact')
     cy.contains('button', 'Change visibility').should('be.disabled')
     cy.wait('@publicImpact')
@@ -43,36 +48,38 @@ describe('Public access regression checks', () => {
       statusCode: 500,
       body: { exception: 'Could not preview visibility' },
     }).as('failedImpact')
-    cy.contains('[role="radio"]', 'Anonymous').focus().type(' ')
+    cy.contains('[role="radio"]', 'Public').focus().type(' ')
     cy.wait('@failedImpact')
     cy.contains('button', 'Change visibility').should('be.disabled')
     cy.intercept('POST', '**/method/get_visibility_change_impact', {
       body: { data: { discussions_made_public: 1 } },
     }).as('retryImpact')
-    cy.contains('[role="radio"]', 'Anonymous').click()
+    cy.contains('[role="radio"]', 'Public').click()
     cy.wait('@retryImpact')
     cy.contains('1 discussion becomes readable by anyone on the web').should('be.visible')
     cy.contains('button', 'Change visibility').should('not.be.disabled')
   })
 
-  it('warns that publishing a community exposes its existing Anonymous spaces', () => {
-    openVisibility()
-    cy.contains('[role="radio"]', 'Anonymous').click()
-    cy.contains('1 discussion becomes readable by anyone on the web').should('be.visible')
-    cy.contains('No space inside becomes public from this').should('not.exist')
+  it('offers no Public tier for a community, and refuses closing one with a Public space', () => {
+    openCommunityVisibility()
+    cy.get('[role="dialog"] [role="radio"]').should('have.length', 2)
+    cy.contains('[role="dialog"] [role="radio"]', 'Public').should('not.exist')
+    cy.contains('[role="radio"]', 'Member Access').click()
+    cy.contains('[role="dialog"] button', 'Change visibility').click()
+    cy.contains('[role="dialog"]', 'Make these Spaces General or Member Access first: Announcements')
   })
 
-  it('shows matching counts and separate Anonymous filters for communities and spaces', () => {
+  it('shows matching counts and tier filters for communities and spaces', () => {
     cy.visit('/g/settings/communities')
     cy.contains('button[role="combobox"]', 'All (1)').click()
-    cy.contains('[role="option"]', 'General (0)').should('be.visible')
-    cy.contains('[role="option"]', 'Anonymous (1)').click()
+    cy.contains('[role="option"]', 'Public').should('not.exist')
+    cy.contains('[role="option"]', 'General (1)').click()
     cy.iconButton('Open Source Community Options').should('be.visible')
     cy.visit(`/g/settings/communities/${ids.community}/spaces`)
     cy.contains('button[role="combobox"]', 'All (3)').click()
     cy.contains('[role="option"]', 'General (1)').should('be.visible')
     cy.contains('[role="option"]', 'Member Access (1)').should('be.visible')
-    cy.contains('[role="option"]', 'Anonymous (1)').click()
+    cy.contains('[role="option"]', 'Public (1)').click()
     cy.get('input[aria-label="Space title"]')
       .should('have.length', 1)
       .and('have.value', 'Announcements')

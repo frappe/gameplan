@@ -31,7 +31,8 @@ import type { Community } from '@/data/communities'
 import type { GPTeam } from '@/types/doctypes'
 import MergeCommunityDialog from './MergeCommunityDialog.vue'
 import VisibilityDialog from '@/components/VisibilityDialog.vue'
-import { VISIBILITY_ANONYMOUS } from '@/utils/visibility'
+import { spaces } from '@/data/spaces'
+import { VISIBILITY_PUBLIC } from '@/utils/visibility'
 
 const props = defineProps<{
   community: Community
@@ -45,6 +46,12 @@ const emit = defineEmits<{
 const teams = useDoctype<GPTeam>('GP Team')
 const showMergeDialog = ref(false)
 const showVisibilityDialog = ref(false)
+// Unarchiving a community with Public spaces publishes them again: only admins may.
+const hasPublicSpaces = computed(() =>
+  (spaces.data || []).some(
+    (space) => space.team === props.community.name && space.visibility === VISIBILITY_PUBLIC,
+  ),
+)
 
 const options = computed(() => [
   {
@@ -74,8 +81,7 @@ const options = computed(() => [
     icon: 'lucide-archive-restore',
     onClick: () => updateArchiveState('unarchive'),
     condition: () =>
-      Boolean(props.community.archived_at) &&
-      (isGameplanAdmin() || props.community.visibility !== VISIBILITY_ANONYMOUS),
+      Boolean(props.community.archived_at) && (isGameplanAdmin() || !hasPublicSpaces.value),
   },
   {
     label: 'Archive',

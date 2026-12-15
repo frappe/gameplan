@@ -218,7 +218,7 @@ describe('Changing a tier', () => {
     cy.intercept('POST', '**/set_visibility').as('setVisibility')
 
     openVisibilityDialog(ids.general_space as string)
-    tiers().contains('Anonymous').click()
+    tiers().contains('Public').click()
     cy.wait('@impact').its('response.statusCode').should('eq', 200)
     // The Gameplan Guest is the one person who could not read a General space before.
     cy.scope('dialog').should('contain.text', '1 person will be able to read it.')

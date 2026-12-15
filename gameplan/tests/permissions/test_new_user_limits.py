@@ -25,7 +25,7 @@ from gameplan.tests.fixtures import (
 	create_space,
 	grant_guest_access,
 )
-from gameplan.visibility import VISIBILITY_ANONYMOUS
+from gameplan.visibility import VISIBILITY_GENERAL, VISIBILITY_PUBLIC
 
 IMAGE = '<img src="/files/a.png">'
 EMOJI = '<img data-emoji="" src="/files/party.png" alt="party">'
@@ -39,9 +39,9 @@ class NewUserLimitsTestCase(GameplanTestCase):
 	def setUp(self):
 		super().setUp()
 		self.enterContext(patch.dict(frappe.conf, {PUBLIC_ACCESS_CONFIG_KEY: 1}))
-		community = create_community("Limits Community", visibility=VISIBILITY_ANONYMOUS)
-		self.public_space = create_space("Limits Public", community, visibility=VISIBILITY_ANONYMOUS)
-		self.invited_space = create_space("Limits Invited", community, visibility=VISIBILITY_ANONYMOUS)
+		community = create_community("Limits Community", visibility=VISIBILITY_GENERAL)
+		self.public_space = create_space("Limits Public", community, visibility=VISIBILITY_PUBLIC)
+		self.invited_space = create_space("Limits Invited", community, visibility=VISIBILITY_PUBLIC)
 		grant_guest_access(self.guest, self.invited_space)
 		self.thread = create_discussion("Limits Thread", self.public_space, owner=self.member)
 		self.account_age(hours=1)

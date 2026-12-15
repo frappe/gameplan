@@ -43,8 +43,9 @@ from gameplan.tests.fixtures import (
 from gameplan.tests.fixtures import public_access as switched_on
 from gameplan.tests.permissions.test_anonymous_access import ANONYMOUS_READABLE_DOCTYPES
 from gameplan.visibility import (
-	VISIBILITY_ANONYMOUS,
+	VISIBILITY_GENERAL,
 	VISIBILITY_MEMBER_ACCESS,
+	VISIBILITY_PUBLIC,
 )
 
 ANONYMOUS = "Guest"
@@ -70,10 +71,10 @@ class PublicContentTestCase(GameplanTestCase):
 	def setUp(self):
 		super().setUp()
 		self.community = create_community(
-			"Payload Community", visibility=VISIBILITY_ANONYMOUS, members=[self.member, self.second_member]
+			"Payload Community", visibility=VISIBILITY_GENERAL, members=[self.member, self.second_member]
 		)
 		self.space = create_space(
-			"Payload Space", self.community, visibility=VISIBILITY_ANONYMOUS, members=[self.member]
+			"Payload Space", self.community, visibility=VISIBILITY_PUBLIC, members=[self.member]
 		)
 		self.general_space = create_space("Payload General Space", self.community)
 		self.member_handle = handles_for([self.member.name])[self.member.name]
@@ -562,7 +563,7 @@ class TestPublicProfiles(PublicContentTestCase):
 	def test_nothing_while_switched_off(self):
 		self.assertEqual(self.profiles([self.member_handle], on=False), [])
 
-	def test_a_space_leaving_anonymous_takes_its_authors_with_it(self):
+	def test_a_space_leaving_public_takes_its_authors_with_it(self):
 		self.space.reload()
 		self.space.set_visibility(VISIBILITY_MEMBER_ACCESS)
 		self.assertEqual(self.profiles([self.member_handle]), [])

@@ -14,10 +14,12 @@ from gameplan.demo.demo import FIXTURE_DIR
 from gameplan.demo.seeder import Seeder
 from gameplan.permissions import can_manage_community, can_manage_space, can_view_community, can_view_space
 from gameplan.tests.base import GameplanTestCase
+from gameplan.tests.fixtures import is_allowed_pair
 from gameplan.visibility import (
-	VISIBILITY_ANONYMOUS,
+	COMMUNITY_TIERS,
+	SPACE_TIERS,
 	VISIBILITY_GENERAL,
-	VISIBILITY_TIERS,
+	VISIBILITY_PUBLIC,
 	find_anonymous_readable_drift,
 )
 
@@ -36,7 +38,7 @@ class TestDemoPermissions(GameplanTestCase):
 		self.seeder._apply_deferred_archives()
 		self.addCleanup(frappe.db.rollback)
 
-	def test_all_nine_active_community_and_space_tier_combinations_exist(self):
+	def test_every_allowed_active_community_and_space_tier_combination_exists(self):
 		combinations = set()
 		for event in self.events:
 			if event["type"] != "space":
@@ -45,9 +47,10 @@ class TestDemoPermissions(GameplanTestCase):
 			community = frappe.get_doc("GP Team", space.team)
 			if not space.archived_at and not community.archived_at:
 				combinations.add((community.visibility, space.visibility))
-		self.assertEqual(combinations, set(product(VISIBILITY_TIERS, repeat=2)))
+		allowed = {pair for pair in product(COMMUNITY_TIERS, SPACE_TIERS) if is_allowed_pair(*pair)}
+		self.assertEqual(combinations, allowed)
 
-	def test_logged_out_access_requires_both_tiers_and_no_archive(self):
+	def test_logged_out_access_requires_a_public_space_in_a_general_community_and_no_archive(self):
 		with patch.dict(frappe.conf, gameplan_public_access_enabled=1, gameplan_demo_enabled=0):
 			for event in self.events:
 				if event["type"] != "space":
@@ -55,7 +58,8 @@ class TestDemoPermissions(GameplanTestCase):
 				space = self.space(event["id"])
 				community = frappe.get_doc("GP Team", space.team)
 				expected = (
-					space.visibility == community.visibility == VISIBILITY_ANONYMOUS
+					space.visibility == VISIBILITY_PUBLIC
+					and community.visibility == VISIBILITY_GENERAL
 					and not space.archived_at
 					and not community.archived_at
 				)
@@ -149,16 +153,17 @@ class TestDemoPermissions(GameplanTestCase):
 		with patch.dict(frappe.conf, gameplan_public_access_enabled=1, gameplan_demo_enabled=0):
 			space = self.space("game-design")
 			self.assertTrue(can_view_space("Guest", space))
-			space.move_to_team("studio")
-			self.assertFalse(can_view_space("Guest", space))
-			space.move_to_team("common-room")
-			self.assertTrue(can_view_space("Guest", space))
-			community = frappe.get_doc("GP Team", "common-room")
-			community.visibility = VISIBILITY_GENERAL
-			community.save()
+			with self.assertRaises(frappe.ValidationError):
+				space.move_to_team("studio")
+			self.assertTrue(can_view_space("Guest", self.space("game-design")))
+			space = self.space("game-design")
+			space.visibility = VISIBILITY_GENERAL
+			space.save()
 			self.assertFalse(can_view_space("Guest", self.space("game-design")))
-			community.visibility = VISIBILITY_ANONYMOUS
-			community.save()
+			space.visibility = VISIBILITY_PUBLIC
+			space.save()
+			self.assertTrue(can_view_space("Guest", self.space("game-design")))
+			community = frappe.get_doc("GP Team", "common-room")
 			community.archive()
 			self.assertFalse(can_view_community("Guest", community))
 			self.assertFalse(can_view_space("Guest", self.space("game-design")))

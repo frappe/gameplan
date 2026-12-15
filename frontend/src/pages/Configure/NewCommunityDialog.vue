@@ -42,15 +42,19 @@ import { Button, Dialog, ErrorMessage, FormControl, TextInput } from 'frappe-ui'
 import { communities } from '@/data/communities'
 import type { GPTeam } from '@/types/doctypes'
 import { isGameplanAdmin } from '@/data/users'
-import { creatableVisibilityOptions, VISIBILITY_GENERAL, type Visibility } from '@/utils/visibility'
+import {
+  creatableVisibilityOptions,
+  type CommunityVisibility,
+  VISIBILITY_GENERAL,
+} from '@/utils/visibility'
 
 const show = defineModel<boolean>()
 const emit = defineEmits<{
   (event: 'created', communityId: string): void
 }>()
 const title = ref('')
-const visibility = ref<Visibility>(VISIBILITY_GENERAL)
-const visibilityOptions = computed(() => creatableVisibilityOptions(isGameplanAdmin()))
+const visibility = ref<CommunityVisibility>(VISIBILITY_GENERAL)
+const visibilityOptions = computed(() => creatableVisibilityOptions('GP Team', isGameplanAdmin()))
 
 const canSubmit = computed(() => Boolean(title.value.trim()) && !communities.insert.loading)
 

@@ -22,5 +22,5 @@ import { visibilityFilterOptions, type VisibilityFilter } from '@/utils/visibili
 const search = defineModel<string>('search', { default: '' })
 const visibilityFilter = defineModel<VisibilityFilter>('visibilityFilter', { default: 'All' })
 
-const visibilityOptions = computed(() => visibilityFilterOptions(communities.data || []))
+const visibilityOptions = computed(() => visibilityFilterOptions('GP Team', communities.data || []))
 </script>

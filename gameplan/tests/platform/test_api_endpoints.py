@@ -39,9 +39,9 @@ from gameplan.tests.fixtures import (
 from gameplan.tests.search_isolation import IsolatedSearchIndex
 from gameplan.ui_test_helpers import PERSONAS, _reset_personas, create_invitation, rebuild_search_index, reset
 from gameplan.visibility import (
-	VISIBILITY_ANONYMOUS,
 	VISIBILITY_GENERAL,
 	VISIBILITY_MEMBER_ACCESS,
+	VISIBILITY_PUBLIC,
 )
 
 EMPTY_FILTER_OPTIONS = {
@@ -204,7 +204,7 @@ class TestOnboardingEndpoint(APIEndpointTestCase):
 				space="API Anonymous Onboarding Space",
 				icon="lucide-users",
 				emails="[]",
-				visibility=VISIBILITY_ANONYMOUS,
+				visibility=VISIBILITY_PUBLIC,
 			)
 
 		self.assertFalse(frappe.db.exists("GP Team", {"title": "API Anonymous Onboarding Community"}))

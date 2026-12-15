@@ -19,9 +19,9 @@ from frappe.tests.utils import whitelist_for_tests
 from frappe.utils import cint
 
 from gameplan.visibility import (
-	VISIBILITY_ANONYMOUS,
 	VISIBILITY_GENERAL,
 	VISIBILITY_MEMBER_ACCESS,
+	VISIBILITY_PUBLIC,
 )
 
 # Roles this seed API may mint an invitation for. `gameplan.api.accept_invitation` is
@@ -323,10 +323,10 @@ def _search_page():
 
 
 def _public_space():
-	"""A community on the Anonymous tier with one public space and two that are not.
+	"""A General community with one Public space and two that are not.
 
-	Only "Announcements" is readable without signing in: it and its community are both on
-	the Anonymous tier. The auto-created General space and "Core Team" (Member Access) each
+	Only "Announcements" is readable without signing in: it is Public, in a General
+	community. The auto-created General space and "Core Team" (Member Access) each
 	hold a discussion that must stay hidden from anyone not signed in. The public thread
 	carries everything the public view has to clean: an @mention, a reply with a reaction,
 	and a poll with a vote. member is the community's admin, so a spec can show that being
@@ -334,12 +334,12 @@ def _public_space():
 
 	Public access itself is a site setting (`gameplan_public_access_enabled`), not seed data.
 	"""
-	community = frappe.get_doc(doctype="GP Team", title="Open Source", visibility=VISIBILITY_ANONYMOUS)
+	community = frappe.get_doc(doctype="GP Team", title="Open Source", visibility=VISIBILITY_GENERAL)
 	community.append("members", {"user": MEMBER, "is_admin": 1})
 	community.append("members", {"user": SECOND_MEMBER})
 	community.insert(ignore_permissions=True)
 	general = _general_space(community)
-	public_space = _create_space("Announcements", community, visibility=VISIBILITY_ANONYMOUS)
+	public_space = _create_space("Announcements", community, visibility=VISIBILITY_PUBLIC)
 	private_space = _create_space(
 		"Core Team", community, visibility=VISIBILITY_MEMBER_ACCESS, members=[MEMBER]
 	)

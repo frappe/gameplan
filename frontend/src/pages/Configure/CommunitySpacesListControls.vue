@@ -26,5 +26,7 @@ const visibilityFilter = defineModel<VisibilityFilter>('visibilityFilter', { def
 
 const { communitySpaces } = useCommunitySpaceData(() => props.communityId)
 
-const visibilityOptions = computed(() => visibilityFilterOptions(communitySpaces.value))
+const visibilityOptions = computed(() =>
+  visibilityFilterOptions('GP Project', communitySpaces.value),
+)
 </script>

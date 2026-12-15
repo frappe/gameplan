@@ -13,7 +13,7 @@ def execute():
 	"""Give every community and space the tier that matches its old `is_private` flag.
 
 	`is_private = 1` becomes Member Access and `is_private = 0` becomes General, so who can
-	read what does not change. No row becomes Anonymous: publishing is always a person's
+	read what does not change. No row becomes Public: publishing is always a person's
 	decision, never a side effect of a migration.
 
 	The restrictive statement runs first. If the second one never runs, every row is Member

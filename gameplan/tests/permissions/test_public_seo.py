@@ -21,14 +21,14 @@ from gameplan.tests.fixtures import (
 	create_space,
 	public_access,
 )
-from gameplan.visibility import VISIBILITY_ANONYMOUS, VISIBILITY_MEMBER_ACCESS
+from gameplan.visibility import VISIBILITY_GENERAL, VISIBILITY_MEMBER_ACCESS, VISIBILITY_PUBLIC
 
 
 class TestPublicSEO(GameplanTestCase):
 	def setUp(self):
 		super().setUp()
-		self.community = create_community("SEO Community", visibility=VISIBILITY_ANONYMOUS)
-		self.space = create_space("SEO Space", self.community, visibility=VISIBILITY_ANONYMOUS)
+		self.community = create_community("SEO Community", visibility=VISIBILITY_GENERAL)
+		self.space = create_space("SEO Space", self.community, visibility=VISIBILITY_PUBLIC)
 		self.post = create_discussion(
 			"Public SEO title", self.space, content="<p>Public <b>body</b>.</p>", owner=self.member
 		)
@@ -135,8 +135,8 @@ class TestPublicSEO(GameplanTestCase):
 		self.assertEqual(frappe.flags.redirect_location, discussion_path(self.post))
 
 	def test_unicode_identifiers_do_not_redirect_to_themselves(self):
-		community = create_community("Café", visibility=VISIBILITY_ANONYMOUS)
-		space = create_space("International", community, visibility=VISIBILITY_ANONYMOUS)
+		community = create_community("Café", visibility=VISIBILITY_GENERAL)
+		space = create_space("International", community, visibility=VISIBILITY_PUBLIC)
 		post = create_discussion("An international discussion", space)
 		path = discussion_path(post)
 		self.assertIn("caf%C3%A9", path)

@@ -57,7 +57,7 @@ def get_boot():
 			"max_file_size": get_max_file_size(),
 			"app_version": get_app_version(),
 			"system_timezone": get_system_timezone(),
-			# Whether someone who is not signed in may read Anonymous-tier spaces here. The SPA
+			# Whether someone who is not signed in may read Public spaces here. The SPA
 			# uses it only to decide what to show; the server enforces it on its own.
 			"public_access_enabled": public_access_enabled(),
 			"enable_tasks_and_pages": bool(

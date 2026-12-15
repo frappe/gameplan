@@ -7,7 +7,7 @@ for (const destination of ['community', 'space', 'discussion']) {
       const community = {
         name: ids.community,
         title: 'Open Source',
-        visibility: 'Anonymous',
+        visibility: 'General',
         members: [],
       }
       cy.intercept('GET', '**/gameplan.public_lists.communities*', (req) => {

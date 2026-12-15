@@ -217,7 +217,7 @@ export interface GPTeam extends DocType {
   /** Image: Attach Image */
   image?: string
   /** Visibility: Select */
-  visibility?: 'General' | 'Member Access' | 'Anonymous'
+  visibility?: 'General' | 'Member Access'
   /** Visibility Set By: Link (User) */
   visibility_set_by?: string
   /** Visibility Set At: Datetime */
@@ -283,7 +283,7 @@ export interface GPProject extends DocType {
   /** Is Private (Legacy): Check */
   is_private: 0 | 1
   /** Visibility: Select */
-  visibility?: 'General' | 'Member Access' | 'Anonymous'
+  visibility?: 'General' | 'Member Access' | 'Public'
   /** Visibility Set By: Link (User) */
   visibility_set_by?: string
   /** Visibility Set At: Datetime */

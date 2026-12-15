@@ -74,6 +74,7 @@ import { computed, h, ref, watch } from 'vue'
 import { activeCommunities, communities } from '@/data/communities'
 import { isGameplanAdmin } from '@/data/users'
 import { until } from '@vueuse/core'
+import { getCommunity } from '@/data/communities'
 import { creatableVisibilityOptions, VISIBILITY_GENERAL } from '@/utils/visibility'
 
 const props = defineProps<{
@@ -88,10 +89,21 @@ const newSpace = useNewDoc<GPProject>('GP Project', {
   team: '',
   visibility: VISIBILITY_GENERAL,
 })
-// General by default. Gameplan Admins may also create on the Anonymous tier; a space is
-// only public once its community is Anonymous too.
-const visibilityOptions = computed(() => creatableVisibilityOptions(isGameplanAdmin()))
 const selectedCommunity = ref<string | null>(null)
+// General by default. Gameplan Admins may also create a Public space, but only in a
+// community that all members can read.
+const visibilityOptions = computed(() =>
+  creatableVisibilityOptions(
+    'GP Project',
+    isGameplanAdmin(),
+    getCommunity(props.lockedCommunityId || selectedCommunity.value || '')?.visibility,
+  ),
+)
+watch(visibilityOptions, (options) => {
+  if (!options.some((option) => option.value === newSpace.doc.visibility)) {
+    newSpace.doc.visibility = VISIBILITY_GENERAL
+  }
+})
 
 const isCommunityLocked = computed(() => Boolean(props.lockedCommunityId))
 

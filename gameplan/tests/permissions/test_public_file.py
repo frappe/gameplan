@@ -11,8 +11,9 @@ from gameplan.tests.base import GameplanTestCase
 from gameplan.tests.fixtures import create_comment, create_community, create_discussion, create_space
 from gameplan.tests.fixtures import public_access as switched
 from gameplan.visibility import (
-	VISIBILITY_ANONYMOUS,
+	VISIBILITY_GENERAL,
 	VISIBILITY_MEMBER_ACCESS,
+	VISIBILITY_PUBLIC,
 )
 
 ANONYMOUS = "Guest"
@@ -40,8 +41,8 @@ def attach_to_doctype_only(file, doctype):
 class TestPublicFile(GameplanTestCase):
 	def setUp(self):
 		super().setUp()
-		community = create_community("File Community", visibility=VISIBILITY_ANONYMOUS)
-		self.space = create_space("File Space", community, visibility=VISIBILITY_ANONYMOUS)
+		community = create_community("File Community", visibility=VISIBILITY_GENERAL)
+		self.space = create_space("File Space", community, visibility=VISIBILITY_PUBLIC)
 		general_space = create_space("File General Space", community)
 		self.discussion = create_discussion("File Discussion", self.space, owner=self.member)
 		self.comment = create_comment(self.discussion, owner=self.member)
@@ -93,7 +94,7 @@ class TestPublicFile(GameplanTestCase):
 		# attached to the doctypes whose public payloads point at it.
 		self.assert_refused(self.foreign_image.name, user=self.member.name)
 
-	def test_a_space_leaving_anonymous_takes_its_files_with_it(self):
+	def test_a_space_leaving_public_takes_its_files_with_it(self):
 		self.fetch(self.public_image.name)
 		self.space.reload()
 		self.space.set_visibility(VISIBILITY_MEMBER_ACCESS)
@@ -106,8 +107,8 @@ class TestPublicFile(GameplanTestCase):
 class TestPublicFileUrlsInPosts(GameplanTestCase):
 	def setUp(self):
 		super().setUp()
-		community = create_community("File Url Community", visibility=VISIBILITY_ANONYMOUS)
-		space = create_space("File Url Space", community, visibility=VISIBILITY_ANONYMOUS)
+		community = create_community("File Url Community", visibility=VISIBILITY_GENERAL)
+		space = create_space("File Url Space", community, visibility=VISIBILITY_PUBLIC)
 		self.discussion = create_discussion("File Url Discussion", space, owner=self.member)
 		self.image = create_file("in-post.gif", attached_to=self.discussion)
 		self.elsewhere = create_file("elsewhere.gif")

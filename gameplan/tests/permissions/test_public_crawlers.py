@@ -9,7 +9,7 @@ from gameplan.crawlers import is_crawler
 from gameplan.public_seo import discussion_path
 from gameplan.tests.base import GameplanTestCase
 from gameplan.tests.fixtures import create_community, create_discussion, create_space, public_access
-from gameplan.visibility import VISIBILITY_ANONYMOUS
+from gameplan.visibility import VISIBILITY_GENERAL, VISIBILITY_PUBLIC
 from gameplan.www import g
 
 BROWSERS = [
@@ -58,8 +58,8 @@ class TestPublicPageBody(GameplanTestCase):
 
 	def setUp(self):
 		super().setUp()
-		community = create_community("Crawler Community", visibility=VISIBILITY_ANONYMOUS)
-		space = create_space("Crawler Space", community, visibility=VISIBILITY_ANONYMOUS)
+		community = create_community("Crawler Community", visibility=VISIBILITY_GENERAL)
+		space = create_space("Crawler Space", community, visibility=VISIBILITY_PUBLIC)
 		self.path = discussion_path(create_discussion("Crawler thread", space, owner=self.member))
 
 	def context(self, user_agent):

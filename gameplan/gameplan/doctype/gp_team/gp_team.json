@@ -107,11 +107,11 @@
    "label": "Image"
   },
   {
-   "description": "Anonymous: anyone with the link, no account needed. General: any signed-in Gameplan user. Member Access: only people on the member list.",
+   "description": "General: any signed-in Gameplan user, and its Spaces may be made Public. Member Access: only people on the member list.",
    "fieldname": "visibility",
    "fieldtype": "Select",
    "label": "Visibility",
-   "options": "General\nMember Access\nAnonymous"
+   "options": "General\nMember Access"
   },
   {
    "fieldname": "visibility_set_by",
@@ -130,7 +130,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-10-01 06:12:56.974120",
+ "modified": "2026-12-15 12:00:00.000000",
  "modified_by": "faris@erpnext.com",
  "module": "Gameplan",
  "name": "GP Team",

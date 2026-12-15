@@ -24,6 +24,7 @@
             :name="space.name"
             :title="space.title"
             :visibility="space.visibility"
+            :community-visibility="getCommunity(space.team)?.visibility"
             @changed="spaceList.reload()"
           />
         </section>
@@ -155,7 +156,7 @@ import { isGameplanAdmin, useSessionUser, useUser, users } from '@/data/users'
 import { errorText } from '@/utils'
 import { canInviteGuests, canManageSpace } from '@/utils/permissions'
 import { GPGuestAccess, GPInvitation, GPProject } from '@/types/doctypes'
-import { isMemberAccess, VISIBILITY_ANONYMOUS, visibilityTier } from '@/utils/visibility'
+import { isMemberAccess, VISIBILITY_PUBLIC, visibilityTier } from '@/utils/visibility'
 
 const props = defineProps<{ spaceId: string }>()
 const show = defineModel<boolean>()
@@ -208,8 +209,8 @@ let guestsAndInvites = computed(() => {
 
 const accessLabel = computed(() => visibilityTier(space.value?.visibility))
 const accessDescription = computed(() => {
-  if (visibilityTier(space.value?.visibility) === VISIBILITY_ANONYMOUS) {
-    return 'Anyone with the link can read this space without signing in, if its community is Anonymous too.'
+  if (visibilityTier(space.value?.visibility) === VISIBILITY_PUBLIC) {
+    return 'Anyone with the link can read this space without signing in.'
   }
   if (isMemberAccess(space.value?.visibility)) {
     return 'Only selected community users and invited guests can view this space.'

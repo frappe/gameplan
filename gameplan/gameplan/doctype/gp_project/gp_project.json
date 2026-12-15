@@ -106,11 +106,11 @@
    "read_only": 1
   },
   {
-   "description": "Anonymous: anyone with the link, no account needed. General: any signed-in Gameplan user. Member Access: only people on the member list.",
+   "description": "Public: anyone with the link, no account needed, when its Community is General. General: any signed-in Gameplan user. Member Access: only people on the member list.",
    "fieldname": "visibility",
    "fieldtype": "Select",
    "label": "Visibility",
-   "options": "General\nMember Access\nAnonymous"
+   "options": "General\nMember Access\nPublic"
   },
   {
    "fieldname": "visibility_set_by",
@@ -127,7 +127,7 @@
   },
   {
    "default": "0",
-   "description": "Computed: set when this space and its community are both on the Anonymous tier and neither is archived. Never edited directly.",
+   "description": "Computed: set when this space is Public, its community is General, and neither is archived. Never edited directly.",
    "fieldname": "is_anonymous_readable",
    "fieldtype": "Check",
    "label": "Is Anonymous Readable",
@@ -146,7 +146,7 @@
    "link_fieldname": "project"
   }
  ],
- "modified": "2026-10-01 06:12:56.974120",
+ "modified": "2026-12-15 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Gameplan",
  "name": "GP Project",

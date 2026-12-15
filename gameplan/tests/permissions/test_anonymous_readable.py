@@ -14,9 +14,9 @@ from gameplan.tests.fixtures import (
 	create_visibility_matrix,
 )
 from gameplan.visibility import (
-	VISIBILITY_ANONYMOUS,
 	VISIBILITY_GENERAL,
 	VISIBILITY_MEMBER_ACCESS,
+	VISIBILITY_PUBLIC,
 	find_anonymous_readable_drift,
 )
 
@@ -40,10 +40,18 @@ class TestTheRule(GameplanTestCase):
 			update_doc("GP Project", str(space.name))
 		self.assertFalse(readable(space))
 
-	def test_only_an_anonymous_space_in_an_anonymous_community_qualifies(self):
+	def test_only_a_public_space_in_a_general_community_qualifies(self):
 		for (community_tier, space_tier), space in create_visibility_matrix("Rule").items():
 			with self.subTest(community=community_tier, space=space_tier):
-				self.assertEqual(readable(space), community_tier == space_tier == VISIBILITY_ANONYMOUS)
+				self.assertEqual(
+					readable(space),
+					community_tier == VISIBILITY_GENERAL and space_tier == VISIBILITY_PUBLIC,
+				)
+
+	def test_a_public_space_cannot_be_created_in_a_member_access_community(self):
+		closed = create_community("Rule Closed Community", visibility=VISIBILITY_MEMBER_ACCESS)
+		with self.assertRaises(frappe.ValidationError):
+			create_space("Rule Closed Public Space", closed, visibility=VISIBILITY_PUBLIC)
 
 	def test_a_new_space_with_default_settings_does_not_qualify(self):
 		space = create_space("Rule Default Space", create_community("Rule Default Community"))
@@ -52,7 +60,7 @@ class TestTheRule(GameplanTestCase):
 
 	def test_a_space_outside_every_community_never_qualifies(self):
 		space = frappe.get_doc(
-			doctype="GP Project", title="Rule Uncategorized Space", visibility=VISIBILITY_ANONYMOUS
+			doctype="GP Project", title="Rule Uncategorized Space", visibility=VISIBILITY_PUBLIC
 		).insert(ignore_permissions=True)
 
 		self.assertIsNone(space.team)
@@ -70,26 +78,28 @@ class TestTheRule(GameplanTestCase):
 class TestItFollowsEveryChange(GameplanTestCase):
 	def setUp(self):
 		super().setUp()
-		self.community = create_community("Follow Community", visibility=VISIBILITY_ANONYMOUS)
-		self.space = create_space("Follow Space", self.community, visibility=VISIBILITY_ANONYMOUS)
-		self.sibling = create_space("Follow Sibling", self.community, visibility=VISIBILITY_ANONYMOUS)
+		self.community = create_community("Follow Community", visibility=VISIBILITY_GENERAL)
+		self.space = create_space("Follow Space", self.community, visibility=VISIBILITY_PUBLIC)
+		self.sibling = create_space("Follow Sibling", self.community, visibility=VISIBILITY_PUBLIC)
 		self.assertTrue(readable(self.space))
 
 	def test_changing_the_space_tier(self):
 		self.save_as_admin(self.space, visibility=VISIBILITY_GENERAL)
 		self.assertFalse(readable(self.space))
 
-		self.save_as_admin(self.space, visibility=VISIBILITY_ANONYMOUS)
+		self.save_as_admin(self.space, visibility=VISIBILITY_PUBLIC)
 		self.assertTrue(readable(self.space))
 
-	def test_changing_the_community_tier_reaches_every_space_in_it(self):
-		self.save_as_admin(self.community, visibility=VISIBILITY_GENERAL)
-		self.assertFalse(readable(self.space))
-		self.assertFalse(readable(self.sibling))
-
-		self.save_as_admin(self.community, visibility=VISIBILITY_ANONYMOUS)
+	def test_a_community_with_public_spaces_cannot_be_closed(self):
+		with self.assertRaises(frappe.ValidationError):
+			self.save_as_admin(self.community, visibility=VISIBILITY_MEMBER_ACCESS)
 		self.assertTrue(readable(self.space))
 		self.assertTrue(readable(self.sibling))
+
+		self.save_as_admin(self.space, visibility=VISIBILITY_GENERAL)
+		self.save_as_admin(self.sibling, visibility=VISIBILITY_GENERAL)
+		self.save_as_admin(self.community, visibility=VISIBILITY_MEMBER_ACCESS)
+		self.assertFalse(readable(self.space))
 
 	def test_archiving_and_unarchiving_the_space(self):
 		self.run_as_admin(self.space, "archive")
@@ -110,11 +120,13 @@ class TestItFollowsEveryChange(GameplanTestCase):
 		self.assertTrue(readable(self.sibling))
 
 	def test_moving_the_space_to_another_community(self):
-		closed = create_community("Follow Closed Community", visibility=VISIBILITY_GENERAL)
-		self.run_as_admin(self.space, "move_to_team", closed.name)
-		self.assertFalse(readable(self.space))
+		other = create_community("Follow Other Community", visibility=VISIBILITY_GENERAL)
+		self.run_as_admin(self.space, "move_to_team", other.name)
+		self.assertTrue(readable(self.space))
 
-		self.run_as_admin(self.space, "move_to_team", self.community.name)
+		closed = create_community("Follow Closed Community", visibility=VISIBILITY_MEMBER_ACCESS)
+		with self.assertRaises(frappe.ValidationError):
+			self.run_as_admin(self.space, "move_to_team", closed.name)
 		self.assertTrue(readable(self.space))
 
 	def test_the_flag_never_drifts_across_a_sequence_of_changes(self):
@@ -123,11 +135,11 @@ class TestItFollowsEveryChange(GameplanTestCase):
 			(self.save_as_admin, self.space, {"visibility": VISIBILITY_MEMBER_ACCESS}),
 			(self.run_as_admin, self.community, ("archive",)),
 			(self.run_as_admin, self.sibling, ("move_to_team", other.name)),
-			(self.save_as_admin, other, {"visibility": VISIBILITY_ANONYMOUS}),
+			(self.save_as_admin, self.sibling, {"visibility": VISIBILITY_GENERAL}),
 			(self.run_as_admin, self.community, ("unarchive",)),
-			(self.save_as_admin, self.space, {"visibility": VISIBILITY_ANONYMOUS}),
+			(self.save_as_admin, self.space, {"visibility": VISIBILITY_PUBLIC}),
 			(self.run_as_admin, self.sibling, ("archive",)),
-			(self.save_as_admin, self.community, {"visibility": VISIBILITY_MEMBER_ACCESS}),
+			(self.save_as_admin, self.space, {"visibility": VISIBILITY_GENERAL}),
 		]
 		for step, doc, arguments in steps:
 			if isinstance(arguments, dict):
@@ -140,30 +152,30 @@ class TestItFollowsEveryChange(GameplanTestCase):
 class TestPublicImpact(GameplanTestCase):
 	def setUp(self):
 		super().setUp()
-		self.community = create_community("Public Impact Community", visibility=VISIBILITY_ANONYMOUS)
+		self.community = create_community("Public Impact Community", visibility=VISIBILITY_GENERAL)
 		self.space = create_space("Public Impact Space", self.community)
 		for index in range(2):
 			create_discussion(f"Public Impact Discussion {index}", self.space, owner=self.member)
 
 	def test_publishing_a_space_counts_the_discussions_made_public(self):
-		impact = self.visibility_impact(self.space, VISIBILITY_ANONYMOUS)
+		impact = self.visibility_impact(self.space, VISIBILITY_PUBLIC)
 
 		self.assertEqual(impact["discussions_made_public"], 2)
 		self.assertEqual(impact["discussions_no_longer_public"], 0)
 		self.assertFalse(readable(self.space))
 
-	def test_a_space_in_a_community_that_is_not_public_publishes_nothing(self):
-		closed = create_community("Public Impact Closed Community", visibility=VISIBILITY_GENERAL)
+	def test_a_space_in_a_member_access_community_publishes_nothing(self):
+		closed = create_community("Public Impact Closed Community", visibility=VISIBILITY_MEMBER_ACCESS)
 		space = create_space("Public Impact Closed Space", closed)
 		create_discussion("Public Impact Closed Discussion", space, owner=self.member)
 
-		self.assertEqual(self.visibility_impact(space, VISIBILITY_ANONYMOUS)["discussions_made_public"], 0)
+		self.assertEqual(self.visibility_impact(space, VISIBILITY_PUBLIC)["discussions_made_public"], 0)
 
-	def test_closing_a_public_community_counts_the_discussions_no_longer_public(self):
-		self.save_as_admin(self.space, visibility=VISIBILITY_ANONYMOUS)
+	def test_unpublishing_a_space_counts_the_discussions_no_longer_public(self):
+		self.save_as_admin(self.space, visibility=VISIBILITY_PUBLIC)
 
-		impact = self.visibility_impact(self.community, VISIBILITY_GENERAL)
+		impact = self.visibility_impact(self.space, VISIBILITY_GENERAL)
 
 		self.assertEqual(impact["discussions_no_longer_public"], 2)
-		self.assertTrue(impact["leaving_anonymous"])
+		self.assertTrue(impact["leaving_public"])
 		self.assertTrue(readable(self.space))

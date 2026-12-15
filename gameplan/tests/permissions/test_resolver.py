@@ -44,9 +44,9 @@ from gameplan.tests.fixtures import (
 )
 from gameplan.tests.fixtures import public_access as switch
 from gameplan.visibility import (
-	VISIBILITY_ANONYMOUS,
 	VISIBILITY_GENERAL,
 	VISIBILITY_MEMBER_ACCESS,
+	VISIBILITY_PUBLIC,
 )
 
 ANONYMOUS = "Guest"
@@ -85,14 +85,14 @@ class ResolverTestCase(GameplanTestCase):
 			grant_guest_access(self.granted_guest, space)
 
 		archived_community = create_community(
-			"Resolver Archived Community", visibility=VISIBILITY_ANONYMOUS, members=[self.member]
+			"Resolver Archived Community", visibility=VISIBILITY_GENERAL, members=[self.member]
 		)
 		archived_community_space = create_space(
-			"Resolver In Archived Community", archived_community, visibility=VISIBILITY_ANONYMOUS
+			"Resolver In Archived Community", archived_community, visibility=VISIBILITY_PUBLIC
 		)
-		public_community = next(c for c in self.communities.values() if c.visibility == VISIBILITY_ANONYMOUS)
+		public_community = next(c for c in self.communities.values() if c.visibility == VISIBILITY_GENERAL)
 		archived_space = create_space(
-			"Resolver Archived Space", public_community, visibility=VISIBILITY_ANONYMOUS
+			"Resolver Archived Space", public_community, visibility=VISIBILITY_PUBLIC
 		)
 		with self.as_user(self.admin):
 			frappe.get_doc("GP Team", archived_community.name).archive()
@@ -107,8 +107,8 @@ class ResolverTestCase(GameplanTestCase):
 		community = frappe.get_doc("GP Team", space.team)
 		public = (
 			switch_on
-			and space.visibility == VISIBILITY_ANONYMOUS
-			and community.visibility == VISIBILITY_ANONYMOUS
+			and space.visibility == VISIBILITY_PUBLIC
+			and community.visibility == VISIBILITY_GENERAL
 			and not space.archived_at
 			and not community.archived_at
 		)
@@ -128,7 +128,18 @@ class ResolverTestCase(GameplanTestCase):
 		return True
 
 	def expected_community_access(self, kind, community, switch_on):
-		public = switch_on and community.visibility == VISIBILITY_ANONYMOUS and not community.archived_at
+		# A community is public while it is General, open, and holds an open Public space.
+		public = (
+			switch_on
+			and community.visibility == VISIBILITY_GENERAL
+			and not community.archived_at
+			and any(
+				space.team == community.name
+				and space.visibility == VISIBILITY_PUBLIC
+				and not space.archived_at
+				for space in self.spaces
+			)
+		)
 		if kind == "admin" or public:
 			return True
 		if kind in ("anonymous", "guest"):
@@ -166,11 +177,11 @@ class TestSpaceAccess(ResolverTestCase):
 	def test_the_tier_combinations_from_the_spec(self):
 		# Spec section 8, the anonymous column, with the public access switch on.
 		cases = {
-			(VISIBILITY_ANONYMOUS, VISIBILITY_ANONYMOUS): True,
-			(VISIBILITY_ANONYMOUS, VISIBILITY_GENERAL): False,
-			(VISIBILITY_ANONYMOUS, VISIBILITY_MEMBER_ACCESS): False,
-			(VISIBILITY_GENERAL, VISIBILITY_ANONYMOUS): False,
-			(VISIBILITY_MEMBER_ACCESS, VISIBILITY_ANONYMOUS): False,
+			(VISIBILITY_GENERAL, VISIBILITY_PUBLIC): True,
+			(VISIBILITY_GENERAL, VISIBILITY_GENERAL): False,
+			(VISIBILITY_GENERAL, VISIBILITY_MEMBER_ACCESS): False,
+			(VISIBILITY_MEMBER_ACCESS, VISIBILITY_GENERAL): False,
+			(VISIBILITY_MEMBER_ACCESS, VISIBILITY_MEMBER_ACCESS): False,
 		}
 		with switch(True):
 			for (community_tier, space_tier), expected in cases.items():
@@ -185,7 +196,7 @@ class TestSpaceAccess(ResolverTestCase):
 
 	def test_the_switch_closes_everything(self):
 		public = next(
-			s for s in self.spaces if s.title == f"Resolver {VISIBILITY_ANONYMOUS}/{VISIBILITY_ANONYMOUS}"
+			s for s in self.spaces if s.title == f"Resolver {VISIBILITY_GENERAL}/{VISIBILITY_PUBLIC}"
 		)
 		with switch(False):
 			self.assertFalse(can_view_space(ANONYMOUS, public.name))
@@ -196,10 +207,10 @@ class TestSpaceAccess(ResolverTestCase):
 		# The Guest role reads communities, spaces, discussions, comments and polls, so a
 		# public discussion is readable all the way through, and a General one is not.
 		public = next(
-			s for s in self.spaces if s.title == f"Resolver {VISIBILITY_ANONYMOUS}/{VISIBILITY_ANONYMOUS}"
+			s for s in self.spaces if s.title == f"Resolver {VISIBILITY_GENERAL}/{VISIBILITY_PUBLIC}"
 		)
 		general = next(
-			s for s in self.spaces if s.title == f"Resolver {VISIBILITY_ANONYMOUS}/{VISIBILITY_GENERAL}"
+			s for s in self.spaces if s.title == f"Resolver {VISIBILITY_GENERAL}/{VISIBILITY_GENERAL}"
 		)
 		public_discussion = create_discussion("Resolver Public Discussion", public, owner=self.member)
 		general_discussion = create_discussion("Resolver General Discussion", general, owner=self.member)
@@ -230,7 +241,7 @@ class TestAnonymousVisitorsWriteNothing(ResolverTestCase):
 	def setUp(self):
 		super().setUp()
 		self.public = next(
-			s for s in self.spaces if s.title == f"Resolver {VISIBILITY_ANONYMOUS}/{VISIBILITY_ANONYMOUS}"
+			s for s in self.spaces if s.title == f"Resolver {VISIBILITY_GENERAL}/{VISIBILITY_PUBLIC}"
 		)
 		self.discussion = create_discussion("Resolver Write Discussion", self.public, owner=self.member)
 		self.comment = create_comment(self.discussion, owner=self.member)

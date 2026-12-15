@@ -21,13 +21,17 @@ from gameplan.tests.fixtures import (
 	grant_guest_access,
 )
 from gameplan.visibility import (
-	VISIBILITY_ANONYMOUS,
+	COMMUNITY_TIERS,
+	SPACE_TIERS,
 	VISIBILITY_GENERAL,
 	VISIBILITY_MEMBER_ACCESS,
+	VISIBILITY_PUBLIC,
 )
 
-TIERS = (VISIBILITY_GENERAL, VISIBILITY_MEMBER_ACCESS, VISIBILITY_ANONYMOUS)
-TRANSITIONS = [(before, after) for before in TIERS for after in TIERS if before != after]
+TRANSITIONS = {
+	doctype: [(before, after) for before in tiers for after in tiers if before != after]
+	for doctype, tiers in (("GP Team", COMMUNITY_TIERS), ("GP Project", SPACE_TIERS))
+}
 
 # Per-user rows that point at a space, keyed by doctype.
 SPACE_STATE_DOCTYPES = ("GP Unread Record", "GP Pinned Project", "GP Followed Project")
@@ -41,9 +45,9 @@ class TestPublicationTransitions(GameplanTestCase):
 	def setUp(self):
 		super().setUp()
 		self.community = create_community(
-			"Publication Guard", visibility=VISIBILITY_ANONYMOUS, admins=[self.second_member]
+			"Publication Guard", visibility=VISIBILITY_GENERAL, admins=[self.second_member]
 		)
-		self.public = create_space("Public Destination", self.community, visibility=VISIBILITY_ANONYMOUS)
+		self.public = create_space("Public Destination", self.community, visibility=VISIBILITY_PUBLIC)
 		self.private = create_space(
 			"Private History",
 			self.community,
@@ -100,7 +104,7 @@ class TestPublicationTransitions(GameplanTestCase):
 		)
 
 	def test_public_posting_and_moves_between_already_public_spaces_remain_allowed(self):
-		other = create_space("Already Public", self.community, visibility=VISIBILITY_ANONYMOUS)
+		other = create_space("Already Public", self.community, visibility=VISIBILITY_PUBLIC)
 		with self.as_user(self.member):
 			post = frappe.get_doc(
 				doctype="GP Discussion", project=self.public.name, title="Public Post", content="Hello"
@@ -188,15 +192,15 @@ class TestWhoMayChangeATier(GameplanTestCase):
 	def test_a_member_of_a_private_space_cannot_open_it_up(self):
 		# Space membership grants write, but must not grant permission to publish its history.
 		self.assert_change_refused(self.member, self.private_space, VISIBILITY_GENERAL)
-		self.assert_change_refused(self.member, self.private_space, VISIBILITY_ANONYMOUS)
+		self.assert_change_refused(self.member, self.private_space, VISIBILITY_PUBLIC)
 
 	def test_a_community_admin_cannot_change_a_space_tier(self):
 		self.assert_change_refused(self.second_member, self.general_space, VISIBILITY_MEMBER_ACCESS)
-		self.assert_change_refused(self.second_member, self.general_space, VISIBILITY_ANONYMOUS)
+		self.assert_change_refused(self.second_member, self.general_space, VISIBILITY_PUBLIC)
 
 	def test_a_community_admin_cannot_change_the_community_tier(self):
 		self.assert_change_refused(self.second_member, self.community, VISIBILITY_MEMBER_ACCESS)
-		self.assert_change_refused(self.second_member, self.community, VISIBILITY_ANONYMOUS)
+		self.assert_change_refused(self.second_member, self.community, VISIBILITY_PUBLIC)
 
 	def test_a_member_cannot_create_a_space_on_the_anonymous_tier(self):
 		with self.as_user(self.member), self.assertRaises(frappe.PermissionError):
@@ -204,7 +208,7 @@ class TestWhoMayChangeATier(GameplanTestCase):
 				doctype="GP Project",
 				title="Born Public Space",
 				team=self.community.name,
-				visibility=VISIBILITY_ANONYMOUS,
+				visibility=VISIBILITY_PUBLIC,
 			).insert()
 
 	def test_a_member_can_still_create_general_and_member_access_spaces(self):
@@ -226,35 +230,31 @@ class TestWhoMayChangeATier(GameplanTestCase):
 
 		self.assertEqual(stored_visibility(self.private_space), VISIBILITY_MEMBER_ACCESS)
 
-	def test_moving_an_anonymous_space_cannot_bypass_publication_approval(self):
+	def test_a_public_space_cannot_move_into_a_member_access_community(self):
 		target = create_community(
-			"Public Move Target", visibility=VISIBILITY_ANONYMOUS, admins=[self.second_member]
+			"Closed Move Target", visibility=VISIBILITY_MEMBER_ACCESS, admins=[self.second_member]
 		)
-		space = create_space("Unpublished Anonymous Space", self.community, visibility=VISIBILITY_ANONYMOUS)
-		with self.as_user(self.second_member), self.assertRaises(frappe.PermissionError):
+		space = create_space("Public Move Space", self.community, visibility=VISIBILITY_PUBLIC)
+		with self.as_user(self.admin), self.assertRaises(frappe.ValidationError):
 			frappe.get_doc("GP Project", space.name).move_to_team(target.name)
-		with self.as_user(self.second_member), self.assertRaises(frappe.PermissionError):
-			set_value("GP Project", space.name, "team", target.name)
 		self.assertEqual(frappe.db.get_value("GP Project", space.name, "team"), self.community.name)
-		with self.as_user(self.admin):
-			frappe.get_doc("GP Project", space.name).move_to_team(target.name)
 		self.assertTrue(frappe.db.get_value("GP Project", space.name, "is_anonymous_readable"))
 
 	def test_a_community_admin_can_move_between_already_public_communities(self):
 		source = create_community(
-			"Public Move Source", visibility=VISIBILITY_ANONYMOUS, admins=[self.second_member]
+			"Public Move Source", visibility=VISIBILITY_GENERAL, admins=[self.second_member]
 		)
 		target = create_community(
-			"Other Public Community", visibility=VISIBILITY_ANONYMOUS, admins=[self.second_member]
+			"Other Public Community", visibility=VISIBILITY_GENERAL, admins=[self.second_member]
 		)
-		space = create_space("Already Public Space", source, visibility=VISIBILITY_ANONYMOUS)
+		space = create_space("Already Public Space", source, visibility=VISIBILITY_PUBLIC)
 		with self.as_user(self.second_member):
 			frappe.get_doc("GP Project", space.name).move_to_team(target.name)
 		self.assertEqual(frappe.db.get_value("GP Project", space.name, "team"), target.name)
 
 	def test_a_gameplan_admin_can_make_every_transition_on_both_doctypes(self):
 		for doctype in ("GP Team", "GP Project"):
-			for before, after in TRANSITIONS:
+			for before, after in TRANSITIONS[doctype]:
 				with self.subTest(doctype=doctype, before=before, after=after):
 					if doctype == "GP Team":
 						doc = create_community(f"Admin {before} to {after}", visibility=before)
@@ -309,7 +309,7 @@ class TestAccessStateFollowsATierChange(GameplanTestCase):
 
 	def test_guest_access_survives_every_transition(self):
 		grant_guest_access(self.guest, self.space)
-		for before, after in TRANSITIONS:
+		for before, after in TRANSITIONS["GP Project"]:
 			with self.subTest(before=before, after=after):
 				self.save_as_admin(self.space, visibility=before)
 				self.save_as_admin(self.space, visibility=after)
@@ -336,7 +336,7 @@ class TestVisibilityChangeImpact(GameplanTestCase):
 
 	def test_an_unknown_tier_is_refused(self):
 		with self.assertRaises(frappe.ValidationError):
-			self.visibility_impact(self.space, "Public")
+			self.visibility_impact(self.space, "Open")
 
 	def test_it_does_not_change_anything(self):
 		self.visibility_impact(self.space, VISIBILITY_MEMBER_ACCESS)
@@ -369,13 +369,12 @@ class TestVisibilityChangeImpact(GameplanTestCase):
 		self.assertEqual(impact["users_losing_access"], 1)
 		self.assertEqual(impact["spaces_losing_readers"], 2)
 
-	def test_leaving_the_anonymous_tier_is_flagged(self):
-		self.save_as_admin(self.space, visibility=VISIBILITY_ANONYMOUS)
+	def test_leaving_the_public_tier_is_flagged(self):
+		self.save_as_admin(self.space, visibility=VISIBILITY_PUBLIC)
+		self.assertTrue(self.visibility_impact(self.space, VISIBILITY_GENERAL)["leaving_public"])
 
-		self.assertTrue(self.visibility_impact(self.space, VISIBILITY_GENERAL)["leaving_anonymous"])
-		self.assertFalse(
-			self.visibility_impact(self.community, VISIBILITY_MEMBER_ACCESS)["leaving_anonymous"]
-		)
+		self.save_as_admin(self.space, visibility=VISIBILITY_GENERAL)
+		self.assertFalse(self.visibility_impact(self.space, VISIBILITY_MEMBER_ACCESS)["leaving_public"])
 
 
 def add_space_state(user, space):
@@ -417,11 +416,12 @@ class TestSetVisibility(GameplanTestCase):
 
 	def test_a_gameplan_admin_moves_a_space_and_a_community(self):
 		with self.as_user(self.admin):
-			frappe.get_doc("GP Team", self.community.name).set_visibility(VISIBILITY_ANONYMOUS)
-			frappe.get_doc("GP Project", self.space.name).set_visibility(VISIBILITY_ANONYMOUS)
+			frappe.get_doc("GP Team", self.community.name).set_visibility(VISIBILITY_MEMBER_ACCESS)
+			frappe.get_doc("GP Team", self.community.name).set_visibility(VISIBILITY_GENERAL)
+			frappe.get_doc("GP Project", self.space.name).set_visibility(VISIBILITY_PUBLIC)
 
-		self.assertEqual(stored_visibility(self.community), VISIBILITY_ANONYMOUS)
-		self.assertEqual(stored_visibility(self.space), VISIBILITY_ANONYMOUS)
+		self.assertEqual(stored_visibility(self.community), VISIBILITY_GENERAL)
+		self.assertEqual(stored_visibility(self.space), VISIBILITY_PUBLIC)
 		self.assertTrue(frappe.db.get_value("GP Project", self.space.name, "is_anonymous_readable"))
 		self.assertEqual(
 			frappe.db.get_value("GP Project", self.space.name, "visibility_set_by"), self.admin.name
@@ -441,4 +441,4 @@ class TestSetVisibility(GameplanTestCase):
 
 	def test_an_unknown_tier_is_refused(self):
 		with self.as_user(self.admin), self.assertRaises(frappe.ValidationError):
-			frappe.get_doc("GP Project", self.space.name).set_visibility("Public")
+			frappe.get_doc("GP Project", self.space.name).set_visibility("Open")

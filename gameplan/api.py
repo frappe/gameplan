@@ -169,7 +169,7 @@ def public_file(fid: str | None = None):
 	public post would not load for the people it is public to. This serves exactly one
 	File, named by its `name` (never by a path the caller supplies), when it is attached
 	to a Gameplan document the caller may read. That read check is the same one the
-	document itself passes, so a space leaving the Anonymous tier closes its images in
+	document itself passes, so a space leaving the Public tier closes its images in
 	the same moment it closes its posts. Public post bodies point here instead of at
 	/private/files/ (see gameplan.public_payload).
 	"""

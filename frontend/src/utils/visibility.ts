@@ -2,28 +2,37 @@
  * Visibility tiers of communities and spaces, and how the UI shows them. Mirrors
  * gameplan/visibility.py.
  *
- * - Anonymous: anyone with the link, no account needed.
+ * - Public (spaces only): anyone with the link, no account needed, when the space's
+ *   community is General.
  * - General: any signed-in Gameplan user.
  * - Member Access: only people on the member list.
  */
 
-export const VISIBILITY_ANONYMOUS = 'Anonymous'
+export const VISIBILITY_PUBLIC = 'Public'
 export const VISIBILITY_GENERAL = 'General'
 export const VISIBILITY_MEMBER_ACCESS = 'Member Access'
 
 export type Visibility =
-  | typeof VISIBILITY_ANONYMOUS
+  | typeof VISIBILITY_PUBLIC
   | typeof VISIBILITY_GENERAL
   | typeof VISIBILITY_MEMBER_ACCESS
 
+export type CommunityVisibility = typeof VISIBILITY_GENERAL | typeof VISIBILITY_MEMBER_ACCESS
+
+export type VisibilityDoctype = 'GP Team' | 'GP Project'
 export type VisibilityFilter = 'All' | Visibility | 'Archived'
 type VisibleRecord = { visibility?: string | null; archived_at?: string | null }
 
 export const VISIBILITY_TIERS: readonly Visibility[] = [
-  VISIBILITY_ANONYMOUS,
+  VISIBILITY_PUBLIC,
   VISIBILITY_GENERAL,
   VISIBILITY_MEMBER_ACCESS,
 ]
+
+/** The tiers a record of `doctype` can take. A community is never Public itself. */
+export function tiersFor(doctype: VisibilityDoctype): readonly Visibility[] {
+  return doctype === 'GP Team' ? [VISIBILITY_GENERAL, VISIBILITY_MEMBER_ACCESS] : VISIBILITY_TIERS
+}
 
 /** `value` as a tier. Anything empty or unknown reads as Member Access, the strictest. */
 export function visibilityTier(value?: string | null): Visibility {
@@ -39,27 +48,45 @@ export function isMemberAccess(value?: string | null): boolean {
 
 export function visibilityIcon(value?: string | null) {
   const tier = visibilityTier(value)
-  if (tier === VISIBILITY_ANONYMOUS) return 'lucide-earth'
+  if (tier === VISIBILITY_PUBLIC) return 'lucide-earth'
   if (tier === VISIBILITY_GENERAL) return 'lucide-users'
   return 'lucide-lock'
 }
 
 /** What each tier means, as the UI explains it. */
 export const VISIBILITY_DESCRIPTIONS: Record<Visibility, string> = {
-  [VISIBILITY_ANONYMOUS]: 'Anyone with the link, no account needed',
+  [VISIBILITY_PUBLIC]: 'Anyone with the link, no account needed',
   [VISIBILITY_GENERAL]: 'Any signed-in Gameplan user',
   [VISIBILITY_MEMBER_ACCESS]: 'Only people on the explicit member list',
 }
 
+/** Why a space cannot be Public in a community, or '' when it can. */
+export function publicBlockedReason(communityVisibility?: string | null): string {
+  return isMemberAccess(communityVisibility)
+    ? 'Only Spaces in a Community that all members can read can be Public.'
+    : ''
+}
+
+// Creation forms lead with the default and keep the widest audience last.
+const FORM_ORDER: readonly Visibility[] = [
+  VISIBILITY_GENERAL,
+  VISIBILITY_MEMBER_ACCESS,
+  VISIBILITY_PUBLIC,
+]
+
 /**
- * The tiers a creation form offers. Only a Gameplan Admin may create something on the
- * Anonymous tier; the server refuses it from anyone else.
+ * The tiers a creation form offers. Only a Gameplan Admin may create a Public space; the
+ * server refuses it from anyone else, and inside a Member Access community.
  */
-export function creatableVisibilityOptions(isAdmin: boolean) {
-  const tiers: Visibility[] = isAdmin
-    ? [VISIBILITY_GENERAL, VISIBILITY_MEMBER_ACCESS, VISIBILITY_ANONYMOUS]
-    : [VISIBILITY_GENERAL, VISIBILITY_MEMBER_ACCESS]
-  return tiers.map((tier) => ({
+export function creatableVisibilityOptions(
+  doctype: VisibilityDoctype,
+  isAdmin: boolean,
+  communityVisibility?: string | null,
+) {
+  const tiers = tiersFor(doctype).filter(
+    (tier) => tier !== VISIBILITY_PUBLIC || (isAdmin && !publicBlockedReason(communityVisibility)),
+  )
+  return FORM_ORDER.filter((tier) => tiers.includes(tier)).map((tier) => ({
     label: `${tier} — ${VISIBILITY_DESCRIPTIONS[tier]}`,
     value: tier,
   }))
@@ -70,12 +97,12 @@ export function matchesVisibility(record: VisibleRecord, filter: VisibilityFilte
   return !record.archived_at && (filter === 'All' || visibilityTier(record.visibility) === filter)
 }
 
-export function visibilityFilterOptions(records: VisibleRecord[]) {
+export function visibilityFilterOptions(doctype: VisibilityDoctype, records: VisibleRecord[]) {
   const active = records.filter((record) => !record.archived_at)
   const archived = records.length - active.length
   return [
     { label: `All (${active.length})`, value: 'All' },
-    ...VISIBILITY_TIERS.map((tier) => ({
+    ...tiersFor(doctype).map((tier) => ({
       label: `${tier} (${active.filter((record) => visibilityTier(record.visibility) === tier).length})`,
       value: tier,
     })),

@@ -23,9 +23,9 @@ from gameplan.tests.fixtures import (
 )
 from gameplan.tests.search_isolation import IsolatedSearchIndex
 from gameplan.visibility import (
-	VISIBILITY_ANONYMOUS,
 	VISIBILITY_GENERAL,
 	VISIBILITY_MEMBER_ACCESS,
+	VISIBILITY_PUBLIC,
 )
 
 
@@ -43,8 +43,8 @@ class TestPublicSearch(IsolatedSearchIndex, GameplanTestCase):
 			)
 			for key, space in self.spaces.items()
 		}
-		self.public_space = self.spaces[(VISIBILITY_ANONYMOUS, VISIBILITY_ANONYMOUS)]
-		self.public_discussion = self.discussions[(VISIBILITY_ANONYMOUS, VISIBILITY_ANONYMOUS)]
+		self.public_space = self.spaces[(VISIBILITY_GENERAL, VISIBILITY_PUBLIC)]
+		self.public_discussion = self.discussions[(VISIBILITY_GENERAL, VISIBILITY_PUBLIC)]
 		self.comment = create_comment(self.public_discussion, content="forumneedle reply", owner=self.member)
 		self.task = create_task("forumneedle internal task", self.public_space, owner=self.member)
 		self.task.description = "forumneedle internal task body"
@@ -192,11 +192,6 @@ class TestPublicSearch(IsolatedSearchIndex, GameplanTestCase):
 		self.public_space.set_visibility(VISIBILITY_GENERAL)
 		self.assertEqual(self.anonymous_search()["results"], [])
 
-	def test_community_revocation_is_immediate_without_reindexing(self):
-		community = frappe.get_doc("GP Team", self.public_space.team)
-		community.set_visibility(VISIBILITY_MEMBER_ACCESS)
-		self.assertEqual(self.anonymous_search()["results"], [])
-
 	def test_archived_space_is_removed_without_reindexing(self):
 		self.public_space.reload()
 		self.public_space.archive()
@@ -225,8 +220,8 @@ class TestPublicSearch(IsolatedSearchIndex, GameplanTestCase):
 		)
 
 	def test_removed_private_text_is_not_searchable_after_publication(self):
-		space = self.spaces[(VISIBILITY_GENERAL, VISIBILITY_ANONYMOUS)]
-		discussion = self.discussions[(VISIBILITY_GENERAL, VISIBILITY_ANONYMOUS)]
+		space = self.spaces[(VISIBILITY_GENERAL, VISIBILITY_GENERAL)]
+		discussion = self.discussions[(VISIBILITY_GENERAL, VISIBILITY_GENERAL)]
 		comment = create_comment(discussion, content="removedsecret reply", owner=self.member)
 		frappe.db.set_value(
 			"GP Discussion",
@@ -239,7 +234,7 @@ class TestPublicSearch(IsolatedSearchIndex, GameplanTestCase):
 		for doc in (discussion, comment):
 			frappe.db.set_value(doc.doctype, doc.name, "content", "replacementneedle public text")
 		frappe.db.set_value("GP Discussion", discussion.name, "title", "replacementneedle title")
-		frappe.get_doc("GP Team", space.team).set_visibility(VISIBILITY_ANONYMOUS)
+		frappe.get_doc("GP Project", space.name).set_visibility(VISIBILITY_PUBLIC)
 		self.assertEqual(self.anonymous_search("removedsecret")["results"], [])
 		for doc in (discussion, comment):
 			doc.reload()
@@ -294,7 +289,7 @@ class TestPublicSearch(IsolatedSearchIndex, GameplanTestCase):
 		self.assertIn(str(self.public_space.name), options["projects"])
 		self.assertIn(self.public_space.team, options["teams"])
 		for key, space in self.spaces.items():
-			if key != (VISIBILITY_ANONYMOUS, VISIBILITY_ANONYMOUS):
+			if key != (VISIBILITY_GENERAL, VISIBILITY_PUBLIC):
 				self.assertNotIn(str(space.name), options["projects"])
 		self.assertTrue(all(count == 0 for count in options["projects"].values()))
 		self.assertTrue(all(count == 0 for count in options["teams"].values()))

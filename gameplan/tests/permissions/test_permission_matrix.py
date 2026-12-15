@@ -37,9 +37,9 @@ from gameplan.tests.fixtures import (
 	grant_guest_access,
 )
 from gameplan.visibility import (
-	VISIBILITY_ANONYMOUS,
 	VISIBILITY_GENERAL,
 	VISIBILITY_MEMBER_ACCESS,
+	VISIBILITY_PUBLIC,
 )
 
 # Order matches the (read, write, delete) tuples in EXPECTATIONS.
@@ -103,12 +103,12 @@ class TestPermissionMatrix(GameplanTestCase):
 		grant_guest_access(self.guest, self.private_space)
 		self.anonymous_community = create_community(
 			"Matrix Anonymous Community",
-			visibility=VISIBILITY_ANONYMOUS,
+			visibility=VISIBILITY_GENERAL,
 			members=[self.member, self.second_member],
 			admins=[self.community_admin],
 		)
 		self.anonymous_space = create_space(
-			"Matrix Anonymous Space", self.anonymous_community, visibility=VISIBILITY_ANONYMOUS
+			"Matrix Anonymous Space", self.anonymous_community, visibility=VISIBILITY_PUBLIC
 		)
 		public_switch = patch.dict(frappe.conf, gameplan_public_access_enabled=1, gameplan_demo_enabled=0)
 		public_switch.start()

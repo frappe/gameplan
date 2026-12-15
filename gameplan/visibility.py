@@ -1,28 +1,42 @@
 # Copyright (c) 2026, Frappe Technologies Pvt. Ltd. and Contributors
 # MIT License. See license.txt
 
-"""Visibility tiers and public-read eligibility."""
+"""Visibility tiers and public-read eligibility.
+
+A Community is General or Member Access. A Space is General, Member Access or Public, and
+it can be Public only inside a General Community. A Public Space is readable without
+signing in while neither it nor its Community is archived and the site switch is on.
+"""
 
 import frappe
 from frappe import _
 from frappe.utils import cint
 
-VISIBILITY_ANONYMOUS = "Anonymous"
+VISIBILITY_PUBLIC = "Public"
 
 VISIBILITY_GENERAL = "General"
 
 VISIBILITY_MEMBER_ACCESS = "Member Access"
 
-VISIBILITY_TIERS = (VISIBILITY_ANONYMOUS, VISIBILITY_GENERAL, VISIBILITY_MEMBER_ACCESS)
+SPACE_TIERS = (VISIBILITY_PUBLIC, VISIBILITY_GENERAL, VISIBILITY_MEMBER_ACCESS)
 
-SIGNED_IN_TIERS = (VISIBILITY_GENERAL, VISIBILITY_ANONYMOUS)
+COMMUNITY_TIERS = (VISIBILITY_GENERAL, VISIBILITY_MEMBER_ACCESS)
+
+# Every stored tier, for reading a value of either doctype.
+VISIBILITY_TIERS = SPACE_TIERS
+
+SIGNED_IN_TIERS = (VISIBILITY_GENERAL, VISIBILITY_PUBLIC)
 
 
-def is_anonymous_eligible_community(community):
-	"""Public eligibility without the site's temporary public-access switch."""
+def tiers_for(doctype) -> tuple[str, ...]:
+	return COMMUNITY_TIERS if doctype == "GP Team" else SPACE_TIERS
+
+
+def can_host_public_spaces(community):
+	"""Whether a Public Space in this community is readable without signing in, switch aside."""
 	if not hasattr(community, "get"):
 		community = frappe.db.get_value("GP Team", community, ["visibility", "archived_at"], as_dict=True)
-	return bool(community and community.visibility == VISIBILITY_ANONYMOUS and not community.archived_at)
+	return bool(community and community.visibility == VISIBILITY_GENERAL and not community.archived_at)
 
 
 def is_anonymous_eligible_space(space):
@@ -30,11 +44,25 @@ def is_anonymous_eligible_space(space):
 		space = frappe.db.get_value("GP Project", space, ["visibility", "archived_at", "team"], as_dict=True)
 	return bool(
 		space
-		and space.visibility == VISIBILITY_ANONYMOUS
+		and space.visibility == VISIBILITY_PUBLIC
 		and not space.archived_at
 		and space.team
-		and is_anonymous_eligible_community(space.team)
+		and can_host_public_spaces(space.team)
 	)
+
+
+def is_anonymous_eligible_community(community):
+	"""Whether visitors see this community: it holds at least one readable Public Space."""
+	name = community if isinstance(community, str) else community.get("name")
+	if not can_host_public_spaces(community):
+		return False
+	spaces = frappe.get_all(
+		"GP Project",
+		filters={"team": name, "visibility": VISIBILITY_PUBLIC, "archived_at": ["is", "not set"]},
+		limit=1,
+		pluck="name",
+	)
+	return bool(spaces)
 
 
 def is_anonymous_eligible_discussion(discussion):
@@ -68,22 +96,56 @@ def is_member_access(value) -> bool:
 
 
 def public_team_criterion(Team):
-	"""SQL for "someone who is not signed in may read this community", switch aside."""
-	return (Team.visibility == VISIBILITY_ANONYMOUS) & Team.archived_at.isnull()
+	"""SQL for "someone who is not signed in may read this community", switch aside.
+
+	A community is visible to visitors while it holds a readable Public Space.
+	"""
+	Project = frappe.qb.DocType("GP Project")
+	public_spaces = frappe.qb.from_(Project).select(Project.team).where(Project.is_anonymous_readable == 1)
+	return Team.name.isin(public_spaces)
 
 
 def anonymous_readable_criterion(Project):
-	"""Require Anonymous tiers on both Space and Community, with neither archived.
+	"""A Public Space in a General Community, with neither archived.
 
 	Exclude the site switch: stored eligibility must remain valid when it changes.
 	"""
 	Team = frappe.qb.DocType("GP Team")
-	public_teams = frappe.qb.from_(Team).select(Team.name).where(public_team_criterion(Team))
-	return (
-		(Project.visibility == VISIBILITY_ANONYMOUS)
-		& Project.archived_at.isnull()
-		& Project.team.isin(public_teams)
+	open_teams = (
+		frappe.qb.from_(Team)
+		.select(Team.name)
+		.where((Team.visibility == VISIBILITY_GENERAL) & Team.archived_at.isnull())
 	)
+	return (
+		(Project.visibility == VISIBILITY_PUBLIC)
+		& Project.archived_at.isnull()
+		& Project.team.isin(open_teams)
+	)
+
+
+def check_public_space_placement(space):
+	"""Refuse a Public Space inside a Member Access community, whatever route saves it."""
+	if space.visibility != VISIBILITY_PUBLIC or not space.team:
+		return
+	if frappe.db.get_value("GP Team", space.team, "visibility") == VISIBILITY_MEMBER_ACCESS:
+		frappe.throw(
+			_("A Space can be Public only in a Community that all members can read."),
+			title=_("Cannot make this Space public"),
+		)
+
+
+def check_community_can_close(community):
+	"""Refuse making a community Member Access while it still holds Public Spaces."""
+	if community.visibility != VISIBILITY_MEMBER_ACCESS or not community.has_value_changed("visibility"):
+		return
+	public = frappe.get_all(
+		"GP Project", filters={"team": community.name, "visibility": VISIBILITY_PUBLIC}, pluck="title"
+	)
+	if public:
+		frappe.throw(
+			_("Make these Spaces General or Member Access first: {0}").format(", ".join(public)),
+			title=_("This Community has Public Spaces"),
+		)
 
 
 def refresh_anonymous_readable(spaces):

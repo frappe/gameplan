@@ -18,6 +18,7 @@
           :value="tier.value"
           :label="tier.value + (tier.value === current ? ' (current)' : '')"
           :description="tier.description"
+          :disabled="tier.disabled"
           @click="error && selected === tier.value && choose(tier.value)"
         />
       </RadioGroup>
@@ -39,10 +40,12 @@
 import { computed, ref, watch } from 'vue'
 import { Dialog, ErrorMessage, Radio, RadioGroup, toast, useDoctype } from 'frappe-ui'
 import { isGameplanAdmin } from '@/data/users'
+import { errorText } from '@/utils'
 import {
-  VISIBILITY_ANONYMOUS,
+  publicBlockedReason,
+  tiersFor,
   VISIBILITY_DESCRIPTIONS,
-  VISIBILITY_TIERS,
+  VISIBILITY_PUBLIC,
   type Visibility,
   visibilityTier,
 } from '@/utils/visibility'
@@ -54,7 +57,7 @@ interface Impact {
   discussions_made_public: number
   discussions_no_longer_public: number
   spaces_losing_readers: number
-  leaving_anonymous: boolean
+  leaving_public: boolean
 }
 
 const props = defineProps<{
@@ -62,21 +65,23 @@ const props = defineProps<{
   name: string
   title: string
   visibility?: string | null
+  /** For a space: its community's tier, which decides whether it may be Public. */
+  communityVisibility?: string | null
 }>()
 const emit = defineEmits<{ (event: 'changed', visibility: Visibility): void }>()
 const show = defineModel<boolean>()
 
 const isCommunity = computed(() => props.doctype === 'GP Team')
 const tiers = computed(() =>
-  VISIBILITY_TIERS.map((value) => ({
-    value,
-    description:
-      value === VISIBILITY_ANONYMOUS
-        ? isCommunity.value
-          ? 'Anyone with the link can read the community. Each space inside chooses for itself.'
-          : 'Anyone with the link, no account needed, if its community is Anonymous too.'
-        : VISIBILITY_DESCRIPTIONS[value] + '.',
-  })),
+  tiersFor(props.doctype).map((value) => {
+    const blocked =
+      value === VISIBILITY_PUBLIC ? publicBlockedReason(props.communityVisibility) : ''
+    return {
+      value,
+      disabled: Boolean(blocked) && value !== current.value,
+      description: blocked || VISIBILITY_DESCRIPTIONS[value] + '.',
+    }
+  }),
 )
 
 const documents = useDoctype(props.doctype)
@@ -138,7 +143,7 @@ async function choose(tier: Visibility) {
     previewedTier.value = tier
   } catch (e) {
     if (version !== previewVersion) return
-    error.value = (e as Error).message || 'Could not work out what this changes'
+    error.value = errorText(e, 'Could not work out what this changes')
   } finally {
     if (version === previewVersion) impactLoading.value = false
   }
@@ -173,14 +178,9 @@ const impactLines = computed(() => {
         'stop',
       )} being readable without signing in.`,
   ].filter((line): line is string => typeof line === 'string')
-  if (i.leaving_anonymous) {
+  if (i.leaving_public) {
     lines.push(
       'Anything that was public may already have been read, cached or indexed elsewhere. Moving it back does not undo that.',
-    )
-  }
-  if (isCommunity.value && selected.value === VISIBILITY_ANONYMOUS) {
-    lines.push(
-      'Spaces already set to Anonymous become public too. General and Member Access spaces stay restricted.',
     )
   }
   if (!lines.length) lines.push('Nobody gains or loses access.')
@@ -201,7 +201,7 @@ async function save() {
     toast.success(`${props.title} is now ${tier}`)
     show.value = false
   } catch (e) {
-    error.value = (e as Error).message || 'Could not change visibility'
+    error.value = errorText(e, 'Could not change visibility')
   }
 }
 

@@ -17,7 +17,7 @@ export function getSessionUserFromCookie(): string | null {
   return user === 'Guest' ? null : user
 }
 
-/** Whether this site lets people who are not signed in read Anonymous-tier spaces. */
+/** Whether this site lets people who are not signed in read Public spaces. */
 export function publicAccessEnabled(): boolean {
   return Boolean(window.public_access_enabled)
 }

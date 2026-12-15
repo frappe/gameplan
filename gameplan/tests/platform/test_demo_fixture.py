@@ -72,8 +72,10 @@ class TestDemoFixtureValidation(UnitTestCase):
 		self.assertTrue(any("use visibility instead of is_private" in problem for problem in problems))
 
 	def test_unknown_visibility_is_rejected_before_clearing(self):
-		problems = self._validate([{"type": "space", "visibility": "Public"}])
-		self.assertTrue(any("invalid visibility tier" in problem for problem in problems))
+		for event in ({"type": "space", "visibility": "Open"}, {"type": "community", "visibility": "Public"}):
+			with self.subTest(event=event):
+				problems = self._validate([event])
+				self.assertTrue(any("invalid visibility tier" in problem for problem in problems))
 
 	def test_community_admins_must_have_membership_before_clearing(self):
 		problems = self._validate(

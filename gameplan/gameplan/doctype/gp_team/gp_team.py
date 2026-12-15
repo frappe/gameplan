@@ -23,6 +23,7 @@ from gameplan.visibility import (
 	SIGNED_IN_TIERS,
 	VISIBILITY_GENERAL,
 	VISIBILITY_MEMBER_ACCESS,
+	check_community_can_close,
 	is_anonymous_eligible_community,
 	is_member_access,
 	require_admin_to_publish,
@@ -63,6 +64,7 @@ class GPTeam(HasVisibility, Archivable, Document):
 
 	def validate(self):
 		self.check_visibility_change_allowed()
+		check_community_can_close(self)
 		before = self.get_doc_before_save()
 		if before and self.has_value_changed("archived_at"):
 			require_admin_to_publish(
