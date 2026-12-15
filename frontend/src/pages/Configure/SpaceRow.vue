@@ -30,10 +30,6 @@
             @blur="saveTitle"
             @keydown.enter.prevent="saveTitle"
           />
-          <span
-            v-if="isMemberAccess(space.visibility)"
-            class="lucide-lock size-3.5 shrink-0 text-ink-gray-5"
-          />
         </div>
         <div class="mt-0.5 truncate text-sm text-ink-gray-5 md:hidden">
           {{
@@ -45,6 +41,12 @@
       </div>
     </ListCell>
 
+    <ListCell class="max-md:hidden">
+      <div class="flex min-w-0 items-center gap-1.5 text-sm text-ink-gray-5">
+        <span :class="[visibilityIcon(space.visibility), 'size-3.5 shrink-0']" aria-hidden="true" />
+        <span class="truncate">{{ visibilityTier(space.visibility) }}</span>
+      </div>
+    </ListCell>
     <ListCell class="max-md:hidden">
       <div class="w-full truncate text-sm text-ink-gray-5">{{ contentLabel }}</div>
     </ListCell>
@@ -79,7 +81,7 @@ import { readOnlyMode } from '@/data/readOnlyMode'
 import { useSessionUser } from '@/data/users'
 import type { GPProject } from '@/types/doctypes'
 import { canManageSpace, canMoveContentToSpace } from '@/utils/permissions'
-import { isMemberAccess, visibilityTier } from '@/utils/visibility'
+import { visibilityIcon, visibilityTier } from '@/utils/visibility'
 
 const props = defineProps<{
   space: Space

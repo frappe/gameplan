@@ -16,8 +16,8 @@
       {{ item.title }}&nbsp;
     </span>
     <span
-      class="lucide-lock ms-0.5 size-3 shrink-0 text-ink-gray-6"
-      v-if="isMemberAccess(space.visibility)"
+      v-if="audienceIcon(space.visibility)"
+      :class="[audienceIcon(space.visibility), 'ms-0.5 size-3 shrink-0 text-ink-gray-6']"
     />
   </div>
 </template>
@@ -26,7 +26,7 @@ import { useSpace } from '@/data/spaces'
 import { useCommunity } from '@/data/communities'
 import SpaceIcon from '@/components/SpaceIcon.vue'
 import type { CommandPaletteItem } from './registry'
-import { isMemberAccess } from '@/utils/visibility'
+import { audienceIcon } from '@/utils/visibility'
 
 const props = defineProps<{
   item: CommandPaletteItem

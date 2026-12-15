@@ -2,7 +2,7 @@
   <Dialog :title="`Visibility of ${title}`" v-model:open="show" :actions="actions">
     <div class="mt-2 space-y-4">
       <p v-if="!canChange" class="rounded bg-surface-gray-2 px-3 py-2 text-p-sm text-ink-gray-6">
-        Only Gameplan Admins can change visibility.
+        Only Gameplan Admins can change this.
       </p>
 
       <RadioGroup
@@ -23,7 +23,16 @@
         />
       </RadioGroup>
 
-      <div v-if="changing" class="space-y-1.5 rounded border border-outline-gray-2 px-3 py-2.5">
+      <Alert
+        v-if="blockedBy.length"
+        theme="amber"
+        :title="`${title} has Public Spaces`"
+        :description="`Make ${blockedBy.length === 1 ? 'this Space' : 'these Spaces'} General or Member Access first: ${blockedBy.join(', ')}.`"
+      />
+      <div
+        v-else-if="changing"
+        class="space-y-1.5 rounded border border-outline-gray-2 px-3 py-2.5"
+      >
         <div class="text-base-medium text-ink-gray-8">What this changes</div>
         <div v-if="impactLoading" class="text-p-sm text-ink-gray-5">Working it out…</div>
         <ul v-else class="list-disc space-y-1 pl-4 text-p-sm text-ink-gray-7">
@@ -38,22 +47,28 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Dialog, ErrorMessage, Radio, RadioGroup, toast, useDoctype } from 'frappe-ui'
+import { Alert, Dialog, ErrorMessage, Radio, RadioGroup, toast, useDoctype } from 'frappe-ui'
 import { isGameplanAdmin } from '@/data/users'
 import { errorText } from '@/utils'
 import { publicAccessEnabled } from '@/utils/publicAccess'
 import {
+  type CommunityContext,
   publicBlockedReason,
   tiersFor,
   visibilityDescription,
+  VISIBILITY_MEMBER_ACCESS,
   VISIBILITY_PUBLIC,
   type Visibility,
   visibilityTier,
 } from '@/utils/visibility'
 
 interface Impact {
+  blocked_by: string[]
   users_gaining_access: number
   users_losing_access: number
+  users_losing_access_names: string[]
+  losing_access_are_guests: boolean
+  readers_after: number | null
   discussions_revealed: number
   discussions_made_public: number
   discussions_no_longer_public: number
@@ -66,8 +81,8 @@ const props = defineProps<{
   name: string
   title: string
   visibility?: string | null
-  /** For a space: its community's tier, which decides whether it may be Public. */
-  communityVisibility?: string | null
+  /** For a space: its community, which decides whether it may be Public and who General means. */
+  community?: CommunityContext
 }>()
 const emit = defineEmits<{ (event: 'changed', visibility: Visibility): void }>()
 const show = defineModel<boolean>()
@@ -75,12 +90,11 @@ const show = defineModel<boolean>()
 const isCommunity = computed(() => props.doctype === 'GP Team')
 const tiers = computed(() =>
   tiersFor(props.doctype).map((value) => {
-    const blocked =
-      value === VISIBILITY_PUBLIC ? publicBlockedReason(props.communityVisibility) : ''
+    const blocked = value === VISIBILITY_PUBLIC ? publicBlockedReason(props.community) : ''
     return {
       value,
       disabled: Boolean(blocked) && value !== current.value,
-      description: blocked || visibilityDescription(props.doctype, value) + '.',
+      description: blocked || visibilityDescription(props.doctype, value, props.community),
     }
   }),
 )
@@ -101,8 +115,10 @@ const canSave = computed(
     canChange.value &&
     changing.value &&
     !impactLoading.value &&
-    previewedTier.value === selected.value,
+    previewedTier.value === selected.value &&
+    !blockedBy.value.length,
 )
+const blockedBy = computed(() => impact.value?.blocked_by ?? [])
 const actions = computed(() => [
   { label: 'Cancel' },
   {
@@ -161,9 +177,12 @@ const impactLines = computed(() => {
   const i = impact.value
   if (!i) return []
   if (becomingPublic.value) {
-    // Once anyone with the link can read it, a count of signed-in people gaining access
-    // understates who can see it, so say who can and how much is exposed.
-    const lines = ['Anyone with the link will be able to read it, without signing in.']
+    // Once anyone can read it, a count of signed-in people gaining access understates
+    // who can see it, so say who can and how much is exposed.
+    const lines = [
+      'Anyone on the internet will be able to find and read it without signing in, including search engines.',
+      'Anyone can sign up from the public site and reply, with limits on new accounts.',
+    ]
     if (i.discussions_made_public) {
       lines.push(
         `${countLabel(i.discussions_made_public, 'discussion')} and ${
@@ -187,11 +206,11 @@ const impactLines = computed(() => {
         i.discussions_made_public,
         'becomes',
         'become',
-      )} readable by anyone on the web, without signing in.`,
-    i.users_losing_access &&
-      `${countLabel(i.users_losing_access, 'person', 'people')} will lose access${
-        isCommunity.value ? ` across ${countLabel(i.spaces_losing_readers, 'space')}` : ''
-      }, along with their follows and unread markers there.`,
+      )} readable by anyone on the internet, without signing in.`,
+    i.users_losing_access && losingAccessLine(i),
+    i.readers_after !== null &&
+      selected.value === VISIBILITY_MEMBER_ACCESS &&
+      `Only ${countLabel(i.readers_after, 'person', 'people')} will be able to read it: the people added to this Space, invited guests and Gameplan Admins.`,
     i.discussions_no_longer_public &&
       `${countLabel(i.discussions_no_longer_public, 'discussion')} ${verb(
         i.discussions_no_longer_public,
@@ -224,6 +243,22 @@ async function save() {
   } catch (e) {
     error.value = errorText(e, 'Could not change visibility')
   }
+}
+
+function losingAccessLine(i: Impact) {
+  const names = i.users_losing_access_names
+  const who = names.length
+    ? names.length === 1
+      ? names[0]
+      : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+    : countLabel(i.users_losing_access, 'person', 'people')
+  const many = i.users_losing_access !== 1
+  if (i.losing_access_are_guests) {
+    // Leaving Public: these joined from the public site, or are guests of other spaces.
+    return `${who}, who ${many ? 'are' : 'is'} not ${many ? 'Gameplan members' : 'a Gameplan member'}, will no longer be able to read or reply here. Their existing posts stay.`
+  }
+  const where = isCommunity.value ? ` across ${countLabel(i.spaces_losing_readers, 'space')}` : ''
+  return `${who} will lose access${where}, along with their follows and unread markers there.`
 }
 
 function verb(n: number, one: string, many: string) {

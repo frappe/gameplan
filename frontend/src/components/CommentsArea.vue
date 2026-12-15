@@ -135,7 +135,7 @@
               @click="openCommentBox"
             >
               <UserAvatar class="me-3" :user="$user().name" size="sm" />
-              Add a comment
+              {{ inPublicSpace ? 'Add a public comment' : 'Add a comment' }}
             </button>
           </div>
           <div
@@ -233,8 +233,12 @@
               :min-height="activeComposerEditorMinHeightStyle"
               v-model:toolbar-expanded="composerToolbarExpanded"
               can-attach-poll
-              placeholder="Add a comment..."
+              :placeholder="inPublicSpace ? 'Add a public comment...' : 'Add a comment...'"
             />
+            <p v-if="inPublicSpace" class="mt-2 flex items-center gap-1.5 text-sm text-ink-gray-5">
+              <span class="lucide-earth size-3.5 shrink-0" aria-hidden="true" />
+              Public Space. Anyone can read what you post here, without signing in.
+            </p>
           </div>
         </div>
       </div>
@@ -295,6 +299,7 @@ import {
   PUBLIC_PAGE_SIZE,
 } from '@/utils/publicAccess'
 import PublicJoinPrompt from '@/components/Public/PublicJoinPrompt.vue'
+import { audienceIcon } from '@/utils/visibility'
 
 interface Props {
   doctype: string
@@ -345,6 +350,9 @@ const props = withDefaults(defineProps<Props>(), {
   reopening: false,
   hideNewComment: false,
 })
+
+// Replies here are readable by anyone on the internet, so the composer says so.
+const inPublicSpace = computed(() => audienceIcon(props.space?.visibility) === 'lucide-earth')
 
 const emit = defineEmits<{
   'composer-resize': []

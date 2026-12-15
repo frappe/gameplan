@@ -11,6 +11,10 @@
           >
             <Switch v-model="enabled" :disabled="saving || readOnlyMode" />
           </SettingsRow>
+          <!-- A site setting, not something this page can change, so it only shows the state. -->
+          <SettingsRow title="Public reading" :description="publicReadingDescription">
+            <Badge :label="publicReading ? 'On' : 'Off'" theme="gray" />
+          </SettingsRow>
         </div>
       </section>
     </div>
@@ -22,12 +26,18 @@
 // fallthrough (this component renders a fragment); it simply isn't emitted here.
 defineEmits<{ (e: 'close-dialog'): void }>()
 import { computed, ref } from 'vue'
-import { SettingsRow, Switch, toast } from 'frappe-ui'
+import { Badge, SettingsRow, Switch, toast } from 'frappe-ui'
 import PanelHeader from './PanelHeader.vue'
 import PanelBody from './PanelBody.vue'
 import { readOnlyMode } from '@/data/readOnlyMode'
 import { setTasksAndPagesEnabled, tasksAndPagesEnabled } from '@/data/tasksAndPages'
 import { errorText } from '@/utils'
+import { publicAccessEnabled } from '@/utils/publicAccess'
+
+const publicReading = publicAccessEnabled()
+const publicReadingDescription = publicReading
+  ? 'Anyone on the internet can read Spaces set to Public, without signing in. Set in the site configuration (gameplan_public_access_enabled).'
+  : 'Spaces cannot be read without signing in, even those set to Public. Set in the site configuration (gameplan_public_access_enabled).'
 
 const saving = ref(false)
 

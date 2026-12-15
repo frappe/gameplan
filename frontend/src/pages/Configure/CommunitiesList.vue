@@ -31,7 +31,13 @@
     v-else-if="filteredCommunities.length"
     :columns="{
       base: ['minmax(0,1fr)', 'auto'],
-      md: ['minmax(12rem,6fr)', 'minmax(6rem,1.2fr)', 'minmax(6rem,1.2fr)', '5.75rem'],
+      md: [
+        'minmax(12rem,6fr)',
+        'minmax(9rem,2fr)',
+        'minmax(6rem,1.2fr)',
+        'minmax(6rem,1.2fr)',
+        '5.75rem',
+      ],
     }"
     class="list-gap-12 max-md:list-gap-2"
   >
@@ -40,6 +46,7 @@
          ghost-button text in the rows below. -->
     <ListHeader class="sticky top-0 z-10 bg-surface-elevation-1 max-md:hidden">
       <ListHeaderCell>Community</ListHeaderCell>
+      <ListHeaderCell>Visibility</ListHeaderCell>
       <ListHeaderCell class="px-1.5">Spaces</ListHeaderCell>
       <ListHeaderCell class="px-1.5">Members</ListHeaderCell>
       <!-- Join/Leave and the options button share the last column so both hug
@@ -53,6 +60,7 @@
       :key="community.name"
       :community="community"
       :spaces-count="getActiveCommunitySpacesCount(community.name)"
+      :public-spaces-count="getActiveCommunitySpacesCount(community.name, VISIBILITY_PUBLIC)"
       @view-spaces="emit('view-spaces', community.name)"
       @view-members="emit('view-members', community.name)"
       @merged="emit('community-merged', $event)"
@@ -83,7 +91,13 @@ import { isGlobalAdmin } from '@/utils/permissions'
 import ConfigureEmptyState from './ConfigureEmptyState.vue'
 import CommunityRow from './CommunityRow.vue'
 import CommunitiesListFilters from './CommunitiesListFilters.vue'
-import { matchesVisibility, type VisibilityFilter } from '@/utils/visibility'
+import {
+  matchesVisibility,
+  type Visibility,
+  type VisibilityFilter,
+  VISIBILITY_PUBLIC,
+  visibilityTier,
+} from '@/utils/visibility'
 
 // Filters are models so a parent (e.g. the Settings dialog) can hoist the
 // controls into a fixed header while this component still renders the list.
@@ -131,9 +145,13 @@ watch(hasArchivedCommunities, (value) => {
   }
 })
 
-function getActiveCommunitySpacesCount(communityId: string) {
+function getActiveCommunitySpacesCount(communityId: string, visibility?: Visibility) {
   return (spaces.data || []).filter((space) => {
-    return space.team === communityId && !space.archived_at
+    return (
+      space.team === communityId &&
+      !space.archived_at &&
+      (!visibility || visibilityTier(space.visibility) === visibility)
+    )
   }).length
 }
 

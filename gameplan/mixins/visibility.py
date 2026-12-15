@@ -78,6 +78,10 @@ class HasVisibility:
 		"""The spaces whose readers depend on this record's tier."""
 		raise NotImplementedError
 
+	def get_visibility_blockers(self, visibility):
+		"""Titles of what must change first before this record can take `visibility`."""
+		return []
+
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
 	def set_visibility(self, visibility: str):
@@ -112,10 +116,19 @@ class HasVisibility:
 
 		gained = {space: readers_after[space] - readers_before[space] for space in spaces}
 		lost = {space: readers_before[space] - readers_after[space] for space in spaces}
+		losing = set().union(*lost.values())
+		_admins, guests = role_sets
 
 		return {
+			"blocked_by": self.get_visibility_blockers(visibility),
 			"users_gaining_access": len(set().union(*gained.values())),
-			"users_losing_access": len(set().union(*lost.values())),
+			"users_losing_access": len(losing),
+			# Named when few enough to read in one line.
+			"users_losing_access_names": full_names(losing) if len(losing) <= 5 else [],
+			# Everyone losing access is a guest, not a Gameplan member.
+			"losing_access_are_guests": bool(losing) and losing <= guests,
+			# For one space: how many signed-in people can still read it afterwards.
+			"readers_after": len(readers_after[spaces[0]]) if len(spaces) == 1 else None,
 			"discussions_revealed": count_discussions([space for space in spaces if gained[space]]),
 			"spaces_losing_readers": sum(bool(lost[space]) for space in spaces),
 			# Readable without signing in once the public access switch is on.
@@ -166,6 +179,11 @@ def anonymous_readable_spaces(spaces):
 			pluck="name",
 		)
 	)
+
+
+def full_names(users):
+	names = frappe.get_all("User", filters={"name": ["in", list(users)]}, pluck="full_name")
+	return sorted(name.strip() for name in names if name)
 
 
 def count_discussions(spaces):

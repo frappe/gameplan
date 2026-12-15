@@ -11,7 +11,7 @@ describe('Public access regression checks', () => {
   function openVisibility() {
     cy.viewport(1280, 800)
     cy.visit(`/g/community/${ids.community}/space/${ids.general_space}/discussions`)
-    cy.selectDropdownOption('Space actions', 'Visibility')
+    cy.selectDropdownOption('Space actions', 'Manage access…')
     cy.scope('dialog').find('button[aria-label="Change visibility"]').click()
     cy.contains('[role="dialog"]', 'Visibility of General').should('be.visible')
   }
@@ -66,17 +66,20 @@ describe('Public access regression checks', () => {
     cy.contains('[role="dialog"] [role="radio"]', 'Public').should('not.exist')
     cy.contains('[role="radio"]', 'Member Access').click()
     cy.contains('[role="dialog"] button', 'Change visibility').click()
-    cy.contains('[role="dialog"]', 'Make these Spaces General or Member Access first: Announcements')
+    cy.contains(
+      '[role="dialog"]',
+      'Make these Spaces General or Member Access first: Announcements',
+    )
   })
 
   it('shows matching counts and tier filters for communities and spaces', () => {
     cy.visit('/g/settings/communities')
-    cy.contains('button[role="combobox"]', 'All (1)').click()
+    cy.contains('button[role="combobox"]', 'All active (1)').click()
     cy.contains('[role="option"]', 'Public').should('not.exist')
     cy.contains('[role="option"]', 'General (1)').click()
     cy.iconButton('Open Source Community Options').should('be.visible')
     cy.visit(`/g/settings/communities/${ids.community}/spaces`)
-    cy.contains('button[role="combobox"]', 'All (3)').click()
+    cy.contains('button[role="combobox"]', 'All active (3)').click()
     cy.contains('[role="option"]', 'General (1)').should('be.visible')
     cy.contains('[role="option"]', 'Member Access (1)').should('be.visible')
     cy.contains('[role="option"]', 'Public (1)').click()

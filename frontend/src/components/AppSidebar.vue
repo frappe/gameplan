@@ -54,9 +54,10 @@
 
               <span class="flex-1 inline-flex items-center gap-1 truncate text-sm">
                 <span
-                  v-if="isMemberAccess(space.visibility)"
-                  class="lucide-lock size-3 shrink-0 text-ink-gray-5"
-                  aria-hidden="true"
+                  v-if="audienceIcon(space.visibility)"
+                  :class="[audienceIcon(space.visibility), 'size-3 shrink-0 text-ink-gray-5']"
+                  :aria-label="audienceLabel(space.visibility)"
+                  role="img"
                 />
                 <span class="truncate">{{ space.title }}</span>
                 <PushPin
@@ -183,7 +184,7 @@ import NewSpaceDialog from './NewSpaceDialog.vue'
 import SpaceIcon from './SpaceIcon.vue'
 import PushPin from './icons/PushPin.vue'
 import PushPinSlash from './icons/PushPinSlash.vue'
-import { isMemberAccess } from '@/utils/visibility'
+import { audienceIcon, audienceLabel } from '@/utils/visibility'
 
 const props = withDefaults(defineProps<{ publicView?: boolean }>(), { publicView: false })
 

@@ -16,6 +16,7 @@
         type="select"
         label="Visibility"
         :options="visibilityOptions"
+        :description="selectedVisibilityDescription"
       />
       <ErrorMessage :message="communities.insert.error" />
     </div>
@@ -55,6 +56,9 @@ const emit = defineEmits<{
 const title = ref('')
 const visibility = ref<CommunityVisibility>(VISIBILITY_GENERAL)
 const visibilityOptions = computed(() => creatableVisibilityOptions('GP Team', isGameplanAdmin()))
+const selectedVisibilityDescription = computed(
+  () => visibilityOptions.value.find((option) => option.value === visibility.value)?.description,
+)
 
 const canSubmit = computed(() => Boolean(title.value.trim()) && !communities.insert.loading)
 

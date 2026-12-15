@@ -37,6 +37,6 @@ const becomesPublic = computed(
 
 const description = computed(() => {
   const what = props.count === 1 ? 'This discussion' : `These ${props.count} discussions`
-  return `${target.value?.title} is a public space. ${what} and all replies can be read by anyone with the link, without signing in.`
+  return `${target.value?.title} is a public space. ${what} and all replies can be read by anyone on the internet without signing in, and search engines can list them.`
 })
 </script>

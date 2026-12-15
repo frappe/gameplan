@@ -24,8 +24,10 @@ from gameplan.visibility import (
 	VISIBILITY_GENERAL,
 	VISIBILITY_MEMBER_ACCESS,
 	check_community_can_close,
+	demote_archived_public_spaces,
 	is_anonymous_eligible_community,
 	is_member_access,
+	public_spaces_blocking_close,
 	require_admin_to_publish,
 )
 
@@ -74,6 +76,11 @@ class GPTeam(HasVisibility, Archivable, Document):
 	def get_affected_space_names(self):
 		return frappe.get_all("GP Project", filters={"team": self.name}, pluck="name")
 
+	def get_visibility_blockers(self, visibility):
+		if visibility != VISIBILITY_MEMBER_ACCESS:
+			return []
+		return public_spaces_blocking_close(self.name)
+
 	def refresh_anonymous_readable_flags(self):
 		if self.get_doc_before_save() and not any(
 			self.has_value_changed(field) for field in ("visibility", "archived_at")
@@ -85,6 +92,7 @@ class GPTeam(HasVisibility, Archivable, Document):
 		self.record_visibility_change()
 
 	def on_update(self):
+		demote_archived_public_spaces(self)
 		self.refresh_anonymous_readable_flags()
 		self.reconcile_access_after_visibility_change()
 

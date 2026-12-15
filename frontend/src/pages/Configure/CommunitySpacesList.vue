@@ -11,8 +11,8 @@
     :columns="{
       base: ['minmax(0,1fr)', 'auto'],
       md: hasGuests
-        ? ['minmax(8rem,1fr)', '15.25rem', '5rem', '1.5rem']
-        : ['minmax(8rem,1fr)', '15.25rem', '1.5rem'],
+        ? ['minmax(8rem,1fr)', '9rem', '13rem', '5rem', '1.5rem']
+        : ['minmax(8rem,1fr)', '9rem', '13rem', '1.5rem'],
     }"
     class="list-gap-12 max-md:list-gap-1"
   >
@@ -20,6 +20,7 @@
          pins, so it never visibly moves. -->
     <ListHeader class="sticky top-0 z-10 bg-surface-elevation-1 max-md:hidden">
       <ListHeaderCell>Space</ListHeaderCell>
+      <ListHeaderCell>Visibility</ListHeaderCell>
       <ListHeaderCell>Content</ListHeaderCell>
       <ListHeaderCell v-if="hasGuests">Guests</ListHeaderCell>
       <ListHeaderCell />

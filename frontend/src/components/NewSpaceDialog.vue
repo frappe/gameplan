@@ -39,7 +39,15 @@
             type="select"
             label="Visibility"
             :options="visibilityOptions"
+            :description="selectedVisibilityDescription"
             v-model="newSpace.doc.visibility"
+          />
+          <Alert
+            v-if="newSpace.doc.visibility === VISIBILITY_PUBLIC && publicAccessEnabled()"
+            class="mt-3"
+            theme="amber"
+            title="This will be public"
+            description="Anyone on the internet will be able to read this Space and everything posted in it, without signing in. Search engines can list it."
           />
         </div>
       </div>
@@ -51,13 +59,14 @@
     <template #actions>
       <div class="flex items-center space-x-2 justify-end">
         <Button>Cancel</Button>
-        <Button variant="solid" @click="submit" :loading="newSpace.loading">Submit</Button>
+        <Button variant="solid" @click="submit" :loading="newSpace.loading">Create Space</Button>
       </div>
     </template>
   </Dialog>
 </template>
 <script setup lang="ts">
 import {
+  Alert,
   Dialog,
   ErrorMessage,
   FormControl,
@@ -75,7 +84,12 @@ import { activeCommunities, communities } from '@/data/communities'
 import { isGameplanAdmin } from '@/data/users'
 import { until } from '@vueuse/core'
 import { getCommunity } from '@/data/communities'
-import { creatableVisibilityOptions, VISIBILITY_GENERAL } from '@/utils/visibility'
+import { publicAccessEnabled } from '@/utils/publicAccess'
+import {
+  creatableVisibilityOptions,
+  VISIBILITY_GENERAL,
+  VISIBILITY_PUBLIC,
+} from '@/utils/visibility'
 
 const props = defineProps<{
   // When set, the dialog always creates in this community and hides the community picker.
@@ -96,8 +110,12 @@ const visibilityOptions = computed(() =>
   creatableVisibilityOptions(
     'GP Project',
     isGameplanAdmin(),
-    getCommunity(props.lockedCommunityId || selectedCommunity.value || '')?.visibility,
+    getCommunity(props.lockedCommunityId || selectedCommunity.value || ''),
   ),
+)
+const selectedVisibilityDescription = computed(
+  () =>
+    visibilityOptions.value.find((option) => option.value === newSpace.doc.visibility)?.description,
 )
 watch(visibilityOptions, (options) => {
   if (!options.some((option) => option.value === newSpace.doc.visibility)) {

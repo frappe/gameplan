@@ -2,13 +2,14 @@
  * Visibility tiers of communities and spaces, and how the UI shows them. Mirrors
  * gameplan/visibility.py.
  *
- * - Public (spaces only): anyone with the link, no account needed, when the space's
+ * - Public (spaces only): anyone on the internet, no account needed, when the space's
  *   community is General.
- * - General: any signed-in Gameplan user. A General community can hold Public spaces.
+ * - General: everyone signed in except guests; for a space in a Member Access community,
+ *   that community's members. A General community can hold Public spaces.
  * - Member Access: only people on the member list.
  */
 
-import { publicAccessEnabled } from '@/utils/publicAccess'
+import { isAnonymousVisitor, publicAccessEnabled } from '@/utils/publicAccess'
 
 export const VISIBILITY_PUBLIC = 'Public'
 export const VISIBILITY_GENERAL = 'General'
@@ -55,29 +56,62 @@ export function visibilityIcon(value?: string | null) {
   return 'lucide-lock'
 }
 
-/** What each tier means, as the UI explains it. */
-export const VISIBILITY_DESCRIPTIONS: Record<Visibility, string> = {
-  [VISIBILITY_PUBLIC]: 'Anyone with the link, no account needed',
-  [VISIBILITY_GENERAL]: 'Any signed-in Gameplan user',
-  [VISIBILITY_MEMBER_ACCESS]: 'Only people on the explicit member list',
+/**
+ * The mark a space carries in lists and headers: a lock for Member Access, an earth for
+ * Public while the site allows public reading. General, the default, carries none, and a
+ * visitor who is not signed in sees no earth: everything they can open is public.
+ */
+export function audienceIcon(value?: string | null): 'lucide-lock' | 'lucide-earth' | null {
+  const tier = visibilityTier(value)
+  if (tier === VISIBILITY_MEMBER_ACCESS) return 'lucide-lock'
+  if (tier === VISIBILITY_PUBLIC && publicAccessEnabled() && !isAnonymousVisitor()) {
+    return 'lucide-earth'
+  }
+  return null
 }
 
+/** The tooltip for an `audienceIcon`. */
+export function audienceLabel(value?: string | null): string {
+  return audienceIcon(value) === 'lucide-earth' ? 'Public' : 'Member Access'
+}
+
+/** The community a space sits in, as far as describing the space's audience needs. */
+export type CommunityContext =
+  | { title?: string | null; visibility?: string | null }
+  | null
+  | undefined
+
 /**
- * What a tier means for this doctype. A General community is read by signed-in users,
- * but the Public spaces in it are open to anyone, so its description says so.
+ * Who can read a record at `tier`, as every dialog and picker words it. A General space
+ * is read by everyone its community lets in, so its description depends on the community.
  */
-export function visibilityDescription(doctype: VisibilityDoctype, tier: Visibility): string {
-  if (doctype === 'GP Team' && tier === VISIBILITY_GENERAL && publicAccessEnabled()) {
-    return 'Any signed-in Gameplan user. Spaces in it can be made Public, for anyone with the link'
+export function visibilityDescription(
+  doctype: VisibilityDoctype,
+  tier: Visibility,
+  community?: CommunityContext,
+): string {
+  if (tier === VISIBILITY_PUBLIC) {
+    return 'Anyone on the internet, no account needed. Search engines can list it.'
   }
-  return VISIBILITY_DESCRIPTIONS[tier]
+  if (tier === VISIBILITY_MEMBER_ACCESS) {
+    return doctype === 'GP Team'
+      ? 'Only people added to this Community.'
+      : 'Only people added to this Space.'
+  }
+  if (doctype === 'GP Project' && community && isMemberAccess(community.visibility)) {
+    return `Every member of ${community.title || 'this Community'}.`
+  }
+  const everyone = 'Everyone signed in to Gameplan, except guests.'
+  return doctype === 'GP Team' && publicAccessEnabled()
+    ? `${everyone} Spaces in it can be made Public.`
+    : everyone
 }
 
 /** Why a space cannot be Public in a community, or '' when it can. */
-export function publicBlockedReason(communityVisibility?: string | null): string {
-  return isMemberAccess(communityVisibility)
-    ? 'Only Spaces in a Community that all members can read can be Public.'
-    : ''
+export function publicBlockedReason(community?: CommunityContext): string {
+  if (!community || !isMemberAccess(community.visibility)) return ''
+  const name = community.title || 'This Community'
+  return `${name} is a Member Access Community. Only Spaces in a General Community can be Public.`
 }
 
 // Creation forms lead with the default and keep the widest audience last.
@@ -94,14 +128,15 @@ const FORM_ORDER: readonly Visibility[] = [
 export function creatableVisibilityOptions(
   doctype: VisibilityDoctype,
   isAdmin: boolean,
-  communityVisibility?: string | null,
+  community?: CommunityContext,
 ) {
   const tiers = tiersFor(doctype).filter(
-    (tier) => tier !== VISIBILITY_PUBLIC || (isAdmin && !publicBlockedReason(communityVisibility)),
+    (tier) => tier !== VISIBILITY_PUBLIC || (isAdmin && !publicBlockedReason(community)),
   )
   return FORM_ORDER.filter((tier) => tiers.includes(tier)).map((tier) => ({
-    label: `${tier} — ${visibilityDescription(doctype, tier)}`,
+    label: tier,
     value: tier,
+    description: visibilityDescription(doctype, tier, community),
   }))
 }
 
@@ -114,7 +149,7 @@ export function visibilityFilterOptions(doctype: VisibilityDoctype, records: Vis
   const active = records.filter((record) => !record.archived_at)
   const archived = records.length - active.length
   return [
-    { label: `All (${active.length})`, value: 'All' },
+    { label: `All active (${active.length})`, value: 'All' },
     ...tiersFor(doctype).map((tier) => ({
       label: `${tier} (${active.filter((record) => visibilityTier(record.visibility) === tier).length})`,
       value: tier,

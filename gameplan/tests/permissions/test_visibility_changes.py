@@ -376,6 +376,44 @@ class TestVisibilityChangeImpact(GameplanTestCase):
 		self.save_as_admin(self.space, visibility=VISIBILITY_GENERAL)
 		self.assertFalse(self.visibility_impact(self.space, VISIBILITY_MEMBER_ACCESS)["leaving_public"])
 
+	def test_tightening_a_space_names_the_few_who_lose_it_and_counts_who_keep_it(self):
+		impact = self.visibility_impact(self.space, VISIBILITY_MEMBER_ACCESS)
+
+		losing = {user.full_name for user in (self.second_member, self.outsider)}
+		self.assertEqual(set(impact["users_losing_access_names"]), losing)
+		self.assertFalse(impact["losing_access_are_guests"])
+		self.assertIn(self.member.name, self.space_readers_after(VISIBILITY_MEMBER_ACCESS))
+		self.assertEqual(impact["readers_after"], len(self.space_readers_after(VISIBILITY_MEMBER_ACCESS)))
+
+	def space_readers_after(self, visibility):
+		from gameplan.mixins.visibility import gameplan_users
+		from gameplan.permissions import users_who_can_view_space
+
+		self.save_as_admin(self.space, visibility=visibility)
+		try:
+			return set(users_who_can_view_space(gameplan_users(), self.space.name))
+		finally:
+			self.save_as_admin(self.space, visibility=VISIBILITY_GENERAL)
+
+	def test_closing_a_community_names_the_active_public_spaces_in_the_way(self):
+		create_space("Impact Public", self.community, visibility=VISIBILITY_PUBLIC)
+		archived = create_space("Impact Old Public", self.community, visibility=VISIBILITY_PUBLIC)
+		frappe.db.set_value("GP Project", archived.name, "archived_at", frappe.utils.now())
+
+		impact = self.visibility_impact(self.community, VISIBILITY_MEMBER_ACCESS)
+
+		self.assertEqual(impact["blocked_by"], ["Impact Public"])
+		self.assertEqual(self.visibility_impact(self.community, VISIBILITY_GENERAL)["blocked_by"], [])
+
+	def test_archived_public_spaces_turn_general_when_the_community_closes(self):
+		archived = create_space("Impact Old Public", self.community, visibility=VISIBILITY_PUBLIC)
+		frappe.db.set_value("GP Project", archived.name, "archived_at", frappe.utils.now())
+
+		self.save_as_admin(self.community, visibility=VISIBILITY_MEMBER_ACCESS)
+
+		self.assertEqual(stored_visibility(self.community), VISIBILITY_MEMBER_ACCESS)
+		self.assertEqual(stored_visibility(archived), VISIBILITY_GENERAL)
+
 
 def add_space_state(user, space):
 	"""An unread record, a legacy pin and a follow for `user` on `space`."""

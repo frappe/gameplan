@@ -135,16 +135,47 @@ def check_public_space_placement(space):
 
 
 def check_community_can_close(community):
-	"""Refuse making a community Member Access while it still holds Public Spaces."""
+	"""Refuse making a community Member Access while it still holds active Public Spaces."""
 	if community.visibility != VISIBILITY_MEMBER_ACCESS or not community.has_value_changed("visibility"):
 		return
-	public = frappe.get_all(
-		"GP Project", filters={"team": community.name, "visibility": VISIBILITY_PUBLIC}, pluck="title"
-	)
+	public = public_spaces_blocking_close(community.name)
 	if public:
 		frappe.throw(
 			_("Make these Spaces General or Member Access first: {0}").format(", ".join(public)),
 			title=_("This Community has Public Spaces"),
+		)
+
+
+def public_spaces_blocking_close(community):
+	"""Titles of the active Public Spaces that keep `community` from becoming Member Access."""
+	return frappe.get_all(
+		"GP Project",
+		filters={"team": community, "visibility": VISIBILITY_PUBLIC, "archived_at": ("is", "not set")},
+		pluck="title",
+		order_by="title asc",
+	)
+
+
+def demote_archived_public_spaces(community):
+	"""Make the archived Public Spaces of a community that became Member Access General.
+
+	An archived space has no visibility menu, so it must not block the change; and a Public
+	Space cannot sit in a Member Access community once it is restored.
+	"""
+	if community.visibility != VISIBILITY_MEMBER_ACCESS or not community.has_value_changed("visibility"):
+		return
+	for name in frappe.get_all(
+		"GP Project", filters={"team": community.name, "visibility": VISIBILITY_PUBLIC}, pluck="name"
+	):
+		frappe.db.set_value(
+			"GP Project",
+			name,
+			{
+				"visibility": VISIBILITY_GENERAL,
+				"visibility_set_by": frappe.session.user,
+				"visibility_set_at": frappe.utils.now(),
+			},
+			update_modified=False,
 		)
 
 

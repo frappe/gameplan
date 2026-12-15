@@ -30,12 +30,23 @@
           </Tooltip>
           <!-- One run of text, so a long author or space name pushes the post out of view
                and the line ends in a single ellipsis, not a stub of the post's first letter. -->
-          <p class="min-w-0 truncate">
+          <!-- A visitor on the public site browses one mixed list, so on a phone the
+               space leads, where truncation cannot cut it off. -->
+          <p v-if="showSpaceName && placeFirst" class="min-w-0 truncate">
+            <span>{{ placeLabel }}</span>
+            <span aria-hidden="true">&nbsp;·&nbsp;</span>
+            <span>{{ $user(post.by).full_name.trim() }}</span>
+            <span>:&nbsp;{{ post.content }}</span>
+          </p>
+          <p v-else class="min-w-0 truncate">
             <span>{{ $user(post.by).full_name.trim() }}</span>
             <span v-if="showSpaceName">&nbsp;in {{ placeLabel }}</span>
             <span
-              v-if="showSpaceName && isSpacePrivate(discussion.project)"
-              class="lucide-lock ms-0.5 inline-block h-3 w-3 align-[-1px] text-ink-gray-6"
+              v-if="showSpaceName && spaceAudienceIcon"
+              :class="[
+                spaceAudienceIcon,
+                'ms-0.5 inline-block h-3 w-3 align-[-1px] text-ink-gray-6',
+              ]"
             />
             <span>:&nbsp;{{ post.content }}</span>
           </p>
@@ -112,7 +123,9 @@ import { getCommunity } from '@/data/communities'
 import { getSpace, useSpace } from '@/data/spaces'
 import { Discussion } from '@/data/discussions'
 import { fullTimestamp, relativeTimestamp } from '@/utils'
-import { isMemberAccess } from '@/utils/visibility'
+import { audienceIcon } from '@/utils/visibility'
+import { isPublicVisitor } from '@/utils/publicAccess'
+import { useIsMobile } from '@/utils/useIsMobile'
 
 const props = defineProps<{
   discussion: Discussion
@@ -177,8 +190,10 @@ const timestamp = computed(() => {
   return { at, tooltip: props.showCreatedAt ? `Started ${date}` : date }
 })
 
-function isSpacePrivate(spaceId: string) {
-  const space = useSpace(spaceId).value
-  return space ? isMemberAccess(space.visibility) : false
-}
+const space = useSpace(() => props.discussion.project)
+const isMobile = useIsMobile()
+const placeFirst = computed(() => isPublicVisitor() && isMobile.value)
+const spaceAudienceIcon = computed(() =>
+  space.value ? audienceIcon(space.value.visibility) : null,
+)
 </script>

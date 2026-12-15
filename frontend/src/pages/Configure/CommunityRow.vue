@@ -33,11 +33,20 @@
             {{ membersLabel }}
           </button>
           <span aria-hidden="true"> · </span>
-          <span>{{ visibilityTier(community.visibility) }}</span>
+          <span>{{ visibilityLabel }}</span>
         </div>
       </div>
     </ListCell>
 
+    <ListCell class="max-md:hidden">
+      <div class="flex min-w-0 items-center gap-1.5 text-sm text-ink-gray-5">
+        <span
+          :class="[visibilityIcon(community.visibility), 'size-3.5 shrink-0']"
+          aria-hidden="true"
+        />
+        <span class="truncate">{{ visibilityLabel }}</span>
+      </div>
+    </ListCell>
     <ListCell class="max-md:hidden">
       <Button
         size="xs"
@@ -77,7 +86,7 @@ import CommunityImage from '@/components/CommunityImage.vue'
 import { isCommunityJoined, type Community } from '@/data/communities'
 import { useSessionUser } from '@/data/users'
 import { canManageCommunity } from '@/utils/permissions'
-import { isMemberAccess, visibilityTier } from '@/utils/visibility'
+import { isMemberAccess, visibilityIcon, visibilityTier } from '@/utils/visibility'
 import CommunityImageUploader from './CommunityImageUploader.vue'
 import CommunityOptions from './CommunityOptions.vue'
 import MembershipButton from './MembershipButton.vue'
@@ -85,6 +94,7 @@ import MembershipButton from './MembershipButton.vue'
 const props = defineProps<{
   community: Community
   spacesCount: number
+  publicSpacesCount: number
 }>()
 
 const emit = defineEmits<{
@@ -101,6 +111,14 @@ const canManage = computed(() => canManageCommunity(props.community, sessionUser
 const showMembershipButton = computed(() => {
   if (sessionUser.isGuest || props.community.archived_at) return false
   return isCommunityJoined(props.community) || !isMemberAccess(props.community.visibility)
+})
+
+// "What is public right now?" is the audit question, so a General community says how
+// many of its spaces are open to anyone.
+const visibilityLabel = computed(() => {
+  const tier = visibilityTier(props.community.visibility)
+  if (!props.publicSpacesCount) return tier
+  return `${tier} · ${props.publicSpacesCount} public`
 })
 
 const spacesLabel = computed(() => formatCount(props.spacesCount, 'space'))

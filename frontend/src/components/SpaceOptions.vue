@@ -48,7 +48,7 @@ const showSpaceAccessDialog = ref(false)
 
 const options = computed(() => [
   {
-    label: 'Visibility',
+    label: 'Manage access…',
     icon: 'lucide-eye',
     onClick: () => (showSpaceAccessDialog.value = true),
     condition: () => canManageAccess.value,

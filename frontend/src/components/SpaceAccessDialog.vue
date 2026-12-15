@@ -7,6 +7,9 @@
             <div class="min-w-0">
               <p class="text-base-medium text-ink-gray-8">{{ accessLabel }}</p>
               <p class="mt-1 text-p-sm text-ink-gray-5">{{ accessDescription }}</p>
+              <p v-if="!canChangeVisibility" class="mt-1 text-p-sm text-ink-gray-5">
+                Only Gameplan Admins can change this.
+              </p>
             </div>
             <div class="flex shrink-0 items-center gap-2 self-end sm:self-auto">
               <Button
@@ -24,7 +27,7 @@
             :name="space.name"
             :title="space.title"
             :visibility="space.visibility"
-            :community-visibility="getCommunity(space.team)?.visibility"
+            :community="getCommunity(space.team)"
             @changed="spaceList.reload()"
           />
         </section>
@@ -97,7 +100,7 @@
               @keydown.enter="invite"
             />
             <Button
-              class="ms-auto w-13 shrink-0"
+              class="ms-auto shrink-0"
               @click="invite"
               :loading="spaces.runDocMethod.isLoading(space.name, 'invite_guest')"
             >
@@ -156,7 +159,12 @@ import { isGameplanAdmin, useSessionUser, useUser, users } from '@/data/users'
 import { errorText } from '@/utils'
 import { canInviteGuests, canManageSpace } from '@/utils/permissions'
 import { GPGuestAccess, GPInvitation, GPProject } from '@/types/doctypes'
-import { isMemberAccess, VISIBILITY_PUBLIC, visibilityTier } from '@/utils/visibility'
+import {
+  isMemberAccess,
+  visibilityDescription,
+  VISIBILITY_PUBLIC,
+  visibilityTier,
+} from '@/utils/visibility'
 
 const props = defineProps<{ spaceId: string }>()
 const show = defineModel<boolean>()
@@ -209,14 +217,15 @@ let guestsAndInvites = computed(() => {
 
 const accessLabel = computed(() => visibilityTier(space.value?.visibility))
 const accessDescription = computed(() => {
-  if (visibilityTier(space.value?.visibility) === VISIBILITY_PUBLIC) {
-    return 'Anyone with the link can read this space without signing in.'
-  }
-  if (isMemberAccess(space.value?.visibility)) {
-    return 'Only selected community users and invited guests can view this space.'
-  }
-  return 'Every community user can view this space. Guests need an explicit invite.'
+  const description = visibilityDescription(
+    'GP Project',
+    visibilityTier(space.value?.visibility),
+    getCommunity(space.value?.team || ''),
+  )
+  // Guests reach a General or Member Access space only through an invite below.
+  return isPublicSpace.value ? description : `${description} Guests see it only when invited.`
 })
+const isPublicSpace = computed(() => visibilityTier(space.value?.visibility) === VISIBILITY_PUBLIC)
 
 let addableUsers = computed(() => {
   let communityMembers = getCommunity(space.value?.team || '')?.members || []
@@ -298,7 +307,10 @@ function remove(user: GuestAccess | PendingInvitation) {
   } else {
     removeDialog.options = {
       title: 'Remove Guest User',
-      message: `${useUser(user.user).full_name} will lose access to this space.`,
+      // A public space stays readable to them; what goes is the guest grant itself.
+      message: isPublicSpace.value
+        ? `${useUser(user.user).full_name} will no longer be an invited guest of ${space.value?.title}. ${space.value?.title} is public, so they can still read it.`
+        : `${useUser(user.user).full_name} will lose access to this space.`,
       actions: [
         {
           label: 'Remove',
