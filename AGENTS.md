@@ -39,10 +39,11 @@ still carries the old names. Do not rename the doctypes.
 
 ## Traps
 
-- **The vendored `./frappe-ui/` is not the version that runs.** The submodule is on
-  beta.28, far behind the release `frontend/package.json` pins. `yarn dev:frappe-ui` symlinks the
-  stale checkout. Read `frontend/node_modules/frappe-ui/` for current library
-  source; use `./frappe-ui/` only when doing library work.
+- **The vendored `./frappe-ui/` is not the version that runs.** `yarn dev` and builds
+  use the npm release `frontend/package.json` pins; `yarn dev:frappe-ui` symlinks the
+  submodule instead, which lags unless it is bumped with that pin. Read
+  `frontend/node_modules/frappe-ui/` for current library source; use `./frappe-ui/`
+  only when doing library work.
 - **Cypress wipes the entire site**, not the records a spec created — `resetData`
   calls `gameplan.ui_test_helpers.reset`. Point it at a disposable site, nothing else.
 - **Colour shades**: in Gameplan code use gray tokens. Amber survives in
