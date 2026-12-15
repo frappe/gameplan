@@ -1,6 +1,6 @@
 import frappe
 
-__version__ = "0.1.56"
+__version__ = "0.1.57"
 
 
 def is_guest(user=None):
