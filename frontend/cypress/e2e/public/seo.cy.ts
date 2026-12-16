@@ -110,7 +110,7 @@ describe('Public search indexing', () => {
     cy.clearCookies()
     cy.visit(threadPath())
     cy.intercept('GET', '**/gameplan.public_lists.comments*start=50*').as('laterReplies')
-    cy.contains('a', 'Next page of replies').click()
+    cy.contains('a', 'Next page').click()
     cy.location('search').should('eq', '?page=2')
     cy.get('.comments-timeline').should('be.visible')
     cy.wait('@laterReplies')

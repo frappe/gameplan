@@ -313,7 +313,7 @@
           title="No results"
           :description="
             publicVisitor
-              ? 'No results in public discussions. Log in to search everything you have access to.'
+              ? 'Nothing public matches. Log in to search more.'
               : 'Try different words or fewer filters.'
           "
         />

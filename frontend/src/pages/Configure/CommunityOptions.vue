@@ -65,7 +65,7 @@ const options = computed(() => [
     onClick: () => emit('view-members', props.community.name),
   },
   {
-    label: 'Visibility',
+    label: 'Change visibility…',
     icon: 'lucide-eye',
     onClick: () => (showVisibilityDialog.value = true),
     condition: () => !props.community.archived_at && isGameplanAdmin(),

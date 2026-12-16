@@ -32,7 +32,7 @@
           :loading="communities.insert.loading"
           @click="submit"
         >
-          Create
+          Create Community
         </Button>
       </div>
     </template>

@@ -80,7 +80,7 @@
       <a v-if="publicPageStart() > 0" :href="publicPageLink(-1)" class="underline">Previous page</a>
       <Button
         v-if="comments.hasNextPage || polls.hasNextPage"
-        label="Next page of replies"
+        label="Next page"
         :href="publicPageLink(1)"
         target="_self"
       />

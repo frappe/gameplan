@@ -84,7 +84,7 @@ def limit_anonymous_request_rate():
 	if count == 1:
 		frappe.cache.expire(cache_key, RATE_LIMIT_WINDOW_SECONDS * 2)
 	if count > limit:
-		frappe.throw("Too many requests. Please wait a minute, or sign in.", frappe.RateLimitExceededError)
+		frappe.throw("Too many requests. Wait a minute, or log in.", frappe.RateLimitExceededError)
 
 
 def rate_limit_key(endpoint, arguments):

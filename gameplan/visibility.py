@@ -82,7 +82,7 @@ def require_admin_to_publish(was_public, will_be_public):
 	from gameplan.permissions import is_global_admin
 
 	if not was_public and will_be_public and not is_global_admin(frappe.session.user):
-		frappe.throw(_("Only Gameplan Admins can publish existing content"), frappe.PermissionError)
+		frappe.throw(_("Only Gameplan Admins can make existing discussions Public."), frappe.PermissionError)
 
 
 def visibility_tier(value) -> str:
@@ -127,10 +127,11 @@ def check_public_space_placement(space):
 	"""Refuse a Public Space inside a Member Access community, whatever route saves it."""
 	if space.visibility != VISIBILITY_PUBLIC or not space.team:
 		return
-	if frappe.db.get_value("GP Team", space.team, "visibility") == VISIBILITY_MEMBER_ACCESS:
+	community = frappe.db.get_value("GP Team", space.team, ["title", "visibility"], as_dict=True)
+	if community and community.visibility == VISIBILITY_MEMBER_ACCESS:
 		frappe.throw(
-			_("A Space can be Public only in a Community that all members can read."),
-			title=_("Cannot make this Space public"),
+			_("{0} is Members only, so its Spaces cannot be Public.").format(community.title),
+			title=_("Cannot make this Space Public"),
 		)
 
 

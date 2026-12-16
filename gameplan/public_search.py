@@ -43,10 +43,10 @@ class PublicGameplanSearch(GameplanSearch):
 	def search(self, query: str, title_only=False, filters=None, sort_by=None):
 		self.require_access()
 		if not isinstance(query, str) or len(query) > MAX_QUERY_LENGTH:
-			frappe.throw("Search must be text of at most 200 characters.")
+			frappe.throw("Search is limited to 200 characters.")
 		query = query.strip()
 		if len(query.split()) > MAX_QUERY_WORDS:
-			frappe.throw("Search must contain at most 12 words.")
+			frappe.throw("Search is limited to 12 words.")
 		filters = self.validate_filters(filters)
 		if len(query) < 2 or not self.index_exists():
 			return self._empty_search_result(title_only, filters)

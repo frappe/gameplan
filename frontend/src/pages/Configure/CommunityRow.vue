@@ -118,7 +118,7 @@ const showMembershipButton = computed(() => {
 const visibilityLabel = computed(() => {
   const tier = tierLabel(visibilityTier(props.community.visibility))
   if (!props.publicSpacesCount) return tier
-  return `${tier} · ${props.publicSpacesCount} public`
+  return `${tier} · ${props.publicSpacesCount} Public`
 })
 
 const spacesLabel = computed(() => formatCount(props.spacesCount, 'space'))

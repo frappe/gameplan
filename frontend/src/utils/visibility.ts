@@ -100,14 +100,12 @@ export function visibilityDescription(
     return 'Anyone on the internet, no account needed.'
   }
   if (tier === VISIBILITY_MEMBER_ACCESS) {
-    return doctype === 'GP Team'
-      ? 'Only people added to this Community.'
-      : 'Only people added to this Space.'
+    return 'Only people you add.'
   }
   if (doctype === 'GP Project' && community && isMemberAccess(community.visibility)) {
     return `Every member of ${community.title || 'this Community'}.`
   }
-  const everyone = 'Everyone signed in to Gameplan, except guests.'
+  const everyone = 'Everyone in Gameplan, except guests.'
   return doctype === 'GP Team' && publicAccessEnabled()
     ? `${everyone} Spaces in it can be made Public.`
     : everyone
@@ -152,7 +150,7 @@ export function visibilityFilterOptions(doctype: VisibilityDoctype, records: Vis
   const active = records.filter((record) => !record.archived_at)
   const archived = records.length - active.length
   return [
-    { label: `All active (${active.length})`, value: 'All' },
+    { label: `All (${active.length})`, value: 'All' },
     ...tiersFor(doctype).map((tier) => ({
       label: `${tierLabel(tier)} (${active.filter((record) => visibilityTier(record.visibility) === tier).length})`,
       value: tier,

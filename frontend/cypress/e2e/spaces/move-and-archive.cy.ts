@@ -87,7 +87,7 @@ describe('Moving and archiving a space', () => {
     openCommunitySpaces(alpha, alphaTitle)
     cy.get('input[aria-label="Space title"]:disabled').should('not.exist')
     // The visibility filter is a reka-ui Select (role=combobox); its trigger shows
-    // the current value "All active (N)". Switch it to "Archived" to reveal the archived
+    // the current value "All (N)". Switch it to "Archived" to reveal the archived
     // space.
     cy.contains('[role="combobox"]', 'All').click()
     cy.get('[role="option"]:visible').contains('Archived').click()

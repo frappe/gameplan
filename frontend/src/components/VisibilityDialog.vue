@@ -34,7 +34,7 @@
         class="space-y-1.5 rounded-6 border border-outline-gray-2 px-3 py-2.5"
       >
         <div class="text-base-medium text-ink-gray-8">What this changes</div>
-        <div v-if="impactLoading" class="text-p-sm text-ink-gray-5">Working it out…</div>
+        <div v-if="impactLoading" class="text-p-sm text-ink-gray-5">Checking…</div>
         <ul v-else class="list-disc space-y-1 pl-4 text-p-sm text-ink-gray-7">
           <li v-for="line in impactLines" :key="line">{{ line }}</li>
         </ul>
@@ -181,14 +181,14 @@ const impactLines = computed(() => {
     // Once anyone can read it, a count of signed-in people gaining access understates
     // who can see it, so say who can and how much is exposed.
     const lines = [
-      'Anyone on the internet will be able to find and read it without signing in, including search engines.',
+      'Anyone on the internet can read it without logging in, and search engines can list it.',
       'Anyone can sign up and reply, with limits on new accounts.',
     ]
     if (i.discussions_made_public) {
       lines.push(
         `${countLabel(i.discussions_made_public, 'discussion')} and ${
           i.discussions_made_public === 1 ? 'its' : 'their'
-        } replies ${verb(i.discussions_made_public, 'becomes', 'become')} public, including everything already posted.`,
+        } replies ${verb(i.discussions_made_public, 'becomes', 'become')} Public.`,
       )
     }
     return lines
@@ -197,31 +197,27 @@ const impactLines = computed(() => {
     i.users_gaining_access &&
       `${countLabel(i.users_gaining_access, 'person', 'people')} will be able to read it.`,
     i.discussions_revealed &&
-      `${countLabel(i.discussions_revealed, 'discussion')} ${verb(
-        i.discussions_revealed,
-        'becomes',
-        'become',
-      )} readable to them, including everything already posted.`,
+      `They can read ${countLabel(i.discussions_revealed, 'more discussion', 'more discussions')}, with all their replies.`,
     i.discussions_made_public &&
       `${countLabel(i.discussions_made_public, 'discussion')} ${verb(
         i.discussions_made_public,
         'becomes',
         'become',
-      )} readable by anyone on the internet, without signing in.`,
+      )} readable by anyone on the internet, without logging in.`,
     i.users_losing_access && losingAccessLine(i),
     i.readers_after !== null &&
       selected.value === VISIBILITY_MEMBER_ACCESS &&
-      `Only ${countLabel(i.readers_after, 'person', 'people')} will be able to read it: the people added to this Space, invited guests and Gameplan Admins.`,
+      `Only ${countLabel(i.readers_after, 'person', 'people')} will be able to read it: its members, invited guests and Gameplan Admins.`,
     i.discussions_no_longer_public &&
       `${countLabel(i.discussions_no_longer_public, 'discussion')} ${verb(
         i.discussions_no_longer_public,
         'stops',
         'stop',
-      )} being readable without signing in.`,
+      )} being readable without logging in.`,
   ].filter((line): line is string => typeof line === 'string')
   if (i.leaving_public) {
     lines.push(
-      'Anything that was public may already have been read, cached or indexed elsewhere. Moving it back does not undo that.',
+      'Anything that was Public may already have been read, copied or indexed elsewhere. Changing it back does not undo that.',
     )
   }
   if (!lines.length) lines.push('Nobody gains or loses access.')
@@ -258,8 +254,8 @@ function losingAccessLine(i: Impact) {
     // Leaving Public: these joined from the public site, or are guests of other spaces.
     return `${who}, who ${many ? 'are' : 'is'} not ${many ? 'Gameplan members' : 'a Gameplan member'}, will no longer be able to read or reply here. Their existing posts stay.`
   }
-  const where = isCommunity.value ? ` across ${countLabel(i.spaces_losing_readers, 'space')}` : ''
-  return `${who} will lose access${where}, along with their follows and unread markers there.`
+  const where = isCommunity.value ? ` to ${countLabel(i.spaces_losing_readers, 'Space')}` : ''
+  return `${who} will lose access${where}, and their follows and unread markers there.`
 }
 
 function verb(n: number, one: string, many: string) {

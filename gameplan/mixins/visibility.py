@@ -40,7 +40,7 @@ class HasVisibility:
 		if self.is_new():
 			if visibility_tier(self.visibility) == VISIBILITY_PUBLIC:
 				frappe.throw(
-					_("Only Gameplan Admins can make something readable without signing in"),
+					_("Only Gameplan Admins can create a Public Space."),
 					frappe.PermissionError,
 				)
 			return

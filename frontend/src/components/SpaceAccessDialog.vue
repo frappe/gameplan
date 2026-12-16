@@ -34,9 +34,9 @@
 
         <section v-if="isMemberAccess(space.visibility)" class="space-y-3">
           <div>
-            <h3 class="text-base-medium text-ink-gray-7">Users</h3>
+            <h3 class="text-base-medium text-ink-gray-7">Members</h3>
             <p class="mt-1 text-p-sm text-ink-gray-5">
-              Add community users who should be able to open this private space.
+              Add people from this Community who should read this Space.
             </p>
           </div>
 
@@ -79,7 +79,7 @@
               class="py-6"
               icon="lucide-users"
               title="No members yet"
-              description="No one has been added to this private space."
+              description="Add people above so they can read this Space."
             />
           </div>
         </section>
@@ -307,10 +307,10 @@ function remove(user: GuestAccess | PendingInvitation) {
     }
   } else {
     removeDialog.options = {
-      title: 'Remove Guest User',
+      title: 'Remove guest?',
       // A public space stays readable to them; what goes is the guest grant itself.
       message: isPublicSpace.value
-        ? `${useUser(user.user).full_name} will no longer be an invited guest of ${space.value?.title}. ${space.value?.title} is public, so they can still read it.`
+        ? `${useUser(user.user).full_name} will no longer be a guest of ${space.value?.title}. It is Public, so they can still read it.`
         : `${useUser(user.user).full_name} will lose access to this space.`,
       actions: [
         {

@@ -3,7 +3,7 @@
     v-if="becomesPublic"
     class="mt-3"
     theme="amber"
-    title="This will be public"
+    title="This will be Public"
     :description="description"
   />
 </template>
@@ -36,7 +36,10 @@ const becomesPublic = computed(
 )
 
 const description = computed(() => {
-  const what = props.count === 1 ? 'This discussion' : `These ${props.count} discussions`
-  return `${target.value?.title} is a public space. ${what} and all replies can be read by anyone on the internet without signing in, and search engines can list them.`
+  const what =
+    props.count === 1
+      ? 'this discussion and its replies'
+      : `these ${props.count} discussions and their replies`
+  return `${target.value?.title} is Public. Anyone on the internet can read ${what} without logging in, and search engines can list them.`
 })
 </script>

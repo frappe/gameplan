@@ -71,12 +71,12 @@ describe('Public access regression checks', () => {
 
   it('shows matching counts and tier filters for communities and spaces', () => {
     cy.visit('/g/settings/communities')
-    cy.contains('button[role="combobox"]', 'All active (1)').click()
+    cy.contains('button[role="combobox"]', 'All (1)').click()
     cy.contains('[role="option"]', 'Public').should('not.exist')
     cy.contains('[role="option"]', 'General (1)').click()
     cy.iconButton('Open Source Community Options').should('be.visible')
     cy.visit(`/g/settings/communities/${ids.community}/spaces`)
-    cy.contains('button[role="combobox"]', 'All active (3)').click()
+    cy.contains('button[role="combobox"]', 'All (3)').click()
     cy.contains('[role="option"]', 'General (1)').should('be.visible')
     cy.contains('[role="option"]', 'Members only (1)').should('be.visible')
     cy.contains('[role="option"]', 'Public (1)').click()

@@ -49,16 +49,16 @@
         v-if="newSpace.doc.visibility === VISIBILITY_PUBLIC && publicAccessEnabled()"
         class="mt-3 w-full"
         theme="amber"
-        title="This will be public"
-        description="Anyone on the internet will be able to read this Space and everything posted in it, without signing in. Search engines can list it."
+        title="This will be Public"
+        description="Anyone on the internet can read this Space and everything in it without logging in, and search engines can list it."
       />
     </template>
 
     <!-- Step 2, for a Member Access Space only: nobody else can read it until added. -->
     <template v-else>
       <p class="text-p-base text-ink-gray-6">
-        Only the people you add can read {{ (newSpace.doc.title ?? '').trim() }}. You are a member
-        already.
+        Only people you add can read {{ (newSpace.doc.title ?? '').trim() }}. You're already a
+        member.
       </p>
       <Combobox
         class="mt-3 w-full"
@@ -157,7 +157,7 @@ const newSpace = useNewDoc<GPProject>('GP Project', {
 })
 const selectedCommunity = ref<string | null>(null)
 // General by default. Gameplan Admins may also create a Public space, but only in a
-// community that all members can read.
+// community that is not Members only.
 const visibilityOptions = computed(() =>
   creatableVisibilityOptions(
     'GP Project',

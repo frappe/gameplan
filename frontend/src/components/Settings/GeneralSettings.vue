@@ -36,8 +36,8 @@ import { publicAccessEnabled } from '@/utils/publicAccess'
 
 const publicReading = publicAccessEnabled()
 const publicReadingDescription = publicReading
-  ? 'Anyone on the internet can read Spaces set to Public, without signing in. Set in the site configuration (gameplan_public_access_enabled).'
-  : 'Spaces cannot be read without signing in, even those set to Public. Set in the site configuration (gameplan_public_access_enabled).'
+  ? 'Anyone on the internet can read Public Spaces without logging in. Turned on by gameplan_public_access_enabled in site_config.json.'
+  : 'Public Spaces are hidden from people who are not logged in. Turn on gameplan_public_access_enabled in site_config.json to open them.'
 
 const saving = ref(false)
 

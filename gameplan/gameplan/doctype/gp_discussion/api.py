@@ -99,7 +99,7 @@ def get_discussions(
 	if gameplan.is_anonymous():
 		# Filtering by participant would confirm whether a guessed address posted here.
 		if participator:
-			refuse("Not allowed without signing in")
+			refuse("Log in to do this.")
 		check_public_filters("GP Discussion", filters)
 	limit = cint(limit)
 	if gameplan.is_anonymous():

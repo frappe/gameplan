@@ -87,7 +87,7 @@ describe('Public forum search', () => {
       `/g/community/${ids.community}/space/${ids.space}/discussion/${ids.discussion}/${ids.discussion_slug}`,
     )
     cy.contains('Question in the later reply').should('not.exist')
-    cy.contains('a', 'Next page of replies').click()
+    cy.contains('a', 'Next page').click()
     cy.contains('Question in the later reply').should('be.visible')
     cy.contains('Poll unavailable').should('not.exist')
     cy.visit('/g/search?q=Borealreply')

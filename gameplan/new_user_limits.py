@@ -84,7 +84,7 @@ def first_day_post_count(user, doctype):
 		"GP User Profile", {"user": user}, POST_COUNTER_FIELDS[doctype], for_update=True
 	)
 	if posted is None:
-		refuse("Your Gameplan profile is unavailable. Contact an administrator before posting.")
+		refuse("Your Gameplan profile could not be found. Ask a Gameplan Admin for help.")
 	return posted
 
 
@@ -107,14 +107,13 @@ def check_first_day(posted, doc):
 		limit, what = MAX_REPLIES_IN_FIRST_DAY, "replies"
 	if cint(posted) >= limit:
 		refuse(
-			f"New accounts can post {limit} {what} on their first day. You can post more once your"
-			" account is a day old."
+			f"New accounts can post {limit} {what} in their first 24 hours. You can post more after that."
 		)
 
 
 def check_edit_window(doc):
 	if now_datetime() - get_datetime(doc.creation) > EDIT_WINDOW:
-		refuse("Posts from new accounts can be edited for 24 hours after posting.")
+		refuse("New accounts can edit a post only within 24 hours of posting it.")
 
 
 def check_post(html):

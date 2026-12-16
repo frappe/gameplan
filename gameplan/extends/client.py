@@ -37,7 +37,7 @@ def get_list(
 		# Nobody is signed in: only public columns, filtered and sorted on public columns,
 		# and the rows cleaned before they leave (see gameplan.public_payload).
 		if parent or group_by:
-			refuse("Not allowed without signing in")
+			refuse("Log in to do this.")
 		fields = public_list_fields(doctype, fields)
 		check_public_filters(doctype, filters)
 		check_public_order_by(doctype, order_by)
