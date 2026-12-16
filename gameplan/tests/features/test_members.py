@@ -166,3 +166,12 @@ class TestMemberManagement(IntegrationTestCase):
 
 		self.assertTrue(users)
 		self.assertTrue(any(user.get("email") for user in users))
+
+	def test_get_user_info_without_gameplan_users(self):
+		"""No matching Gameplan user returns an empty list instead of a SQL error."""
+		create_user("sec_no_gameplan_role@example.com", "NoRole")
+
+		frappe.set_user("Administrator")
+		users = get_user_info(user="sec_no_gameplan_role@example.com")
+
+		self.assertEqual(users, [])

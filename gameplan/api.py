@@ -40,6 +40,9 @@ def get_user_info(user: str | None = None):
 		order_by="full_name asc",
 		distinct=True,
 	).run(as_dict=1)
+	if not users:
+		# An empty `isin` below would render `IN ()`, which MariaDB rejects.
+		return []
 
 	# Get discussion counts for last 3 months
 	Discussion = frappe.qb.DocType("GP Discussion")
