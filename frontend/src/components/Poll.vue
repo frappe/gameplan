@@ -102,7 +102,7 @@
         <div
           v-if="showResults"
           class="absolute inset-y-0 left-0 rounded-4 transition-[width] duration-500 ease-out"
-          :class="isVotedByUser(option.title) ? 'bg-surface-gray-4' : 'bg-surface-gray-2'"
+          :class="isVotedByUser(option.title) ? 'bg-surface-gray-5' : 'bg-surface-gray-4'"
           :style="{ width: `${option.percentage || 0}%` }"
           aria-hidden="true"
         />
