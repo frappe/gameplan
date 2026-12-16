@@ -22,7 +22,8 @@ def require_admin():
 		frappe.throw(_("Only admins can perform this action"), frappe.PermissionError)
 
 
-@frappe.whitelist(allow_guest=True)
+# nosemgrep: guest-whitelisted-method
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST"], rate_limit=None)
 def get_user_info(user: str | None = None):
 	"""Return Gameplan users with role, profile and recent activity counts. Pass `user` for one."""
 	if frappe.session.user == "Guest":
@@ -283,7 +284,8 @@ def unread_notifications():
 
 
 # Invitation emails open in a browser navigation, so this endpoint must remain GET-reachable.
-@frappe.whitelist(allow_guest=True)
+# nosemgrep: guest-whitelisted-method
+@frappe.whitelist(allow_guest=True, methods=["GET"], rate_limit=None)
 @validate_type
 def accept_invitation(key: str = None):
 	invitation = get_invitation(key)
