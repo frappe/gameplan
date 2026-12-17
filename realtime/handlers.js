@@ -1,6 +1,6 @@
 // Frappe loads app handlers after authentication. Keep doc_subscribe unchanged;
 // doc_open joins the separate presence room, whose payload contains account emails.
-const RETRY_DELAYS_MS = [1000, 2000, 4000, 8000, 16000];
+const RETRY_DELAYS_MS = [1000, 2000, 4000, 8000, 16000, 30000];
 
 module.exports = function (socket) {
   // System-type Guests must not receive the Desk-wide list_update feed either.
@@ -18,24 +18,21 @@ module.exports = function (socket) {
     const { message } = await response.json();
     return message === true;
   };
+  // Joins "all" only after the server says yes. While it cannot answer (a deploy or an
+  // outage), keep asking at most every 30 seconds until it does or the socket closes:
+  // a System User can also be a Guest, so an unanswered check must not admit anyone.
   const joinSiteRoom = async () => {
     if (socket.user_type !== "System User") return;
-    for (let attempt = 0; ; attempt++) {
+    for (let attempt = 0; !socket.disconnected; attempt++) {
       try {
         if (await canViewPresence()) socket.join("all");
         return;
       } catch {
-        if (attempt >= RETRY_DELAYS_MS.length) break;
-        await new Promise((resolve) =>
-          setTimeout(resolve, RETRY_DELAYS_MS[attempt]),
-        );
-        if (socket.disconnected) return;
+        const delay =
+          RETRY_DELAYS_MS[Math.min(attempt, RETRY_DELAYS_MS.length - 1)];
+        await new Promise((resolve) => setTimeout(resolve, delay));
       }
     }
-    // The server could not answer (a deploy or an outage), so it could not say this is a
-    // Guest. A Guest's check gets a definite "false" and never reaches this line; do not
-    // leave a System User out of site-wide realtime for the rest of the connection.
-    socket.join("all");
   };
   joinSiteRoom().catch(() => {});
   socket.use(async ([event], next) => {
