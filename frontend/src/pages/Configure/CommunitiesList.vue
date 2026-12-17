@@ -31,10 +31,12 @@
     v-else-if="filteredCommunities.length"
     :columns="{
       base: ['minmax(0,1fr)', 'auto'],
-      // Up to lg the settings dialog is narrower than these columns, so rows stack.
+      // Up to lg the settings dialog is narrower than these columns, so rows stack. At lg
+      // the dialog's content is about 40rem, which these minimums and gaps just fit.
+      // Visibility gets 9rem so 'General · 12 Public' shows whole; the name truncates.
       lg: [
-        'minmax(8rem,3fr)',
-        'minmax(7.5rem,2fr)',
+        'minmax(6.5rem,3fr)',
+        'minmax(9rem,2fr)',
         'minmax(5.5rem,1fr)',
         'minmax(6.5rem,1fr)',
         '5.75rem',

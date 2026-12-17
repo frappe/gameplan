@@ -1,27 +1,33 @@
 <template>
-  <Dialog :title="`Visibility of ${title}`" v-model:open="show" :actions="actions">
+  <!-- Top-aligned so the preview below the options grows downward and the options stay put. -->
+  <Dialog :title="`Visibility of ${title}`" v-model:open="show" :actions="actions" position="top">
     <div class="mt-2 space-y-4">
       <p v-if="!canChange" class="rounded bg-surface-gray-2 px-3 py-2 text-p-sm text-ink-gray-6">
         Only Gameplan Admins can change this.
       </p>
 
-      <RadioGroup
-        :model-value="selected"
-        :disabled="!canChange || saving"
-        label="Who can read"
-        padded
-        @update:model-value="choose($event as Visibility)"
-      >
-        <Radio
-          v-for="tier in tiers"
-          :key="tier.value"
-          :value="tier.value"
-          :label="tierLabel(tier.value) + (tier.value === current ? ' (current)' : '')"
-          :description="tier.description"
-          :disabled="tier.disabled"
-          @click="error && selected === tier.value && choose(tier.value)"
-        />
-      </RadioGroup>
+      <div>
+        <RadioGroup
+          :model-value="selected"
+          :disabled="!canChange || saving"
+          label="Who can read"
+          padded
+          @update:model-value="choose($event as Visibility)"
+        >
+          <Radio
+            v-for="tier in tiers"
+            :key="tier.value"
+            :value="tier.value"
+            :label="tierLabel(tier.value) + (tier.value === current ? ' (current)' : '')"
+            :description="tier.description"
+            :disabled="tier.disabled"
+            @click="impactError && selected === tier.value && choose(tier.value)"
+          />
+        </RadioGroup>
+        <p v-if="blockedReason" class="mt-1 px-1.5 text-p-sm text-ink-gray-6">
+          {{ blockedReason }}
+        </p>
+      </div>
 
       <Alert
         v-if="blockedBy.length"
@@ -34,6 +40,16 @@
       >
         <div class="text-base-medium text-ink-gray-8">What this changes</div>
         <div v-if="impactLoading" class="text-p-sm text-ink-gray-5">Checking…</div>
+        <div v-else-if="impactError" class="flex items-center justify-between gap-3" role="alert">
+          <p class="text-p-sm text-ink-gray-6">{{ impactError }}</p>
+          <Button
+            size="sm"
+            variant="subtle"
+            icon-left="lucide-rotate-ccw"
+            label="Retry"
+            @click="choose(selected)"
+          />
+        </div>
         <ul v-else class="list-disc space-y-1 pl-4 text-p-sm text-ink-gray-7">
           <li v-for="line in impactLines" :key="line">{{ line }}</li>
         </ul>
@@ -46,7 +62,16 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Alert, Dialog, ErrorMessage, Radio, RadioGroup, toast, useDoctype } from 'frappe-ui'
+import {
+  Alert,
+  Button,
+  Dialog,
+  ErrorMessage,
+  Radio,
+  RadioGroup,
+  toast,
+  useDoctype,
+} from 'frappe-ui'
 import { isGameplanAdmin } from '@/data/users'
 import { errorText } from '@/utils'
 import { publicAccessEnabled } from '@/utils/publicAccess'
@@ -89,14 +114,18 @@ const show = defineModel<boolean>()
 
 const isCommunity = computed(() => props.doctype === 'GP Team')
 const tiers = computed(() =>
-  tiersFor(props.doctype).map((value) => {
-    const blocked = value === VISIBILITY_PUBLIC ? publicBlockedReason(props.community) : ''
-    return {
-      value,
-      disabled: Boolean(blocked) && value !== current.value,
-      description: blocked || visibilityDescription(props.doctype, value, props.community),
-    }
-  }),
+  tiersFor(props.doctype).map((value) => ({
+    value,
+    disabled:
+      value === VISIBILITY_PUBLIC &&
+      value !== current.value &&
+      Boolean(publicBlockedReason(props.community)),
+    description: visibilityDescription(props.doctype, value, props.community),
+  })),
+)
+// Said below the options, not in the disabled one's description: that is dimmed too far to read.
+const blockedReason = computed(() =>
+  tiers.value.some((tier) => tier.disabled) ? publicBlockedReason(props.community) : '',
 )
 
 const documents = useDoctype(props.doctype)
@@ -110,6 +139,7 @@ let previewVersion = 0
 const impactLoading = ref(false)
 const saving = computed(() => documents.runDocMethod.isLoading(props.name, 'set_visibility'))
 const error = ref('')
+const impactError = ref('')
 const canSave = computed(
   () =>
     canChange.value &&
@@ -136,6 +166,7 @@ watch([show, () => props.name], () => {
   previewedTier.value = null
   impactLoading.value = false
   error.value = ''
+  impactError.value = ''
 })
 
 async function choose(tier: Visibility) {
@@ -146,6 +177,7 @@ async function choose(tier: Visibility) {
   previewedTier.value = null
   impactLoading.value = false
   error.value = ''
+  impactError.value = ''
   if (!changing.value) return
   impactLoading.value = true
   try {
@@ -160,7 +192,7 @@ async function choose(tier: Visibility) {
     previewedTier.value = tier
   } catch (e) {
     if (version !== previewVersion) return
-    error.value = errorText(e, 'Could not work out what this changes')
+    impactError.value = errorText(e, 'Could not work out what this changes')
   } finally {
     if (version === previewVersion) impactLoading.value = false
   }

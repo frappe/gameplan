@@ -45,6 +45,9 @@
           :disabled="option.disabled"
         />
       </RadioGroup>
+      <p v-if="visibilityBlockedReason" class="mt-1 px-1.5 text-p-sm text-ink-gray-6">
+        {{ visibilityBlockedReason }}
+      </p>
       <Alert
         v-if="newSpace.doc.visibility === VISIBILITY_PUBLIC && publicAccessEnabled()"
         class="mt-3 w-full"
@@ -163,6 +166,9 @@ const visibilityOptions = computed(() =>
     isGameplanAdmin(),
     getCommunity(props.lockedCommunityId || selectedCommunity.value || ''),
   ),
+)
+const visibilityBlockedReason = computed(
+  () => visibilityOptions.value.find((o) => o.disabledReason)?.disabledReason ?? '',
 )
 watch(visibilityOptions, (options) => {
   if (!options.some((o) => o.value === newSpace.doc.visibility && !o.disabled)) {

@@ -40,7 +40,7 @@
             </div>
           </div>
 
-          <nav class="mt-0.5 space-y-0.5">
+          <nav class="mt-0.5 flex flex-col gap-0.5">
             <template v-for="group in spaceGroups" :key="group.label">
               <SidebarLabel v-if="group.label" class="mt-3 flex h-7 items-center">{{
                 group.label

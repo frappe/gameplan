@@ -121,7 +121,9 @@ export function publicBlockedReason(community?: CommunityContext): string {
 /**
  * The tiers a creation form offers, in the same order as the visibility dialog. Only a
  * Gameplan Admin may create a Public space, so it is left out for anyone else, and shown
- * disabled with the reason inside a Member Access community, where the server refuses it.
+ * disabled inside a Member Access community, where the server refuses it. A disabled option
+ * keeps its usual description and carries the reason in `disabledReason`, for the form to
+ * show below the options: text inside a disabled option is dimmed too far to read.
  */
 export function creatableVisibilityOptions(
   doctype: VisibilityDoctype,
@@ -136,7 +138,8 @@ export function creatableVisibilityOptions(
         value: tier,
         label: tierLabel(tier),
         disabled: Boolean(blocked),
-        description: blocked || visibilityDescription(doctype, tier, community),
+        disabledReason: blocked,
+        description: visibilityDescription(doctype, tier, community),
       }
     })
 }

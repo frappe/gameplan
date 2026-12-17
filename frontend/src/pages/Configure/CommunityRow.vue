@@ -14,9 +14,12 @@
         <div class="truncate text-base-medium text-ink-gray-7">
           {{ community.title }}
         </div>
-        <!-- Phones fold the Spaces / Members columns into one line under the name; the
+        <!-- Below lg the Visibility / Spaces / Members columns fold into one line under
+             the name, visibility first so truncation never hides it (as in SpaceRow); the
              two counts are still the way into those views, as plain text links. -->
         <div class="mt-0.5 truncate text-sm text-ink-gray-5 lg:hidden">
+          <span>{{ visibilityLabel }}</span>
+          <span aria-hidden="true"> · </span>
           <button
             type="button"
             class="hover:text-ink-gray-7"
@@ -32,8 +35,6 @@
           >
             {{ membersLabel }}
           </button>
-          <span aria-hidden="true"> · </span>
-          <span>{{ visibilityLabel }}</span>
         </div>
       </div>
     </ListCell>

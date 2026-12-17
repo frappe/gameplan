@@ -10,10 +10,12 @@
     v-if="filteredSpaces.length"
     :columns="{
       base: ['minmax(0,1fr)', 'auto'],
-      // Up to lg the settings dialog is narrower than these columns, so rows stack.
+      // Up to lg the settings dialog is narrower than these columns, so rows stack. At lg
+      // the dialog's content is about 40rem, which these widths and gaps just fit. Content
+      // gets 12rem so '12 posts / 12 pages / 18 tasks' shows whole.
       lg: hasGuests
-        ? ['minmax(8rem,1fr)', '8rem', '10rem', '4.5rem', '1.75rem']
-        : ['minmax(8rem,1fr)', '8rem', '10rem', '1.75rem'],
+        ? ['minmax(8rem,1fr)', '7rem', '12rem', '4.5rem', '1.75rem']
+        : ['minmax(8rem,1fr)', '7rem', '12rem', '1.75rem'],
     }"
     class="list-gap-6 max-lg:list-gap-1"
   >
