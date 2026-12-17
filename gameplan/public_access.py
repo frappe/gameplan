@@ -46,9 +46,21 @@ def refuse_generic_routes_for_anonymous():
 		return
 	endpoint, arguments = route
 	doctype = arguments.get("doctype")
+	if not doctype or not is_public_doctype(doctype):
+		return
 	allowed = (frappe.api.v2.read_doc, frappe.api.v2.execute_doc_method, frappe.api.v2.handle_rpc_call)
-	if doctype in public_doctypes() and endpoint not in allowed:
+	# Only the canonical spelling reaches the cleaned single-document routes.
+	if doctype not in public_doctypes() or endpoint not in allowed:
 		frappe.throw("Not permitted", frappe.PermissionError)
+
+
+def is_public_doctype(doctype: str) -> bool:
+	"""Whether `doctype` names a public doctype in any spelling.
+
+	MariaDB compares table names without case, so "gp discussion" reads GP Discussion.
+	"""
+	key = doctype.strip().casefold()
+	return any(key == name.casefold() for name in public_doctypes())
 
 
 ANONYMOUS_RATE_LIMITS = {
@@ -122,7 +134,7 @@ def realtime_has_permission(doctype: str, name: str = "", ptype: str = "read"):
 	"""
 	import gameplan
 
-	if gameplan.is_anonymous() and doctype in public_doctypes():
+	if gameplan.is_anonymous() and is_public_doctype(doctype):
 		frappe.throw("Not permitted", frappe.PermissionError)
 	if gameplan.is_guest() and not name:
 		# Doctype rooms broadcast list_update.user (the editor's account email).

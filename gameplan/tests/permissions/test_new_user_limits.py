@@ -220,6 +220,21 @@ class TestEditWindow(NewUserLimitsTestCase):
 			comment.content = "<p>Too late</p>"
 			comment.save()
 
+	def test_a_new_creation_time_does_not_reopen_the_window(self):
+		comment = self.age(self.reply(), hours=25)
+		stored_creation = comment.creation
+		fresh = str(now_datetime())
+		# In one request, then as two: the time first, then the content.
+		for changes in ({"creation": fresh, "content": "<p>Too late</p>"}, {"creation": fresh}):
+			with self.subTest(changes=list(changes)):
+				with self.as_user(self.guest.name), self.assertRaises(NewUserLimitError):
+					frappe.get_doc("GP Comment", comment.name).update(changes).save()
+		with self.as_user(self.guest.name), self.assertRaises(NewUserLimitError):
+			frappe.get_doc("GP Comment", comment.name).update({"content": "<p>Too late</p>"}).save()
+		stored = frappe.db.get_value("GP Comment", comment.name, ("creation", "content"), as_dict=True)
+		self.assertEqual(stored.creation, stored_creation)
+		self.assertNotIn("Too late", stored.content)
+
 	def test_reacting_is_not_editing(self):
 		own = self.age(self.reply(), hours=48)
 		with self.as_user(self.guest.name):

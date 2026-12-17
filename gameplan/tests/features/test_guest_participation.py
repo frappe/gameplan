@@ -74,6 +74,31 @@ class TestGuestParticipation(GameplanTestCase):
 			).insert()
 		self.assertEqual(comment.owner, self.guest.name)
 
+	def test_people_a_guest_names_by_handle_are_stored_as_user_ids(self):
+		handle = frappe.db.get_value("GP User Profile", {"user": self.member.name})
+		content = (
+			f'<blockquote data-rich-quote-id="1" data-author="{handle}"><p>quoted</p></blockquote>'
+			f'<p><span data-type="mention" data-id="{handle}" data-label="M">@M</span> '
+			f'<span data-type="mention" data-id="{self.admin.name}" data-label="A">@A</span></p>'
+		)
+		with self.as_user(self.guest):
+			comment = frappe.get_doc(
+				doctype="GP Comment",
+				reference_doctype="GP Discussion",
+				reference_name=self.discussion.name,
+				content=content,
+			).insert()
+			discussion = frappe.get_doc(
+				doctype="GP Discussion", project=self.space.name, title="Guest post", content=content
+			).insert()
+		for doc in (comment, discussion):
+			with self.subTest(doctype=doc.doctype):
+				stored = frappe.db.get_value(doc.doctype, doc.name, "content")
+				self.assertIn(f'data-author="{self.member.name}"', stored)
+				self.assertIn(f'data-id="{self.member.name}"', stored)
+				self.assertIn(f'data-id="{self.admin.name}"', stored)
+				self.assertNotIn(f'"{handle}"', stored)
+
 	# --- (a) edit own content -------------------------------------------------------
 
 	def test_guest_can_edit_own_comment(self):

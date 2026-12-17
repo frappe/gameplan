@@ -114,7 +114,16 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 				is_anonymous_eligible_space(before.project), is_anonymous_eligible_space(self.project)
 			)
 		self.sanitize_content()
+		self.store_mentions_as_user_ids()
 		self.title = self.title.strip()
+
+	def before_rename(self, old, new, merge=False):
+		"""Refuse frappe's whitelisted Document.rename for discussions.
+
+		A merge through that route moves the replies into another discussion, possibly a
+		public one, without the publication guard in validate. Use move_to_project instead.
+		"""
+		frappe.throw(_("Discussions cannot be renamed or merged."), frappe.PermissionError)
 
 	def on_update(self):
 		self.notify_mentions()

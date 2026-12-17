@@ -108,6 +108,7 @@ class GPComment(HasAttachments, HasMentions, HasReactions, HasTags, Document):
 		elif self.has_value_changed("content"):
 			check_if_space_is_archived(self, action="edit", content_type="comments")
 		self.sanitize_content()
+		self.store_mentions_as_user_ids()
 		self.keep_poll_with_its_discussion()
 		self.clear_highlight_when_new_or_moved()
 

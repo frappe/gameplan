@@ -76,6 +76,16 @@ class GPTeam(HasVisibility, Archivable, Document):
 	def get_affected_space_names(self):
 		return frappe.get_all("GP Project", filters={"team": self.name}, pluck="name")
 
+	def before_rename(self, old, new, merge=False):
+		"""Allow a plain rename, but refuse a merge through frappe's Document.rename.
+
+		That merge moves every Space into another Community without the Community placement
+		rules, the publication guard or a refresh of is_anonymous_readable.
+		merge_into_team runs all of them.
+		"""
+		if merge:
+			frappe.throw(_("Use Merge to combine Communities."), frappe.PermissionError)
+
 	def get_visibility_blockers(self, visibility):
 		if visibility != VISIBILITY_MEMBER_ACCESS:
 			return []

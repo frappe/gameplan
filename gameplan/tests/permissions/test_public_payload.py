@@ -623,6 +623,10 @@ class TestDoorsAroundTheCleaning(PublicContentTestCase):
 			("GET", f"/api/v2/document/GP Discussion/{name}/copy"),
 			("GET", "/api/v2/doctype/GP Comment/count"),
 			("POST", "/api/v2/document/GP Poll"),
+			# MariaDB matches table names without case, so these read the same tables.
+			("GET", "/api/v2/document/gp discussion"),
+			("GET", "/api/resource/Gp%20Comment"),
+			("GET", f"/api/v2/document/gp discussion/{name}"),
 		):
 			with self.subTest(path=path), self.assertRaises(frappe.PermissionError):
 				self.route(path, method)
@@ -651,8 +655,9 @@ class TestDoorsAroundTheCleaning(PublicContentTestCase):
 	def test_anonymous_sockets_cannot_join_doctype_or_document_presence_rooms(self):
 		with switched_on(), self.as_user(ANONYMOUS):
 			for doctype in PUBLIC_FIELDS:
-				with self.subTest(doctype=doctype), self.assertRaises(frappe.PermissionError):
-					realtime_has_permission(doctype, "")
+				for spelling in (doctype, doctype.lower(), f" {doctype.upper()} "):
+					with self.subTest(doctype=spelling), self.assertRaises(frappe.PermissionError):
+						realtime_has_permission(spelling, "")
 			for name in (self.discussion.name, self.hidden_discussion.name):
 				with self.subTest(name=name), self.assertRaises(frappe.PermissionError):
 					realtime_has_permission("GP Discussion", str(name))

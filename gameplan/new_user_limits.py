@@ -51,8 +51,16 @@ def check_new_user_limits(doc, method=None):
 		return
 	if doc.is_new():
 		check_first_day(posted, doc)
-	elif (doc.owner or frappe.db.get_value(doc.doctype, doc.name, "owner")) == user and post_changed(doc):
-		check_edit_window(doc)
+	else:
+		# Judge the edit from the stored author and time. Both arrive with the request,
+		# so a client could otherwise send a fresh `creation` to reopen the edit window.
+		stored = doc.get_doc_before_save() or frappe.db.get_value(
+			doc.doctype, doc.name, ("owner", "creation"), as_dict=True
+		)
+		if doc.owner != stored.owner or get_datetime(doc.creation) != get_datetime(stored.creation):
+			refuse("New accounts cannot change who wrote a post or when.")
+		if stored.owner == user and post_changed(doc):
+			check_edit_window(stored.creation)
 	if doc.is_new() or post_changed(doc):
 		check_post(doc.get("content") if doc.meta.has_field("content") else None)
 
@@ -109,8 +117,8 @@ def check_first_day(posted, doc):
 		refuse(f"New accounts can post {limit} {what} in their first 24 hours. You can post more after that.")
 
 
-def check_edit_window(doc):
-	if now_datetime() - get_datetime(doc.creation) > EDIT_WINDOW:
+def check_edit_window(created):
+	if now_datetime() - get_datetime(created) > EDIT_WINDOW:
 		refuse("New accounts can edit a post only within 24 hours of posting it.")
 
 

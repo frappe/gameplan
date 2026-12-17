@@ -3,6 +3,7 @@
 
 
 import frappe
+from bs4 import BeautifulSoup
 from frappe.utils import get_fullname
 
 from gameplan.permissions import users_who_can_view_content
@@ -10,6 +11,31 @@ from gameplan.utils import extract_mentions, extract_rich_quote_authors
 
 
 class HasMentions:
+	def store_mentions_as_user_ids(self):
+		"""Rewrite profile handles in mentions and rich-quote authors to user IDs.
+
+		A Gameplan Guest sees other people as profile handles, so what they write names
+		people by handle. Everyone else's client looks people up by user ID, and would show
+		a handle as Unknown. Values that are already user IDs are left alone.
+		"""
+		from gameplan.guest_payload import users_for_handles
+
+		mentions_field = getattr(self, "mentions_field", None)
+		html = self.get(mentions_field) if mentions_field else None
+		if not html or not ("data-id" in html or "data-author" in html):
+			return
+
+		soup = BeautifulSoup(html, "html.parser")
+		people = [(tag, "data-id") for tag in soup.find_all("span", attrs={"data-type": "mention"})]
+		people += [(tag, "data-author") for tag in soup.find_all("blockquote", attrs={"data-author": True})]
+		users = users_for_handles({tag.get(attribute) for tag, attribute in people})
+		if not users:
+			return
+		for tag, attribute in people:
+			if tag.get(attribute) in users:
+				tag[attribute] = users[tag[attribute]]
+		self.set(mentions_field, str(soup))
+
 	def notify_mentions(self):
 		mentions_field = getattr(self, "mentions_field", None)
 		if not mentions_field:
