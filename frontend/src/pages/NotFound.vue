@@ -91,8 +91,10 @@ const loadFailedFor = computed(() => {
 })
 
 async function retry() {
+  // Read it first: a successful reload clears the error, and with it loadFailedFor.
+  const destination = loadFailedFor.value
   await reloadCommunityData()
-  if (!communityDataError.value && loadFailedFor.value) await router.replace(loadFailedFor.value)
+  if (!communityDataError.value && destination) await router.replace(destination)
 }
 
 const shownTitle = computed(() => {
