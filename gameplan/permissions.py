@@ -183,7 +183,7 @@ def can_view_content(user, doc):
 	if is_never_public(doc):
 		if gameplan.is_anonymous(user):
 			return False
-		if project and gameplan.is_guest(user):
+		if project and gameplan.is_guest(user) and not is_global_admin(user):
 			return has_guest_access(user, project)
 	if project:
 		return can_view_space(user, project)
@@ -246,9 +246,10 @@ def users_who_can_view_content(users, doc):
 	allowed = users_who_can_view_space(users, project, role_sets=role_sets)
 	if never_public:
 		# A guest reads a task or page only in a Space they were invited to, public or not.
-		_, guest_roles = role_sets
+		# A global admin who also holds the Guest role still reads everything.
+		admins, guest_roles = role_sets
 		granted = _guest_users(project)
-		allowed = [user for user in allowed if user not in guest_roles or user in granted]
+		allowed = [user for user in allowed if user not in guest_roles or user in admins or user in granted]
 	return allowed
 
 
@@ -865,7 +866,7 @@ def never_public_project_criterion(project_field, user=None):
 	user = user or frappe.session.user
 	if gameplan.is_anonymous(user):
 		return NOTHING
-	if gameplan.is_guest(user):
+	if gameplan.is_guest(user) and not is_global_admin(user):
 		return project_field.isin(guest_granted_project_query(user))
 	return accessible_project_criterion(project_field, user)
 

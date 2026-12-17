@@ -153,6 +153,15 @@ class TestPublicRead(GameplanTestCase):
 					self.assertNotIn(str(doc.name), listed(doc.doctype))
 					self.assertEqual(users_who_can_view_content([self.guest.name], doc), [])
 
+			# A System Manager who also holds the Guest role is a global admin and reads it all.
+			self.guest.add_roles("System Manager")
+			for doc in never_public:
+				with self.subTest(doctype=doc.doctype, global_admin=True):
+					self.assert_allowed(doc, "read", self.guest)
+					self.assertIn(str(doc.name), listed(doc.doctype))
+					self.assertEqual(users_who_can_view_content([self.guest.name], doc), [self.guest.name])
+			self.guest.remove_roles("System Manager")
+
 			grant_guest_access(self.guest, self.public_space)
 			for doc in never_public:
 				with self.subTest(doctype=doc.doctype, granted=True):
