@@ -110,6 +110,23 @@ class TestSiteHomePage(GameplanTestCase):
 		with patch.dict(frappe.conf, {PUBLIC_ACCESS_CONFIG_KEY: 1}):
 			self.assertIsNone(website_home_page(ANONYMOUS))
 
+	def test_another_apps_home_page_wins(self):
+		# Frappe asks only the last app's hook, so Gameplan's hook answers for the others.
+		frappe.db.set_single_value("Website Settings", "home_page", "")
+		own = "gameplan.public_access.website_home_page"
+		cases = (
+			({"get_website_user_home_page": ["frappe.utils.cstr", own]}, ANONYMOUS),
+			({"get_website_user_home_page": [own], "website_user_home_page": ["portal"]}, "portal"),
+			({"get_website_user_home_page": [own], "home_page": ["shop"]}, None),
+		)
+		for hooks, expected in cases:
+			with (
+				self.subTest(hooks=hooks),
+				patch.dict(frappe.conf, {PUBLIC_ACCESS_CONFIG_KEY: 1}),
+				patch("frappe.get_hooks", side_effect=lambda hook, *args, h=hooks, **kw: h.get(hook, [])),
+			):
+				self.assertEqual(website_home_page(ANONYMOUS), expected)
+
 	def test_a_private_site_keeps_its_own_home_page(self):
 		with patch.dict(frappe.conf, {PUBLIC_ACCESS_CONFIG_KEY: 0}):
 			self.assertIsNone(website_home_page(ANONYMOUS))
