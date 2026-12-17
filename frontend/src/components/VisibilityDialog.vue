@@ -1,6 +1,13 @@
 <template>
-  <!-- Top-aligned so the preview below the options grows downward and the options stay put. -->
-  <Dialog :title="`Visibility of ${title}`" v-model:open="show" :actions="actions" position="top">
+  <!-- Top-aligned so the preview below the options grows downward and the options stay put.
+       The gap above shrinks on short screens so the buttons stay in view (the dialog is
+       about 44rem tall at its longest). -->
+  <Dialog
+    :title="`Visibility of ${title}`"
+    v-model:open="show"
+    :actions="actions"
+    padding-top="max(1rem, min(20vh, 100vh - 44rem))"
+  >
     <div class="mt-2 space-y-4">
       <p v-if="!canChange" class="rounded bg-surface-gray-2 px-3 py-2 text-p-sm text-ink-gray-6">
         Only Gameplan Admins can change this.
