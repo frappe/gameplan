@@ -139,12 +139,12 @@ def anonymous_api_route():
 def api_route(request):
 	"""The (endpoint, arguments) an API request is routed to, or None for other requests.
 
-	Frappe version-16 still runs `/?cmd=<method>` as it runs `/api/method/<method>`, so that
-	address resolves to the same route.
+	Frappe version-16 runs a `cmd` form value as `/api/method/<cmd>` on any path, before it
+	looks at the path, so such a request resolves to that route.
 	"""
 	if not request:
 		return None
-	if request.path == "/" and (cmd := (frappe.local.form_dict or {}).get("cmd")):
+	if cmd := (frappe.local.form_dict or {}).get("cmd"):
 		from frappe.api.v1 import handle_rpc_call
 
 		return handle_rpc_call, {"method": cmd}

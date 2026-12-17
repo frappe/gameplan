@@ -136,9 +136,12 @@ def is_gameplan_request(request) -> bool:
 
 
 def requested_doctypes(arguments, form):
-	"""The doctypes a request names, casefolded: in its route, its form, or the documents it
-	sends (`doc`, `docs` or `document`, as JSON or parsed, one or a list)."""
+	"""The doctypes a request names, casefolded: in its route, its form, the documents it
+	sends (`doc`, `docs` or `document`, as JSON or parsed, one or a list), or the report it
+	runs."""
 	names = [arguments.get("doctype"), form.get("doctype"), form.get("dt")]
+	if isinstance(report := form.get("report_name"), str) and report:
+		names.append(frappe.db.get_value("Report", report, "ref_doctype"))
 	for key in ("doc", "docs", "document"):
 		docs = form.get(key)
 		if isinstance(docs, str):

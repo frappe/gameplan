@@ -370,8 +370,9 @@ class TestPublicDocuments(PublicContentTestCase):
 				("/api/method/frappe.client.get", {"doctype": "GP Project", "name": "1"}),
 				("/api/method/run_doc_method", {"docs": '{"doctype": "GP Poll", "name": "1"}'}),
 				(f"/api/v2/document/User/{self.guest.name}",),
-				# Frappe version-16 still runs /?cmd= like /api/method.
+				# Frappe version-16 runs a cmd form value like /api/method, on any path.
 				("/", {"cmd": "frappe.client.get_list", "doctype": "GP Discussion"}),
+				("/g", {"cmd": "frappe.client.get_list", "doctype": "GP Discussion"}),
 				("/api/method/frappe.client.save", {"doc": '{"doctype": "GP Comment", "name": "1"}'}),
 				("/api/v2/method/run_doc_method", {"document": {"doctype": "GP Discussion", "name": "1"}}),
 				("/api/method/frappe.client.insert_many", {"docs": '[{"doctype": "GP Poll"}]'}),
@@ -384,6 +385,7 @@ class TestPublicDocuments(PublicContentTestCase):
 				("/api/method/helpdesk.api.get_tickets",),
 				("/api/v2/document/ToDo/1",),
 				("/api/method/frappe.client.get_list", {"doctype": "ToDo"}),
+				("/api/method/frappe.desk.query_report.run", {"report_name": "ToDo"}),
 				(f"/api/v2/document/User/{self.member.name}",),
 				("/g/discussions",),
 			):
