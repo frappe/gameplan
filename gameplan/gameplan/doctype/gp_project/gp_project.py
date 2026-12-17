@@ -68,9 +68,14 @@ class GPProject(HasVisibility, ManageMembersMixin, Archivable, Document):
 
 	def before_insert(self):
 		self.set_default_visibility()
-		# The creator is always a member. Anyone else they pick in the New Space dialog
-		# joins too, as add_member would let them do the moment the Space exists.
-		requested = [row.user for row in self.members if row.user]
+		# The creator is always a member. Anyone else picked in the New Space dialog joins
+		# too, but only from the Space's Community, as the dialog offers, and never as admin.
+		community = (
+			set(frappe.get_all("GP Member", {"parenttype": "GP Team", "parent": self.team}, pluck="user"))
+			if self.team
+			else set()
+		)
+		requested = [row.user for row in self.members if row.user in community]
 		self.set("members", [])
 		for user in dict.fromkeys([frappe.session.user, *requested]):
 			self.append("members", {"user": user})
