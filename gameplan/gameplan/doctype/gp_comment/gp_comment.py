@@ -84,6 +84,11 @@ class GPComment(HasAttachments, HasMentions, HasReactions, HasTags, Document):
 			return
 		frappe.get_doc("GP Task", self.reference_name).update_comments_count()
 
+	def before_rename(self, old, new, merge=False):
+		"""Refuse frappe's whitelisted Document.rename. A merge through it moves attachments and
+		history onto another post, possibly a public one, without the publication guard."""
+		frappe.throw(_("Replies cannot be renamed or merged."), frappe.PermissionError)
+
 	def validate(self):
 		before = self.get_doc_before_save()
 		if before and (

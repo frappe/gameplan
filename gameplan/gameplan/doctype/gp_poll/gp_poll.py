@@ -120,6 +120,11 @@ class GPPoll(HasReactions, Document, GPPollAttributes):
 		if frappe.db.exists("GP Poll", {"discussion": self.discussion, "opening_post": 1}):
 			frappe.throw(_("A discussion's opening post can only have one poll"))
 
+	def before_rename(self, old, new, merge=False):
+		"""Refuse frappe's whitelisted Document.rename. A merge through it moves attachments and
+		history onto another post, possibly a public one, without the publication guard."""
+		frappe.throw(_("Polls cannot be renamed or merged."), frappe.PermissionError)
+
 	def validate(self):
 		self.check_comment_unchanged()
 		self.check_results_unchanged()

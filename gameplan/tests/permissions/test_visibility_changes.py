@@ -103,17 +103,23 @@ class TestPublicationTransitions(GameplanTestCase):
 			frappe.db.get_value("GP Discussion", self.discussion.name, "project"), str(self.public.name)
 		)
 
-	def test_inherited_rename_route_cannot_merge_spaces_discussions_or_communities(self):
+	def test_inherited_rename_route_cannot_merge_gameplan_records(self):
 		general = create_space("General History", self.community, visibility=VISIBILITY_GENERAL)
 		general_discussion = create_discussion("General Conversation", general, owner=self.member)
 		other_community = create_community(
 			"Other Community", visibility=VISIBILITY_GENERAL, admins=[self.second_member]
 		)
 		public_discussion = create_discussion("Public Conversation", self.public, owner=self.member)
+		comment = create_comment(self.discussion, owner=self.second_member)
+		public_comment = create_comment(public_discussion, owner=self.second_member)
+		poll = create_poll("General Poll", self.discussion, owner=self.second_member)
+		public_poll = create_poll("Public Poll", public_discussion, owner=self.second_member)
 		cases = (
 			("GP Project", general.name, self.public.name, "Use Merge to combine Spaces."),
 			("GP Discussion", self.discussion.name, public_discussion.name, "cannot be renamed or merged"),
 			("GP Team", self.community.name, other_community.name, "Use Merge to combine Communities."),
+			("GP Comment", comment.name, public_comment.name, "cannot be renamed or merged"),
+			("GP Poll", poll.name, public_poll.name, "cannot be renamed or merged"),
 		)
 		for doctype, name, target, message in cases:
 			with self.subTest(doctype=doctype):
