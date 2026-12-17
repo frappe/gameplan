@@ -43,7 +43,7 @@ describe('Public spaces, logged out', () => {
     cy.contains('Ship it this week?').should('be.visible')
     cy.contains('100%').should('be.visible')
     cy.button('Log in to vote').should('be.visible')
-    cy.contains('Join the conversation').scrollIntoView().should('be.visible')
+    cy.contains('Log in to participate').scrollIntoView().should('be.visible')
 
     cy.contains('button', '🎉').trigger('mouseenter')
     cy.get('[role="tooltip"]').should('not.exist')
@@ -70,10 +70,12 @@ describe('Public spaces, logged out', () => {
     cy.location('search').should('include', encodeURIComponent(threadPath()))
   })
 
-  it('shows rail and sidebar with public community and spaces, theme toggle, and hides forbidden actions', () => {
+  it('shows rail and sidebar with public community and spaces, and hides forbidden actions', () => {
     cy.visit(threadPath())
 
-    cy.get('button[aria-label="Account menu"]').should('be.visible')
+    // A visitor has no account to open; the page header offers Log in instead.
+    cy.get('button[aria-label="Account menu"]').should('not.exist')
+    cy.button('Log in').first().should('be.visible')
 
     cy.get('button[aria-label="Open Source"]').should('be.visible')
 
@@ -89,17 +91,6 @@ describe('Public spaces, logged out', () => {
       cy.get('button[aria-label="New space"]').should('not.exist')
       cy.get('button[aria-label="Sort spaces"]').should('not.exist')
     })
-
-    cy.get('button[aria-label="Account menu"]').click()
-    cy.contains('Toggle theme').should('be.visible')
-    cy.contains('Log in').should('be.visible')
-    cy.contains('My Profile').should('not.exist')
-    cy.contains('Bookmarks').should('not.exist')
-    cy.contains('Settings').should('not.exist')
-
-    cy.contains('Toggle theme').click()
-    cy.contains('Dark Mode').click()
-    cy.get('html').should('have.attr', 'data-theme', 'dark')
 
     cy.get('button[aria-label="Gameplan menu"]').click()
     cy.get('[role="menuitem"]:visible').should('have.length', 1).and('contain.text', 'About')
@@ -221,11 +212,11 @@ describe('Changing a tier', () => {
     tiers().contains('Public').click()
     cy.wait('@impact').its('response.statusCode').should('eq', 200)
     // The Gameplan Guest is the one person who could not read a General space before.
-    cy.scope('dialog').should('contain.text', '1 person will be able to read it.')
     cy.scope('dialog').should(
       'contain.text',
-      '1 discussion becomes readable by anyone on the web, without signing in.',
+      'Anyone on the internet can read it without logging in, and search engines can list it.',
     )
+    cy.scope('dialog').should('contain.text', '1 discussion and its replies becomes Public.')
     cy.contains('[role="dialog"] button:visible', 'Change visibility').click()
     cy.wait('@setVisibility').its('response.statusCode').should('eq', 200)
 

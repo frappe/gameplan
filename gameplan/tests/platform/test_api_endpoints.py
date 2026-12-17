@@ -10,7 +10,7 @@ import pkgutil
 from unittest.mock import patch
 
 import frappe
-from frappe.utils import add_days, now
+from frappe.utils import add_days, get_user_by_email, now
 
 import gameplan
 from gameplan.api import (
@@ -105,7 +105,7 @@ class TestUITestPersonas(GameplanTestCase):
 
 		for email, _, role in PERSONAS:
 			with self.subTest(user=email):
-				user = frappe.get_doc("User", email)
+				user = frappe.get_doc("User", get_user_by_email(email))
 				self.assertEqual([row.role for row in user.roles], [role])
 
 

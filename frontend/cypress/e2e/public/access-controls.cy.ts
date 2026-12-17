@@ -19,7 +19,7 @@ describe('Public access regression checks', () => {
   function openCommunityVisibility() {
     cy.visit('/g/settings/communities')
     cy.iconButton('Open Source Community Options').click()
-    cy.contains('[role="menuitem"]', 'Visibility').click()
+    cy.contains('[role="menuitem"]', 'Change visibility…').click()
     cy.contains('[role="dialog"]', 'Visibility of Open Source').should('be.visible')
   }
 
@@ -38,7 +38,7 @@ describe('Public access regression checks', () => {
     cy.wait('@oldImpact')
     cy.contains('button', 'Change visibility').should('be.disabled')
     cy.wait('@publicImpact')
-    cy.contains('25 discussions become readable by anyone on the web').should('be.visible')
+    cy.contains('25 discussions and their replies become Public.').should('be.visible')
     cy.contains('button', 'Change visibility').should('not.be.disabled')
   })
 
@@ -56,7 +56,7 @@ describe('Public access regression checks', () => {
     }).as('retryImpact')
     cy.contains('[role="radio"]', 'Public').click()
     cy.wait('@retryImpact')
-    cy.contains('1 discussion becomes readable by anyone on the web').should('be.visible')
+    cy.contains('1 discussion and its replies becomes Public.').should('be.visible')
     cy.contains('button', 'Change visibility').should('not.be.disabled')
   })
 
@@ -66,7 +66,7 @@ describe('Public access regression checks', () => {
     cy.contains('[role="dialog"] [role="radio"]', 'Public').should('not.exist')
     cy.contains('[role="radio"]', 'Members only').click()
     cy.contains('[role="dialog"] button', 'Change visibility').click()
-    cy.contains('[role="dialog"]', 'Make these Spaces General or Members only first: Announcements')
+    cy.contains('[role="dialog"]', 'Make this Space General or Members only first: Announcements.')
   })
 
   it('shows matching counts and tier filters for communities and spaces', () => {

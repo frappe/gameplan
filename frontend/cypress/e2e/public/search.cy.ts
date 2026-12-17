@@ -42,7 +42,7 @@ describe('Public forum search', () => {
     cy.contains('a', 'Glad to be here.').should('be.visible').click()
     cy.location('pathname').should('include', `/discussion/${ids.discussion}`)
     cy.location('search').should('include', 'comment=')
-    cy.contains('Join the conversation').scrollIntoView().should('be.visible')
+    cy.contains('Log in to participate').scrollIntoView().should('be.visible')
   })
 
   it('checks permissions again on reload instead of restoring cached public results', () => {

@@ -27,6 +27,10 @@ describe('Space access dialog with a long member list', () => {
   let ids: SeedIds
 
   beforeEach(() => {
+    // Members are linked by user ID, which is not always the email.
+    let member: string
+    let secondMember: string
+    let layoutUsers: string[]
     resetData('public_space').then((seeded) => {
       ids = seeded
       return cy.request('POST', '/api/method/frappe.client.insert_many', {
@@ -40,14 +44,31 @@ describe('Space access dialog with a long member list', () => {
       })
     })
     cy.then(() =>
+      cy
+        .request('POST', '/api/method/frappe.client.get_list', {
+          doctype: 'User',
+          fields: ['name', 'email'],
+          filters: { email: ['like', '%@example.com'] },
+          limit_page_length: 0,
+        })
+        .then(({ body }) => {
+          const idByEmail = new Map<string, string>(
+            body.message.map((user: { name: string; email: string }) => [user.email, user.name]),
+          )
+          member = idByEmail.get('member@example.com')!
+          secondMember = idByEmail.get('member2@example.com')!
+          layoutUsers = names.map((_, i) => idByEmail.get(`access-layout-${i}@example.com`)!)
+        }),
+    )
+    cy.then(() =>
       cy.request('POST', '/api/method/frappe.client.set_value', {
         doctype: 'GP Team',
         name: ids.community,
         fieldname: {
           members: [
-            { user: 'member@example.com', is_admin: 1 },
-            { user: 'member2@example.com' },
-            ...names.map((_, i) => ({ user: `access-layout-${i}@example.com` })),
+            { user: member, is_admin: 1 },
+            { user: secondMember },
+            ...layoutUsers.map((user) => ({ user })),
           ],
         },
       }),
@@ -57,10 +78,7 @@ describe('Space access dialog with a long member list', () => {
         doctype: 'GP Project',
         name: ids.private_space,
         fieldname: {
-          members: [
-            { user: 'member@example.com' },
-            ...names.map((_, i) => ({ user: `access-layout-${i}@example.com` })),
-          ],
+          members: [{ user: member }, ...layoutUsers.map((user) => ({ user }))],
         },
       }),
     )

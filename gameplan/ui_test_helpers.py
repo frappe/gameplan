@@ -335,9 +335,11 @@ def _public_space():
 
 	Public access itself is a site setting (`gameplan_public_access_enabled`), not seed data.
 	"""
+	member = get_user_by_email(MEMBER)
+	second_member = get_user_by_email(SECOND_MEMBER)
 	community = frappe.get_doc(doctype="GP Team", title="Open Source", visibility=VISIBILITY_GENERAL)
-	community.append("members", {"user": MEMBER, "is_admin": 1})
-	community.append("members", {"user": SECOND_MEMBER})
+	community.append("members", {"user": member, "is_admin": 1})
+	community.append("members", {"user": second_member})
 	community.insert(ignore_permissions=True)
 	general = _general_space(community)
 	public_space = _create_space("Announcements", community, visibility=VISIBILITY_PUBLIC)
@@ -350,27 +352,27 @@ def _public_space():
 		public_space.name,
 		content=(
 			"<p>Welcome! Ask "
-			f'<span data-type="mention" data-id="{SECOND_MEMBER}" data-label="Second Member">'
+			f'<span data-type="mention" data-id="{second_member}" data-label="Second Member">'
 			"@Second Member</span> anything.</p>"
 		),
 	)
-	with _as_user(SECOND_MEMBER):
+	with _as_user(second_member):
 		comment = frappe.get_doc(
 			doctype="GP Comment",
 			reference_doctype="GP Discussion",
 			reference_name=discussion.name,
 			content="<p>Glad to be here.</p>",
 		).insert(ignore_permissions=True)
-	with _as_user(MEMBER):
+	with _as_user(member):
 		comment.react(operations=[{"emoji": "🎉", "operation": "add"}])
-	with _as_user(MEMBER):
+	with _as_user(member):
 		poll = frappe.get_doc(
 			doctype="GP Poll",
 			title="Ship it this week?",
 			discussion=discussion.name,
 			options=[{"title": "Yes"}, {"title": "Not yet"}],
 		).insert(ignore_permissions=True)
-	with _as_user(SECOND_MEMBER):
+	with _as_user(second_member):
 		frappe.get_doc("GP Poll", poll.name).submit_vote("Yes")
 
 	hidden_discussion = _create_discussion("Members-only thread", general)
