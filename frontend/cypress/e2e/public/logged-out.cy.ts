@@ -109,6 +109,8 @@ describe('Public spaces, logged out', () => {
     cy.viewport(390, 844)
     cy.visit(`/g/community/${ids.community}/discussions`)
     cy.get('header:visible').contains('a', 'Log in').should('have.attr', 'target', '_self')
+    // The header's Log in is the only one: the tab bar does not repeat it.
+    cy.get('a:visible').filter(':contains("Log in")').should('have.length', 1)
     cy.get('header:visible button').contains('Discussions').click()
     cy.get('[role="dialog"]').within(() => {
       cy.contains('Announcements').should('be.visible')

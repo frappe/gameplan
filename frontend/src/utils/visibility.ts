@@ -81,6 +81,29 @@ export function notableAudience(
   return null
 }
 
+/**
+ * Spaces as the sidebar and the phone Spaces sheet group them: General ones first, under no
+ * heading of their own, then "Public", then "Members only", so the list says who can read
+ * them without marking each row. Empty groups are dropped, and a visitor who is not signed in gets one
+ * list with no headings (see `notableAudience`). Order within a group is kept.
+ */
+export function groupSpacesByAudience<T extends { visibility?: string | null }>(
+  spaces: readonly T[],
+): { label: string; spaces: T[] }[] {
+  const groups = [
+    { label: '', spaces: [] as T[] },
+    { label: tierLabel(VISIBILITY_PUBLIC), spaces: [] as T[] },
+    { label: tierLabel(VISIBILITY_MEMBER_ACCESS), spaces: [] as T[] },
+  ]
+  for (const space of spaces) {
+    const audience = notableAudience(space.visibility)
+    groups[
+      audience === VISIBILITY_PUBLIC ? 1 : audience === VISIBILITY_MEMBER_ACCESS ? 2 : 0
+    ].spaces.push(space)
+  }
+  return groups.filter((group) => group.spaces.length)
+}
+
 /** The community a space sits in, as far as describing the space's audience needs. */
 export type CommunityContext =
   | { title?: string | null; visibility?: string | null }

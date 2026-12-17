@@ -4,7 +4,8 @@
     <slot />
 
     <template #nav>
-      <!-- Someone reading the public site gets what they can use without an account. -->
+      <!-- Someone reading the public site gets what they can use without an account. Log in
+           sits in each page's header, so the bar does not offer it a second time. -->
       <MobileNav v-if="publicVisitor && !routeHidesMobileNav">
         <MobileNavItem
           label="Discussions"
@@ -18,7 +19,6 @@
           :route="{ name: 'Search' }"
           :active="activeRoute.name === 'Search'"
         />
-        <MobileNavItem label="Log in" icon="lucide-log-in" :href="loginHref" />
       </MobileNav>
       <MobileNav v-else-if="!hideMobileNav">
         <MobileNavItem
@@ -95,14 +95,13 @@ import UserAvatar from './UserAvatar.vue'
 import UnseenDot from './Changelog/UnseenDot.vue'
 import { hasUnseenEntries } from '@/data/changelog'
 import { readOnlyMode } from '@/data/readOnlyMode'
-import { isPublicVisitor, useLoginUrl } from '@/utils/publicAccess'
+import { isPublicVisitor } from '@/utils/publicAccess'
 import { isOnline } from '@/data/online'
 import { useActiveNavRoute } from '@/utils/navigationTarget'
 
 const route = useRoute()
 const router = useRouter()
 const sessionUser = useSessionUser()
-const loginHref = useLoginUrl()
 // The tab bar lights up the tapped tab at once; `route` is where the page actually is.
 const activeRoute = useActiveNavRoute()
 

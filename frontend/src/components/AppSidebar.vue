@@ -41,10 +41,15 @@
           </div>
 
           <nav class="mt-0.5 flex flex-col gap-0.5">
-            <template v-for="group in spaceGroups" :key="group.label">
-              <SidebarLabel v-if="group.label" class="mt-3 flex h-7 items-center">{{
-                group.label
-              }}</SidebarLabel>
+            <!-- With no General Spaces, the first group's heading sits right under
+                 "Spaces" rather than after a gap that reads like an empty group. -->
+            <template v-for="(group, index) in spaceGroups" :key="group.label">
+              <SidebarLabel
+                v-if="group.label"
+                class="flex h-7 items-center"
+                :class="index > 0 && 'mt-3'"
+                >{{ group.label }}</SidebarLabel
+              >
               <SidebarItem
                 v-for="space in group.spaces"
                 :key="space.name"
@@ -182,7 +187,7 @@ import CommunityDropdown from './CommunityDropdown.vue'
 import NewSpaceDialog from './NewSpaceDialog.vue'
 import SpaceIcon from './SpaceIcon.vue'
 import PushPin from './icons/PushPin.vue'
-import { notableAudience } from '@/utils/visibility'
+import { groupSpacesByAudience } from '@/utils/visibility'
 import PushPinSlash from './icons/PushPinSlash.vue'
 
 const props = withDefaults(defineProps<{ publicView?: boolean }>(), { publicView: false })
@@ -191,20 +196,7 @@ const activeRoute = useActiveNavRoute()
 const sessionUser = computed(() => useSessionUser())
 
 const spacesList = computed(() => communitySpaces.list)
-// General Spaces sit under the Spaces heading; Public and Members only ones get a
-// heading of their own, so the list says who can read them without marking each row.
-const spaceGroups = computed(() => {
-  const groups = [
-    { label: '', spaces: [] as typeof spacesList.value },
-    { label: 'Public', spaces: [] as typeof spacesList.value },
-    { label: 'Members only', spaces: [] as typeof spacesList.value },
-  ]
-  for (const space of spacesList.value) {
-    const audience = notableAudience(space.visibility)
-    groups[audience === 'Public' ? 1 : audience === 'Member Access' ? 2 : 0].spaces.push(space)
-  }
-  return groups.filter((group) => group.spaces.length)
-})
+const spaceGroups = computed(() => groupSpacesByAudience(spacesList.value))
 const showNewSpaceDialog = ref(false)
 
 // The newest unseen "What's new" entry, until the dialog is opened or the card dismissed.

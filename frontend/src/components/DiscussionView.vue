@@ -278,6 +278,9 @@
             autofocus
             open-on-click
           />
+          <p v-if="publicSpacesHiddenFromMove" class="mt-2 text-p-sm text-ink-gray-5">
+            Only Gameplan Admins can move a discussion into a Public Space.
+          </p>
           <MovePublicNotice :from="currentSpaceId" :to="discussionMoveDialog.project" />
           <ErrorMessage
             class="mt-2"
@@ -449,7 +452,7 @@ import {
 import { confirmDelete } from '@/utils/confirmDelete'
 import { whenOnline } from '@/data/online'
 import { refuseOffline } from '@/data/offline/requests'
-import { getSpace, useSpace } from '@/data/spaces'
+import { getSpace, spaces, useSpace } from '@/data/spaces'
 import { useCommunity } from '@/data/communities'
 import { useGroupedSpaceOptions } from '@/data/groupedSpaces'
 import { useDiscussion } from '@/data/discussions'
@@ -1004,6 +1007,17 @@ const spaceOptions = useGroupedSpaceOptions({
     target.name !== discussion.doc?.project &&
     canMoveContentToSpace(space.value, target, useSessionUser()),
 })
+
+// The picker leaves out the Public Spaces this person may not move into. Say why when the
+// current Community has one, so its absence does not read as a bug.
+const publicSpacesHiddenFromMove = computed(() =>
+  (spaces.data || []).some(
+    (target) =>
+      !target.archived_at &&
+      target.team === discussion.doc?.team &&
+      !canMoveContentToSpace(space.value, target, useSessionUser()),
+  ),
+)
 
 // Edit and close/re-open change the post itself, so they follow the same business
 // rule as editing: hidden from guests on posts they don't own. Mirrors backend
