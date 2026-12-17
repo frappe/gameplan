@@ -109,9 +109,10 @@
             </template>
 
             <!-- The page's LoadError box is too tall for this column, so the sidebar
-                 says the same thing in its empty-message style. -->
+                 says the same thing in its empty-message style. A visitor has no cached
+                 list, so any row here came from the page's own lookup: say it failed. -->
             <div
-              v-if="spacesStatus === 'failed'"
+              v-if="spacesStatus === 'failed' || (publicView && spaces.error)"
               class="mt-1 px-2 text-xs leading-relaxed text-ink-gray-5"
               role="alert"
             >
