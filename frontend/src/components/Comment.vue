@@ -37,10 +37,10 @@
         <div>
           <Tooltip :text="fullTimestamp(comment.creation)">
             <time class="text-p-base text-ink-gray-5 sm:text-base" :datetime="comment.creation">
-              {{ relativeTimestamp(comment.creation) }}
+              {{ postTimestamp(comment.creation) }}
             </time>
           </Tooltip>
-          <Tooltip v-if="comment.edited_at" :text="fullTimestamp(comment.edited_at)">
+          <Tooltip v-if="comment.edited_at" :text="`Edited ${fullTimestamp(comment.edited_at)}`">
             <span class="text-ink-gray-5"> &nbsp;&middot; Edited </span>
           </Tooltip>
           <Badge
@@ -125,7 +125,7 @@ import {
   errorText,
   fullTimestamp,
   hasPendingUpload,
-  relativeTimestamp,
+  postTimestamp,
 } from '@/utils'
 import UserProfileLink from './UserProfileLink.vue'
 import CommentEditor from './editor/CommentEditor.vue'

@@ -322,7 +322,7 @@ class TestGetRequestTransactions(FrappeAPITestCase):
 		key = frappe.generate_hash(length=24)
 		invitation = frappe.get_doc(
 			doctype="GP Invitation",
-			email=user.name,
+			email=user.email,
 			role="Gameplan Admin",
 			key=sha256_hash(key),
 			status="Pending",

@@ -110,7 +110,7 @@
                   class="text-p-base text-ink-gray-5 sm:text-base"
                   :datetime="discussion.doc.creation"
                 >
-                  {{ relativeTimestamp(discussion.doc.creation) }}
+                  {{ postTimestamp(discussion.doc.creation) }}
                 </time>
               </Tooltip>
             </div>
@@ -445,7 +445,7 @@ import {
   fullTimestamp,
   hasPendingUpload,
   isEditorContentEmpty,
-  relativeTimestamp,
+  postTimestamp,
 } from '@/utils'
 import { confirmDelete } from '@/utils/confirmDelete'
 import { whenOnline } from '@/data/online'

@@ -30,7 +30,10 @@ function storage() {
       const bucket = buckets.get(name)
       return {
         match: async (request) => bucket.get(key(request))?.clone(),
-        put: async (request, response) => bucket.set(key(request), response.clone()),
+        put: async (request, response) => {
+          if (response.status === 206) throw new TypeError('Partial response is unsupported')
+          bucket.set(key(request), response.clone())
+        },
         delete: async (request) => bucket.delete(key(request)),
         keys: async () => [...bucket.keys()].map((url) => new Request(url)),
       }
@@ -77,6 +80,18 @@ function worker(
   vm.runInContext(workerSource, context)
   return {
     evaluate: (source) => vm.runInContext(source, context),
+    /** What the page receives: the worker's answer, or the network when it stays out. */
+    async request(request) {
+      let answer
+      handlers.get('fetch')({
+        request,
+        respondWith: (response) => {
+          answer = response
+        },
+        waitUntil: () => {},
+      })
+      return answer ? await answer : fetch(request)
+    },
     context,
     message(data) {
       let pending
@@ -441,4 +456,22 @@ test('a page still loads online when Cache Storage fails', async () => {
   const response = await current.evaluate('networkFirstNavigation(event)')
   assert.equal(await response.text(), '<!doctype html><title>Gameplan</title>')
   await Promise.all(refreshes)
+})
+
+test('a video in the build plays through the worker', async () => {
+  const caches = storage()
+  const url = `${origin}/assets/gameplan/frontend/assets/clip-abc123.mp4`
+  const current = worker(caches, async (request) => {
+    const range = request.headers.get('range')
+    const response = new Response('video bytes', {
+      status: range ? 206 : 200,
+      headers: range ? { 'content-range': 'bytes 0-10/11' } : {},
+    })
+    Object.defineProperty(response, 'type', { value: 'basic' })
+    return response
+  })
+
+  const response = await current.request(new Request(url, { headers: { range: 'bytes=0-' } }))
+  assert.equal(response.status, 206)
+  assert.equal(await response.text(), 'video bytes')
 })

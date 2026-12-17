@@ -88,15 +88,36 @@ export function relativeTimestamp(timestamp: string | Dayjs): string {
   if (now.diff(instant, 'day') < 3) {
     return instant.fromNow()
   }
-  if (now.diff(instant, 'year') < 1) {
+  if (time.year() === dayjsLocal().year()) {
     return time.format('D MMM')
   }
   return time.format('D MMM YYYY')
 }
 
-/** The full date and time for the Tooltip next to a `relativeTimestamp()`. */
+/**
+ * The time a post went up, for the header of a discussion, reply or poll. In the last
+ * week, while a conversation is active, the time of day tells replies apart:
+ * "12 minutes ago", "4:12 PM", "Yesterday, 4:12 PM", "Tue, 4:12 PM". Older posts show
+ * only the date, "8 Dec" or "8 Dec 2025", and keep the time in the tooltip.
+ * Lists use the shorter `relativeTimestamp()`.
+ */
+export function postTimestamp(timestamp: string): string {
+  const time = dayjsLocal(timestamp)
+  const now = dayjsLocal()
+  if (dayjs().diff(plainInstant(time), 'minute') < 60) {
+    return plainInstant(time).fromNow()
+  }
+  const days = now.startOf('day').diff(time.startOf('day'), 'day')
+  if (days === 0) return time.format('h:mm A')
+  if (days === 1) return time.format('[Yesterday], h:mm A')
+  if (days < 7) return time.format('ddd, h:mm A')
+  if (time.year() === now.year()) return time.format('D MMM')
+  return time.format('D MMM YYYY')
+}
+
+/** The full date and time for the Tooltip next to a `relativeTimestamp()` or `postTimestamp()`. */
 export function fullTimestamp(timestamp: string): string {
-  return dayjsLocal(timestamp).format('D MMM YYYY [at] h:mm A')
+  return dayjsLocal(timestamp).format('ddd, D MMM YYYY [at] h:mm A')
 }
 
 /** An upcoming date and time, such as "Fri 5 Dec, 3:00 PM". */

@@ -18,7 +18,7 @@ export const personas = {
     displayName: 'Second Member',
   },
   guest: {
-    email: 'guest@example.com',
+    email: 'gameplan-guest@example.com',
     password: 'admin',
     displayName: 'Guest',
   },
