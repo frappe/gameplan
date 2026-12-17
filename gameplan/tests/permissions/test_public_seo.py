@@ -82,6 +82,14 @@ class TestPublicSEO(GameplanTestCase):
 		self.assertEqual(community_page.description, "Discussions in SEO Community.")
 		self.assertIn("<h1>SEO Community</h1>", self.render(community_page)["body"])
 
+	def test_the_landing_page_lists_public_discussions_like_the_app(self):
+		landing = self.page("/g")
+		body = self.render(landing)["body"]
+		self.assertIn("<h1>All discussions</h1>", body)
+		self.assertIn("Public SEO title", body)
+		self.assertNotIn("Secret title", body)
+		self.assertEqual(landing.description, "Public discussions on Gameplan.")
+
 	def test_excerpts_end_at_a_word_with_an_ellipsis(self):
 		words = " ".join(f"word{i}" for i in range(60))
 		create_discussion("Long post", self.space, content=f"<p>{words}</p>")

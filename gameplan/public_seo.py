@@ -142,7 +142,7 @@ def discussion_path(discussion):
 
 def resolve_page(path, page, position_replies=True):
 	if path == "/g":
-		return community_directory(page)
+		return all_discussions_page(page)
 	if match := re.fullmatch(r"/g/space/[^/]+/discussion/([^/]+)(?:/[^/]+)?", path):
 		return discussion_page(match[1], page, position_replies)
 	if match := re.fullmatch(r"/g/space/([^/]+)/discussions", path):
@@ -176,13 +176,20 @@ def paginated_rows(doctype, fields, filters, order, page, allow_empty=False):
 	return rows[:PAGE_SIZE], len(rows) > PAGE_SIZE
 
 
-def community_directory(page):
-	rows, has_next = paginated_rows("GP Team", ["name", "title", "readme"], {}, "title asc, name asc", page)
+def all_discussions_page(page):
+	"""What a person sees at /g: every public discussion, newest activity first."""
+	rows, has_next = paginated_rows(
+		"GP Discussion",
+		["name", "title", "content", "project", "team", "slug"],
+		{},
+		"last_post_at desc, name desc",
+		page,
+	)
 	for row in rows:
-		row.path = community_path(row.name)
-		row.excerpt = text_preview(row.readme)
-	seo = page_data("Communities", "/g", rows, has_next)
-	seo.description = "Communities on Gameplan."
+		row.path = discussion_path(row)
+		row.excerpt = text_preview(row.content)
+	seo = page_data("All discussions", "/g", rows, has_next)
+	seo.description = "Public discussions on Gameplan."
 	return seo
 
 
