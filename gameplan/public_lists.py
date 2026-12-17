@@ -42,6 +42,7 @@ def communities(
 	start: int | str = 0,
 	limit: int | str = 20,
 ):
+	"""Communities a logged-out visitor may read, cleaned for public view."""
 	return public_list("GP Team", fields, filters, order_by, start, limit)
 
 
@@ -53,6 +54,7 @@ def spaces(
 	start: int | str = 0,
 	limit: int | str = 20,
 ):
+	"""Spaces a logged-out visitor may read, cleaned for public view."""
 	return public_list("GP Project", fields, filters, order_by, start, limit)
 
 
@@ -64,6 +66,7 @@ def comments(
 	start: int | str = 0,
 	limit: int | str = 20,
 ):
+	"""Replies a logged-out visitor may read, cleaned for public view."""
 	return public_list("GP Comment", fields, filters, order_by, start, limit)
 
 
@@ -75,4 +78,5 @@ def polls(
 	start: int | str = 0,
 	limit: int | str = 20,
 ):
+	"""Polls a logged-out visitor may read, cleaned for public view."""
 	return public_list("GP Poll", fields, filters, order_by, start, limit)

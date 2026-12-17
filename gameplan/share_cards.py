@@ -17,6 +17,7 @@ from gameplan.public_seo import author_names, public_viewer, read_public_doc, te
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 def image(discussion: str, v: str = ""):
+	"""The share card image for a public discussion."""
 	if not public_access_enabled():
 		frappe.throw("Page not found", frappe.DoesNotExistError)
 	with public_viewer():
