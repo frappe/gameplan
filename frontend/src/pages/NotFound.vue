@@ -21,7 +21,13 @@
         :message="errorText(communityDataError, 'Could not load this page.')"
         @retry="retry"
       >
-        <Button v-if="anonymous" variant="subtle" label="Log in" :href="loginHref" target="_self" />
+        <Button
+          v-if="anonymous"
+          variant="subtle"
+          label="Log in"
+          :href="loginToDestination"
+          target="_self"
+        />
       </LoadError>
       <!-- Not signed in: the page may well exist for a member whose session ran out, so
            say so without confirming it, and offer the way back in. -->
@@ -52,7 +58,7 @@ import PageHeaderUpButton from '@/components/PageHeaderUpButton.vue'
 import { getHomeRoute } from '@/router'
 import { communityDataError, reloadCommunityData } from '@/data/spaces'
 import { errorText } from '@/utils'
-import { isAnonymousVisitor, useLoginUrl } from '@/utils/publicAccess'
+import { isAnonymousVisitor, loginUrl, useLoginUrl } from '@/utils/publicAccess'
 
 const anonymous = isAnonymousVisitor()
 const loginHref = useLoginUrl()
@@ -89,6 +95,12 @@ const loadFailedFor = computed(() => {
     ? redirect
     : null
 })
+
+// After login, open the page that failed, not this one: signed in, this address shows a
+// plain not-found once the failure is gone.
+const loginToDestination = computed(() =>
+  loginUrl(loadFailedFor.value ? router.resolve(loadFailedFor.value).href : undefined),
+)
 
 async function retry() {
   // Read it first: a successful reload clears the error, and with it loadFailedFor.
