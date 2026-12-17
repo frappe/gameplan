@@ -1,11 +1,5 @@
 <template>
-  <Alert
-    v-if="becomesPublic"
-    class="mt-3"
-    theme="amber"
-    title="This will be Public"
-    :description="description"
-  />
+  <Alert v-if="becomesPublic" class="mt-3" title="This will be Public" :description="description" />
 </template>
 <script setup lang="ts">
 import { computed } from 'vue'

@@ -103,6 +103,44 @@ class TestPublicationTransitions(GameplanTestCase):
 			frappe.db.get_value("GP Discussion", self.discussion.name, "project"), str(self.public.name)
 		)
 
+	def test_inherited_rename_route_cannot_merge_spaces_discussions_or_communities(self):
+		general = create_space("General History", self.community, visibility=VISIBILITY_GENERAL)
+		general_discussion = create_discussion("General Conversation", general, owner=self.member)
+		other_community = create_community(
+			"Other Community", visibility=VISIBILITY_GENERAL, admins=[self.second_member]
+		)
+		public_discussion = create_discussion("Public Conversation", self.public, owner=self.member)
+		cases = (
+			("GP Project", general.name, self.public.name, "Use Merge to combine Spaces."),
+			("GP Discussion", self.discussion.name, public_discussion.name, "cannot be renamed or merged"),
+			("GP Team", self.community.name, other_community.name, "Use Merge to combine Communities."),
+		)
+		for doctype, name, target, message in cases:
+			with self.subTest(doctype=doctype):
+				# The same call POST /api/v2/document/<doctype>/<name>/method/rename makes.
+				with self.as_user(self.second_member), self.assertRaises(frappe.PermissionError) as raised:
+					frappe.get_doc(doctype, name).rename(target, merge=True, force=True)
+				self.assertIn(message, str(raised.exception))
+				self.assertTrue(frappe.db.exists(doctype, name))
+		self.assertEqual(
+			frappe.db.get_value("GP Discussion", general_discussion.name, "project"), str(general.name)
+		)
+
+		# merge_with_project runs the publication guard, so this merge needs a Gameplan Admin.
+		with self.as_user(self.second_member), self.assertRaises(frappe.PermissionError):
+			frappe.get_doc("GP Project", general.name).merge_with_project(self.public.name)
+		with self.as_user(self.admin):
+			frappe.get_doc("GP Project", general.name).merge_with_project(self.public.name)
+		self.assertFalse(frappe.db.exists("GP Project", general.name))
+		self.assertEqual(
+			frappe.db.get_value("GP Discussion", general_discussion.name, "project"), str(self.public.name)
+		)
+
+	def test_a_community_keeps_plain_renames(self):
+		with self.as_user(self.admin):
+			frappe.get_doc("GP Team", self.community.name).rename("publication-guard-renamed")
+		self.assertTrue(frappe.db.exists("GP Team", "publication-guard-renamed"))
+
 	def test_public_posting_and_moves_between_already_public_spaces_remain_allowed(self):
 		other = create_space("Already Public", self.community, visibility=VISIBILITY_PUBLIC)
 		with self.as_user(self.member):
@@ -384,6 +422,12 @@ class TestVisibilityChangeImpact(GameplanTestCase):
 		self.assertFalse(impact["losing_access_are_guests"])
 		self.assertIn(self.member.name, self.space_readers_after(VISIBILITY_MEMBER_ACCESS))
 		self.assertEqual(impact["readers_after"], len(self.space_readers_after(VISIBILITY_MEMBER_ACCESS)))
+
+	def test_a_community_with_one_space_reports_no_readers_after(self):
+		# The dialog would say "Only N people: its members…" about the Community, using
+		# its single Space's readers.
+		impact = self.visibility_impact(self.community, VISIBILITY_MEMBER_ACCESS)
+		self.assertIsNone(impact["readers_after"])
 
 	def space_readers_after(self, visibility):
 		from gameplan.mixins.visibility import gameplan_users

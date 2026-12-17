@@ -25,7 +25,6 @@
 
       <Alert
         v-if="blockedBy.length"
-        theme="amber"
         :title="`${title} has Public Spaces`"
         :description="`Make ${blockedBy.length === 1 ? 'this Space' : 'these Spaces'} General or Members only first: ${blockedBy.join(', ')}.`"
       />
@@ -198,7 +197,9 @@ const impactLines = computed(() => {
       `${countLabel(i.users_gaining_access, 'person', 'people')} will be able to read it.`,
     i.discussions_revealed &&
       `They can read ${countLabel(i.discussions_revealed, 'more discussion', 'more discussions')}, with all their replies.`,
-    i.discussions_made_public &&
+    // Readable without logging in only matters while the site lets visitors in.
+    publicAccessEnabled() &&
+      i.discussions_made_public &&
       `${countLabel(i.discussions_made_public, 'discussion')} ${verb(
         i.discussions_made_public,
         'becomes',
@@ -208,14 +209,15 @@ const impactLines = computed(() => {
     i.readers_after !== null &&
       selected.value === VISIBILITY_MEMBER_ACCESS &&
       `Only ${countLabel(i.readers_after, 'person', 'people')} will be able to read it: its members, invited guests and Gameplan Admins.`,
-    i.discussions_no_longer_public &&
+    publicAccessEnabled() &&
+      i.discussions_no_longer_public &&
       `${countLabel(i.discussions_no_longer_public, 'discussion')} ${verb(
         i.discussions_no_longer_public,
         'stops',
         'stop',
       )} being readable without logging in.`,
   ].filter((line): line is string => typeof line === 'string')
-  if (i.leaving_public) {
+  if (i.leaving_public && publicAccessEnabled()) {
     lines.push(
       'Anything that was Public may already have been read, copied or indexed elsewhere. Changing it back does not undo that.',
     )
@@ -235,7 +237,7 @@ async function save() {
       params: { visibility: tier },
     })
     emit('changed', tier)
-    toast.success(`${props.title} is now ${tier}`)
+    toast.success(`${props.title} is now ${tierLabel(tier)}`)
     show.value = false
   } catch (e) {
     error.value = errorText(e, 'Could not change visibility')

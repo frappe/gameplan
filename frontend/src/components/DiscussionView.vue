@@ -441,7 +441,6 @@ import { isOfflineError, loadFailureCopy } from '@/data/loadFailure'
 import {
   copyToClipboard,
   errorText,
-  extractServerMessage,
   fullTimestamp,
   hasPendingUpload,
   isEditorContentEmpty,
@@ -934,7 +933,7 @@ function savePost() {
         // The save failed: put the old title back, unless something newer replaced it.
         const doc = discussion.doc
         if (doc && doc.title === title && previousTitle !== undefined) doc.title = previousTitle
-        toast.error(extractServerMessage(discussion.setValue.error) || 'Could not save the post')
+        toast.error(errorText(discussion.setValue.error, 'Could not save the post'))
       },
     )
   editingPost.value = false

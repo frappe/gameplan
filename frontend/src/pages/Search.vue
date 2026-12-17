@@ -57,7 +57,7 @@
                 Clear All
               </Button>
               <Button
-                v-if="(activeFilters[type]?.length ?? 0) < selectAllValues[type].length"
+                v-if="canSelectAll(type)"
                 variant="ghost"
                 size="sm"
                 class="ms-auto"
@@ -555,6 +555,16 @@ const selectAllValues = computed(() => ({
   project: allOptionValues(spacesFilterOptions.value),
   tags: allOptionValues(tagsFilterOptions.value),
 }))
+
+// gameplan/public_search.py refuses more values per filter from people who are not
+// signed in, so Select All would fail for them past this many.
+const PUBLIC_FILTER_VALUE_LIMIT = 20
+
+function canSelectAll(type: keyof typeof selectAllValues.value) {
+  const values = selectAllValues.value[type]
+  if (publicVisitor.value && values.length > PUBLIC_FILTER_VALUE_LIMIT) return false
+  return (activeFilters.value[type]?.length ?? 0) < values.length
+}
 
 const [DefineFilterFooter, ReuseFilterFooter] = createReusableTemplate<{
   type: keyof typeof selectAllValues.value

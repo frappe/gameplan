@@ -22,7 +22,7 @@
         :title="shownTitle"
         description="The link may be wrong, or you may need to log in to see this page."
       >
-        <Button class="mt-4" variant="subtle" label="Log in" :href="loginUrl()" />
+        <Button class="mt-4" variant="subtle" label="Log in" :href="loginHref" target="_self" />
       </EmptyStateBox>
       <EmptyStateBox v-else icon="lucide-link-2-off" :title="title" :description="description">
         <Button class="mt-4" variant="subtle" label="Go to Home" :route="homeRoute" />
@@ -40,9 +40,10 @@ import { Breadcrumbs, Button, PageHeader, PageHeaderMobile, usePageMeta } from '
 import EmptyStateBox from '@/components/EmptyStateBox.vue'
 import PageHeaderUpButton from '@/components/PageHeaderUpButton.vue'
 import { getHomeRoute } from '@/router'
-import { isAnonymousVisitor, loginUrl } from '@/utils/publicAccess'
+import { isAnonymousVisitor, useLoginUrl } from '@/utils/publicAccess'
 
 const anonymous = isAnonymousVisitor()
+const loginHref = useLoginUrl()
 
 const props = withDefaults(
   defineProps<{

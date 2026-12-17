@@ -127,8 +127,9 @@ class HasVisibility:
 			"users_losing_access_names": full_names(losing) if len(losing) <= 5 else [],
 			# Everyone losing access is a guest, not a Gameplan member.
 			"losing_access_are_guests": bool(losing) and losing <= guests,
-			# For one space: how many signed-in people can still read it afterwards.
-			"readers_after": len(readers_after[spaces[0]]) if len(spaces) == 1 else None,
+			# For a Space only: how many signed-in people can still read it afterwards. A Community
+			# with one Space would otherwise report that Space's readers as its own.
+			"readers_after": len(readers_after[spaces[0]]) if self.doctype == "GP Project" else None,
 			"discussions_revealed": count_discussions([space for space in spaces if gained[space]]),
 			"spaces_losing_readers": sum(bool(lost[space]) for space in spaces),
 			# Readable without signing in once the public access switch is on.

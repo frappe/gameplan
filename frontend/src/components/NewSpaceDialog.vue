@@ -48,7 +48,6 @@
       <Alert
         v-if="newSpace.doc.visibility === VISIBILITY_PUBLIC && publicAccessEnabled()"
         class="mt-3 w-full"
-        theme="amber"
         title="This will be Public"
         description="Anyone on the internet can read this Space and everything in it without logging in, and search engines can list it."
       />

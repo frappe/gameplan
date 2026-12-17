@@ -62,7 +62,7 @@
         :filters="filters"
         :orderBy="() => discussionOrderBy"
         :cacheKey="communityFeedKey(communityId, feedType)"
-        :key="JSON.stringify(filters)"
+        :key="`${JSON.stringify(filters)}-${$route.query.page ?? 1}`"
         :empty-state="feedEmptyStates[feedType]"
       />
     </KeepAlive>

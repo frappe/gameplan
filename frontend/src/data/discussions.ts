@@ -109,9 +109,13 @@ export function useDiscussions(options: UseDiscussionOptions) {
     },
   })
 
+  // useList appends whatever it fetches past the first row to the rows it holds, so a
+  // reload of a later page would show that page twice. Visitors reload it by address.
+  const refreshable = !options.start
+
   const visibility = useDocumentVisibility()
   watch(visibility, (state) => {
-    if (state !== 'visible') return
+    if (state !== 'visible' || !refreshable) return
     // Skip if it never loaded, is mid-fetch, or was refreshed recently.
     if (discussions.loading || !discussions.data) return
     if (Date.now() - lastLoadedAt < STALE_RELOAD_THRESHOLD) return
@@ -120,7 +124,7 @@ export function useDiscussions(options: UseDiscussionOptions) {
 
   // Only feeds that have already loaded need a refresh; an untouched one fetches on demand.
   watch(reloadSignal, () => {
-    if (!discussions.data) return
+    if (!discussions.data || !refreshable) return
     discussions.reload()
   })
 

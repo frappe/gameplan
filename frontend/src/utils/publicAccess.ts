@@ -6,6 +6,9 @@
  * are no member lists, voters or reactors. This module only decides what the app shows them.
  */
 
+import { computed, type ComputedRef } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+
 /** Whether nobody is signed in. Read from the cookie so data modules can ask at import time. */
 export function isAnonymousVisitor(): boolean {
   return !getSessionUserFromCookie()
@@ -39,6 +42,18 @@ export function loginUrl(path?: string): string {
 }
 
 /**
+ * `loginUrl()` for the page on screen, kept current as the visitor navigates. Use it in
+ * templates: `loginUrl()` reads the address once, so a link rendered before an in-app
+ * navigation would return the visitor to the page they left.
+ */
+export function useLoginUrl(): ComputedRef<string> {
+  const route = useRoute()
+  const router = useRouter()
+  // `href` carries the router base (/g), the query and the hash.
+  return computed(() => loginUrl(router.resolve(route.fullPath).href))
+}
+
+/**
  * The list endpoint the public view reads `doctype` from, or '' for frappe-ui's default.
  * frappe's own list route refuses anonymous visitors for Gameplan doctypes; these clean
  * every row (gameplan/public_lists.py).
@@ -59,9 +74,15 @@ export function publicListUrl(
 
 export const PUBLIC_PAGE_SIZE = 50
 
-export function publicPageStart(): number {
+/**
+ * The first row of the public page a visitor is on, from `?page=`. Pass the route's
+ * `query.page` to follow in-app navigation; without it, the address bar is read once.
+ */
+export function publicPageStart(
+  pageParam: unknown = new URLSearchParams(window.location.search).get('page'),
+): number {
   if (!isAnonymousVisitor()) return 0
-  const value = new URLSearchParams(window.location.search).get('page') || '1'
+  const value = typeof pageParam === 'string' && pageParam ? pageParam : '1'
   const page = /^\d{1,6}$/.test(value) ? Number(value) : 1
   return Math.max(0, page - 1) * PUBLIC_PAGE_SIZE
 }

@@ -63,7 +63,7 @@ if (isAnonymousVisitor()) {
   watch(
     () => [spaces.isFinished, spaces.hasNextPage] as const,
     ([isFinished, hasNextPage]) => {
-      if (isFinished && hasNextPage && !spaces.loading) {
+      if (isFinished && hasNextPage && !spaces.loading && !spaces.error) {
         spaces.next()
       }
     },

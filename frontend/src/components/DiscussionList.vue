@@ -48,7 +48,17 @@
         v-else-if="!discussions.loading && discussions.data && isEmpty"
         v-bind="emptyState"
       />
-      <div class="flex items-center justify-center p-3" v-if="showLoadMoreButton">
+      <!-- Visitors page through the feed as the server-rendered pages do, one address per page. -->
+      <div v-if="anonymous" class="mb-6 flex flex-wrap justify-center gap-2">
+        <a v-if="pageStart > 0" :href="publicPageLink(-1)" class="underline">Previous page</a>
+        <Button
+          v-if="discussions.hasNextPage && !isEmpty"
+          label="Next page"
+          :href="publicPageLink(1)"
+          target="_self"
+        />
+      </div>
+      <div class="flex items-center justify-center p-3" v-else-if="showLoadMoreButton">
         <Button label="Load more" :loading="discussions.loading" @click="loadMore" />
       </div>
       <p v-else-if="offlineEnd" class="p-3 text-center text-p-sm text-ink-gray-5">
@@ -60,6 +70,7 @@
 
 <script setup lang="ts">
 import { computed, ref, toValue, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { toast, type OrderBy } from 'frappe-ui'
 import { List } from 'frappe-ui/list'
 import {
@@ -81,6 +92,12 @@ import { useLoadFailure } from '@/data/loadFailure'
 import { feedEmptyStates } from '@/data/discussionFeeds'
 import { isOnline } from '@/data/online'
 import { offlineFeedRows } from '@/data/offlineDownloads'
+import {
+  isAnonymousVisitor,
+  publicPageLink,
+  publicPageStart,
+  PUBLIC_PAGE_SIZE,
+} from '@/utils/publicAccess'
 
 interface Props {
   filters: UseDiscussionOptions['filters']
@@ -110,10 +127,20 @@ const selectedDiscussions = defineModel<string[]>('selectedDiscussions', { defau
 // on mobile, 16px gap + the default 12px padding on desktop.
 const listClass = 'max-sm:list-gap-3 sm:list-gap-4 max-sm:list-row-px-4'
 
+const anonymous = isAnonymousVisitor()
+const route = useRoute()
+// Fixed for this list's life: parents key the list by `?page`, so a new page mounts a new list.
+const pageStart = publicPageStart(route.query.page)
+// Past the first page pinned rows do not lead, and sit in their date position instead,
+// as on the server-rendered page.
+const showPinned = props.showPinned && pageStart === 0
+
 const discussions = useDiscussions({
   filters: props.filters,
   orderBy: props.orderBy,
   cacheKey: props.cacheKey,
+  start: pageStart,
+  limit: anonymous ? PUBLIC_PAGE_SIZE : undefined,
 })
 
 const pinnedDiscussions = useDiscussions({
@@ -129,7 +156,7 @@ const pinnedDiscussions = useDiscussions({
   orderBy: 'pinned_at desc' as OrderBy,
   limit: 99999,
   cacheKey: props.cacheKey ? pinnedFeedKey(props.cacheKey) : undefined,
-  immediate: props.showPinned,
+  immediate: showPinned,
 })
 
 // Offline, the next page cannot be fetched, so "Load more" shows the next downloaded
@@ -186,7 +213,7 @@ async function loadMore() {
 // The pinned list fails with the main one on a failed first load, so retry both.
 function retryLoad() {
   discussions.reload()
-  if (props.showPinned) pinnedDiscussions.reload()
+  if (showPinned) pinnedDiscussions.reload()
 }
 
 function rowKey(discussion: Discussion) {

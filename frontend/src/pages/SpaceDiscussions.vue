@@ -54,7 +54,7 @@
     <DiscussionList
       class="-mx-3"
       ref="discussionListRef"
-      :key="`${spaceId}-${feedType}`"
+      :key="`${spaceId}-${feedType}-${$route.query.page ?? 1}`"
       :filters="() => ({ project: spaceId, feed_type: feedType })"
       :orderBy="() => discussionOrderBy"
       :cacheKey="spaceFeedKey(spaceId, feedType)"
