@@ -166,3 +166,9 @@ class TestMemberManagement(IntegrationTestCase):
 
 		self.assertTrue(users)
 		self.assertTrue(any(user.get("email") for user in users))
+
+	def test_get_user_info_handles_no_gameplan_users(self):
+		user = frappe.get_doc(
+			doctype="User", email="no_gameplan_role@example.com", first_name="No Role"
+		).insert(ignore_permissions=True)
+		self.assertEqual(get_user_info(user=user.name), [])
