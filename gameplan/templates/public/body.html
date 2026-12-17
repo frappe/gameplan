@@ -1,3 +1,5 @@
+{# Let #app grow with the page, so its background reaches the bottom. Vue replaces this markup. #}
+<style>#app:has(> [data-public-content]) { height: auto; min-height: 100%; }</style>
 <main class="public-document" data-public-content>
   <header>
     <nav aria-label="Breadcrumbs">
@@ -7,7 +9,7 @@
       {% endfor %}
     </nav>
     <a href="{{ seo.login | e }}">Log in to participate</a>
-    <h1>{{ (seo.discussion.title if seo.discussion else seo.title) | e }}</h1>
+    <h1>{{ seo.heading | e }}</h1>
   </header>
   {% if seo.spaces %}
   <nav aria-label="Spaces">
@@ -22,7 +24,7 @@
   {% for poll in seo.polls %}
   <section aria-label="Poll">
     <h2>{{ poll.title | e }}</h2>
-    <ul>{% for option in poll.options %}<li>{{ option.title | e }}: {{ option.percentage | e }}%</li>{% endfor %}</ul>
+    <ul>{% for option in poll.options %}<li>{{ option.title | e }}: {{ (option.percentage or 0) | round | int }}%</li>{% endfor %}</ul>
   </section>
   {% endfor %}
   <section aria-label="Replies">
@@ -41,9 +43,11 @@
     {% endfor %}
   </ul>
   {% endif %}
+  {% if seo.previous or seo.next %}
   <nav aria-label="Pagination">
     {% if seo.previous %}<a href="{{ seo.previous | e }}" rel="prev">Previous page</a>{% endif %}
     <span>Page {{ seo.page }}</span>
     {% if seo.next %}<a href="{{ seo.next | e }}" rel="next">Next page</a>{% endif %}
   </nav>
+  {% endif %}
 </main>

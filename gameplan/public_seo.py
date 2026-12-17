@@ -45,6 +45,8 @@ def get_public_page():
 			seo.page = page
 			seo.path = page_path(seo.path, page)
 			seo.url = get_url(seo.path)
+			# The page's own name for its h1; the site suffix belongs only in <title>.
+			seo.heading = seo.title
 			seo.title = f"{seo.title} — Gameplan" + (f" — Page {page}" if page > 1 else "")
 			seo.description = text_preview(seo.get("description") or seo.title)
 			if seo.discussion:
@@ -179,7 +181,9 @@ def community_directory(page):
 	for row in rows:
 		row.path = community_path(row.name)
 		row.excerpt = text_preview(row.readme)
-	return page_data("Communities", "/g", rows, has_next)
+	seo = page_data("Communities", "/g", rows, has_next)
+	seo.description = "Communities on Gameplan."
+	return seo
 
 
 def feed_page(community_id, space_id, page):
@@ -189,11 +193,13 @@ def feed_page(community_id, space_id, page):
 	path = community_path(community.name)
 	breadcrumbs = [frappe._dict(title=community.title, path=path)]
 	title = community.title
+	description = community.readme
 	if space:
 		filters = {"project": space.name}
 		path = space_path(space)
 		breadcrumbs = [frappe._dict(title=community.title, path=community_path(community.name))]
 		title = space.title
+		description = space.description
 	rows, has_next = paginated_rows(
 		"GP Discussion",
 		["name", "title", "content", "project", "team", "slug"],
@@ -205,6 +211,7 @@ def feed_page(community_id, space_id, page):
 		row.path = discussion_path(row)
 		row.excerpt = text_preview(row.content)
 	seo = page_data(title, path, rows, has_next)
+	seo.description = text_preview(description) or f"Discussions in {title}."
 	seo.breadcrumbs = breadcrumbs
 	seo.spaces = (
 		public_list(
@@ -346,8 +353,15 @@ def page_data(title, path, rows, has_next):
 	)
 
 
-def text_preview(content):
-	return " ".join(BeautifulSoup(content or "", "html.parser").stripped_strings)[:160]
+def text_preview(content, limit=160):
+	"""Plain text of at most `limit` characters, cut at a word boundary with an ellipsis."""
+	text = " ".join(BeautifulSoup(content or "", "html.parser").stripped_strings)
+	if len(text) <= limit:
+		return text
+	cut = text[: limit - 1]
+	if not text[limit - 1].isspace() and " " in cut:
+		cut = cut.rsplit(" ", 1)[0]
+	return cut.rstrip(" ,;:") + "…"
 
 
 def public_html(content):

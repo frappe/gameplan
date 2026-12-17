@@ -4,13 +4,14 @@
 """Anonymous search must not turn a stale shared index into a permission bypass."""
 
 import json
+from html import escape, unescape
 from unittest.mock import patch
 
 import frappe
 
 from gameplan.api import get_search_filter_options, search_sqlite
 from gameplan.public_access import ANONYMOUS_RATE_LIMITS
-from gameplan.public_search import MAX_PUBLIC_RESULTS, PublicGameplanSearch, highlight_text
+from gameplan.public_search import MAX_PUBLIC_RESULTS, PublicGameplanSearch
 from gameplan.search_sqlite import GameplanSearch
 from gameplan.tests.base import GameplanTestCase
 from gameplan.tests.fixtures import (
@@ -384,8 +385,24 @@ class TestPublicSearch(IsolatedSearchIndex, GameplanTestCase):
 			response = search_sqlite("forumneedle", filters={"project": [str(self.public_space.name)] * 21})
 		self.assertIn(f"GP Discussion:{self.public_discussion.name}", self.result_ids(response))
 
-	def test_highlight_text_escapes_markup_except_highlight_markers(self):
-		self.assertEqual(
-			highlight_text("<img src=x onerror=alert(1)><mark>forum</mark>"),
-			"&lt;img src=x onerror=alert(1)&gt;<mark>forum</mark>",
+	def test_titles_and_snippets_are_escaped_exactly_once(self):
+		title = """Tom & Jerry's "forumneedle" show"""
+		post = create_discussion(
+			title, self.public_space, content=f"<p>{escape(title)}</p>", owner=self.member
 		)
+		self.search._index_documents([self.search.prepare_document(post)])
+		response = self.anonymous_search()
+		result = next(r for r in response["results"] if r["id"] == f"GP Discussion:{post.name}")
+		for field in ("title", "content"):
+			with self.subTest(field=field):
+				value = result[field]
+				self.assertIn("<mark>forumneedle</mark>", value)
+				self.assertNotIn('"', value)
+				plain = value.replace("<mark>", "").replace("</mark>", "")
+				self.assertIn(title, unescape(plain))
+
+	def test_reply_results_carry_the_live_title_of_their_discussion(self):
+		frappe.db.set_value("GP Discussion", self.public_discussion.name, "title", "Renamed forum thread")
+		response = self.anonymous_search("forumneedle reply")
+		result = next(r for r in response["results"] if r["id"] == f"GP Comment:{self.comment.name}")
+		self.assertEqual(result["reference_title"], "Renamed forum thread")

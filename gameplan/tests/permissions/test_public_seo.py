@@ -63,6 +63,50 @@ class TestPublicSEO(GameplanTestCase):
 		self.assertNotIn(self.second_member.name, head + body)
 		self.assertNotIn("Secret", head + body)
 
+	def render(self, seo):
+		return {
+			part: frappe.render_template(f"gameplan/templates/public/{part}.html", {"seo": seo})
+			for part in ("head", "body")
+		}
+
+	def test_list_pages_name_the_place_and_describe_it_without_repeating_the_title(self):
+		space_page = self.page(space_path(self.space))
+		html = self.render(space_page)
+		self.assertIn("<h1>SEO Space</h1>", html["body"])
+		self.assertIn("<title>SEO Space — Gameplan</title>", html["head"])
+		self.assertEqual(space_page.description, "Discussions in SEO Space.")
+		self.assertIn('property="og:description" content="Discussions in SEO Space."', html["head"])
+		frappe.db.set_value("GP Project", self.space.name, "description", "<p>Where we talk SEO.</p>")
+		self.assertEqual(self.page(space_path(self.space)).description, "Where we talk SEO.")
+		community_page = self.page(f"/g/community/{self.community.name}/discussions")
+		self.assertEqual(community_page.description, "Discussions in SEO Community.")
+		self.assertIn("<h1>SEO Community</h1>", self.render(community_page)["body"])
+
+	def test_excerpts_end_at_a_word_with_an_ellipsis(self):
+		words = " ".join(f"word{i}" for i in range(60))
+		create_discussion("Long post", self.space, content=f"<p>{words}</p>")
+		seo = self.page(space_path(self.space))
+		excerpt = next(row.excerpt for row in seo.rows if row.title == "Long post")
+		self.assertLessEqual(len(excerpt), 160)
+		self.assertTrue(excerpt.endswith("…"))
+		self.assertIn(excerpt[:-1].rsplit(" ", 1)[1], words.split())
+		self.assertNotIn("…", self.page(discussion_path(self.post)).description)
+
+	def test_poll_results_are_whole_percentages(self):
+		poll = create_poll("Rounded question", self.post)
+		frappe.db.set_value("GP Poll Option", poll.options[0].name, "percentage", 40.0)
+		frappe.db.set_value("GP Poll Option", poll.options[1].name, "percentage", 33.33)
+		body = self.render(self.page(discussion_path(self.post)))["body"]
+		self.assertIn("Yes: 40%", body)
+		self.assertIn("No: 33%", body)
+
+	def test_page_label_shows_only_when_there_is_more_than_one_page(self):
+		self.assertNotIn("Page 1", self.render(self.page(discussion_path(self.post)))["body"])
+		with patch("gameplan.public_seo.PAGE_SIZE", 1):
+			create_comment(self.post, content="<p>Later reply</p>")
+			body = self.render(self.page(discussion_path(self.post)))["body"]
+		self.assertIn("Page 1", body)
+
 	def test_share_image_is_served_only_for_public_discussions(self):
 		with public_access(), self.as_request("/api/method/gameplan.share_cards.image", user="Guest"):
 			response = share_image(str(self.post.name))

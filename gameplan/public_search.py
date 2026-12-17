@@ -3,8 +3,6 @@
 
 """Public forum search over the existing FTS index, with live permission checks."""
 
-from html import escape
-
 import frappe
 from frappe.query_builder.functions import Count
 from frappe.search.sqlite_search import MAX_SEARCH_RESULTS
@@ -120,13 +118,16 @@ class PublicGameplanSearch(GameplanSearch):
 					"name": result["name"],
 					"project": str(row.project),
 					"team": row.team,
-					"title": highlight_text(result.get("title")),
-					"content": highlight_text(result.get("content")),
+					# GameplanSearch escaped these once and left only its <mark> tags as markup.
+					"title": result.get("title"),
+					"content": result.get("content"),
 					"modified": result["modified"],
 					"comments_count": row.get("comments_count") or 0,
 					"author": authors.get(row.owner, ""),
 					"reference_doctype": result.get("reference_doctype"),
 					"reference_name": result.get("reference_name"),
+					# Plain text from the live parent: live_queries returns only replies to readable posts.
+					"reference_title": row.get("reference_title"),
 				}
 			)
 		return public_results
@@ -138,7 +139,7 @@ class PublicGameplanSearch(GameplanSearch):
 			names = [result["name"] for result in results if result["doctype"] == doctype]
 			if not names:
 				continue
-			for query, Content, Project in self.live_queries(doctype):
+			for query, Content, Project, Parent in self.live_queries(doctype):
 				content = Content.description if doctype == "GP Task" else Content.content
 				query = query.select(
 					Content.name,
@@ -148,7 +149,9 @@ class PublicGameplanSearch(GameplanSearch):
 					Project.team,
 				)
 				if doctype == "GP Comment":
-					query = query.select(Content.reference_name, Content.reference_doctype)
+					query = query.select(
+						Content.reference_name, Content.reference_doctype, Parent.title.as_("reference_title")
+					)
 				else:
 					query = query.select(Content.title)
 				if doctype == "GP Discussion":
@@ -177,6 +180,7 @@ class PublicGameplanSearch(GameplanSearch):
 				.where(self.space_criterion(Project, parent_doctype)),
 				Content,
 				Project,
+				Parent,
 			)
 
 
@@ -226,7 +230,7 @@ class GuestGameplanSearch(PublicGameplanSearch):
 		Tag = frappe.qb.DocType("GP Tag Link")
 		# Facets come from current readable rows, not stale indexed authors or tags.
 		for doctype in self.SEARCH_DOCTYPES:
-			for query, Content, Project in self.live_queries(doctype):
+			for query, Content, Project, _Parent in self.live_queries(doctype):
 				counts = (
 					query.select(
 						Content.owner,
@@ -310,8 +314,3 @@ def validate_search_filters(filters, *, anonymous=False, bounded=False):
 			frappe.throw("Search contains an unsupported document type.")
 		validated[field] = values.copy()
 	return validated
-
-
-def highlight_text(value):
-	"""Render index text safely while keeping the FTS engine's highlight markers."""
-	return escape(value or "").replace("&lt;mark&gt;", "<mark>").replace("&lt;/mark&gt;", "</mark>")
