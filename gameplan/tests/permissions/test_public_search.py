@@ -87,6 +87,21 @@ class TestPublicSearch(IsolatedSearchIndex, GameplanTestCase):
 		self.assertNotIn(self.member.name, json.dumps([response, options]))
 		self.assertEqual(response["summary"]["applied_filters"]["owner"], [handle])
 
+	def test_guest_search_finds_tasks_and_pages_only_in_spaces_they_were_invited_to(self):
+		never_public = {f"{doc.doctype}:{doc.name}" for doc in (self.task, self.page, self.task_comment)}
+		public = {f"{doc.doctype}:{doc.name}" for doc in (self.public_discussion, self.comment)}
+		with self.as_user(self.guest):
+			ids = self.result_ids(search_sqlite("forumneedle"))
+			options = get_search_filter_options()
+		self.assertLessEqual(public, ids)
+		self.assertFalse(ids & never_public)
+		self.assertFalse({"GP Task", "GP Page"} & {d for d, count in options["doctypes"].items() if count})
+
+		grant_guest_access(self.guest, self.public_space)
+		with self.as_user(self.guest):
+			ids = self.result_ids(search_sqlite("forumneedle"))
+		self.assertLessEqual(public | never_public, ids)
+
 	def test_guest_search_rechecks_moved_discussions_and_parent_replies_without_reindexing(self):
 		private = self.spaces[(VISIBILITY_MEMBER_ACCESS, VISIBILITY_MEMBER_ACCESS)]
 		frappe.db.set_value(

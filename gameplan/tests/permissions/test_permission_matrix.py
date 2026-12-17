@@ -8,7 +8,9 @@ Permissive philosophy (see AGENTS.md):
   - Delete is the only gated action: owner, global admin, or — within the spaces they
     can see — community admin.
   - General requires a signed-in member. Anonymous allows public reading when both
-    community and space allow it; signed-in guests can participate without a grant.
+    community and space allow it; signed-in guests can take part in its discussions
+    without a grant. Tasks and pages are never public: a guest reads them only in a Space
+    they were invited to.
   - Member Access spaces are visible only to their members and to guests granted access;
     content inherits its space's visibility. Visibility is checked first, so this bounds
     the previous rule: a community admin who is not a member of a private space in their
@@ -84,6 +86,15 @@ EXPECTATIONS = {
 	},
 }
 
+# (space kind, actor) -> doctype -> (read, write, delete), where it differs from EXPECTATIONS.
+DOCTYPE_EXCEPTIONS = {
+	# Tasks and pages are never public. The guest holds no grant on this Space.
+	("anonymous_space", "guest"): {
+		"GP Page": (False, False, False),
+		"GP Task": (False, False, False),
+	},
+}
+
 
 class TestPermissionMatrix(GameplanTestCase):
 	def setUp(self):
@@ -136,7 +147,8 @@ class TestPermissionMatrix(GameplanTestCase):
 		for kind, actors in EXPECTATIONS.items():
 			for actor_name, expected in actors.items():
 				user = self.actor(actor_name)
-				for action, allowed in zip(ACTIONS, expected, strict=True):
-					for doctype, doc in self.content[kind].items():
+				exceptions = DOCTYPE_EXCEPTIONS.get((kind, actor_name), {})
+				for doctype, doc in self.content[kind].items():
+					for action, allowed in zip(ACTIONS, exceptions.get(doctype, expected), strict=True):
 						with self.subTest(space=kind, actor=actor_name, action=action, doctype=doctype):
 							self.assert_permission(doc, action, user, allowed)

@@ -10,6 +10,7 @@ from frappe.query_builder.functions import Count
 from frappe.search.sqlite_search import MAX_SEARCH_RESULTS
 
 import gameplan
+from gameplan.permissions import guest_granted_project_query
 from gameplan.public_access import public_access_enabled
 from gameplan.public_payload import handles_for
 from gameplan.search_sqlite import GameplanSearch, content_fingerprint
@@ -37,7 +38,8 @@ class PublicGameplanSearch(GameplanSearch):
 	def validate_filters(self, filters):
 		return validate_search_filters(filters, anonymous=True)
 
-	def space_criterion(self, Project):
+	def space_criterion(self, Project, parent_doctype="GP Discussion"):
+		"""The Spaces whose `parent_doctype` rows (and replies to them) this searcher may read."""
 		return (Project.is_anonymous_readable == 1) & anonymous_readable_criterion(Project)
 
 	def search(self, query: str, title_only=False, filters=None, sort_by=None):
@@ -170,7 +172,9 @@ class PublicGameplanSearch(GameplanSearch):
 					.where((Content.reference_doctype == parent_doctype) & Content.deleted_at.isnull())
 				)
 			yield (
-				query.join(Project).on(Parent.project == Project.name).where(self.space_criterion(Project)),
+				query.join(Project)
+				.on(Parent.project == Project.name)
+				.where(self.space_criterion(Project, parent_doctype)),
 				Content,
 				Project,
 			)
@@ -187,14 +191,13 @@ class GuestGameplanSearch(PublicGameplanSearch):
 		if not gameplan.is_guest():
 			frappe.throw("Not permitted", frappe.PermissionError)
 
-	def space_criterion(self, Project):
-		GuestAccess = frappe.qb.DocType("GP Guest Access")
-		granted = Project.name.isin(
-			frappe.qb.from_(GuestAccess)
-			.select(GuestAccess.project)
-			.where(GuestAccess.user == frappe.session.user)
-		)
-		return granted | super().space_criterion(Project) if public_access_enabled() else granted
+	def space_criterion(self, Project, parent_doctype="GP Discussion"):
+		granted = Project.name.isin(guest_granted_project_query(frappe.session.user))
+		if parent_doctype != "GP Discussion" or not public_access_enabled():
+			# Tasks, pages and task comments are never public: a guest reads them only in
+			# a Space they were invited to (see permissions.is_never_public).
+			return granted
+		return granted | super().space_criterion(Project)
 
 	def validate_filters(self, filters):
 		from gameplan.guest_payload import users_for_handles

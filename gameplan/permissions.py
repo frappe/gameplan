@@ -179,14 +179,12 @@ def can_invite_guest(user, project):
 
 
 def can_view_content(user, doc):
-	if (
-		gameplan.is_anonymous(user)
-		and doc.doctype == "GP Comment"
-		and doc.reference_doctype != "GP Discussion"
-	):
-		# Tasks are never public, even when their Space is.
-		return False
 	project = get_content_project(doc)
+	if is_never_public(doc):
+		if gameplan.is_anonymous(user):
+			return False
+		if project and gameplan.is_guest(user):
+			return has_guest_access(user, project)
 	if project:
 		return can_view_space(user, project)
 	if is_global_admin(user):
@@ -194,6 +192,18 @@ def can_view_content(user, doc):
 	if gameplan.is_anonymous(user):
 		return False
 	return get_content_owner(doc) == user
+
+
+def is_never_public(doc):
+	"""Whether `doc` is a task, a page, or a comment or activity row on one.
+
+	These are never public, even in a public Space: an anonymous visitor never reads them,
+	and a Gameplan Guest reads them only in a Space they were invited to. Discussions,
+	their replies and polls in a public Space are readable by both.
+	"""
+	if doc.doctype in {"GP Task", "GP Page"}:
+		return True
+	return doc.doctype in {"GP Comment", "GP Activity"} and doc.reference_doctype != "GP Discussion"
 
 
 def get_content_owner(doc):
@@ -220,18 +230,26 @@ def users_who_can_view_content(users, doc):
 	keep the two in step.
 	"""
 	users = list(dict.fromkeys(users))
-	if doc.doctype == "GP Comment" and doc.reference_doctype != "GP Discussion":
+	never_public = is_never_public(doc)
+	if never_public:
 		users = [user for user in users if user != "Guest"]
 	project = get_content_project(doc)
+	role_sets = get_audience_roles(users)
 	if not project:
 		# can_view_content's own space-less fallback, inlined rather than called per
 		# user: it would re-resolve the project for every user (a query each, for a
 		# GP Comment) and give back exactly this answer.
 		owner = get_content_owner(doc)
-		admins, _ = get_audience_roles(users)
+		admins, _ = role_sets
 		return [user for user in users if user != "Guest" and (user in admins or user == owner)]
 
-	return users_who_can_view_space(users, project)
+	allowed = users_who_can_view_space(users, project, role_sets=role_sets)
+	if never_public:
+		# A guest reads a task or page only in a Space they were invited to, public or not.
+		_, guest_roles = role_sets
+		granted = _guest_users(project)
+		allowed = [user for user in allowed if user not in guest_roles or user in granted]
+	return allowed
 
 
 def users_who_can_view_space(users, project, *, role_sets=None):
@@ -646,7 +664,7 @@ def page_query_conditions(user=None, **kwargs):
 	if is_global_admin(user):
 		return None
 	Page = frappe.qb.DocType("GP Page")
-	criterion = (Page.project.isnull() & (Page.owner == user)) | accessible_project_criterion(
+	criterion = (Page.project.isnull() & (Page.owner == user)) | never_public_project_criterion(
 		Page.project, user
 	)
 	return criterion_sql(criterion)
@@ -827,13 +845,7 @@ def project_access_criterion(Project, user=None):
 	if gameplan.is_anonymous(user):
 		return public
 	if gameplan.is_guest(user):
-		GuestAccess = frappe.qb.DocType("GP Guest Access")
-		return (
-			Project.name.isin(
-				frappe.qb.from_(GuestAccess).select(GuestAccess.project).where(GuestAccess.user == user)
-			)
-			| public
-		)
+		return Project.name.isin(guest_granted_project_query(user)) | public
 	return (
 		Project.visibility.isin(SIGNED_IN_TIERS) & Project.team.isin(accessible_team_query(user))
 	) | is_member_parent("GP Project", Project.name, user)
@@ -846,12 +858,31 @@ def accessible_project_criterion(project_field, user=None):
 	return project_field.isin(accessible_project_query(user))
 
 
+def never_public_project_criterion(project_field, user=None):
+	"""accessible_project_criterion for tasks and pages, which are never public (see
+	is_never_public): no Space for an anonymous visitor, and only granted Spaces for a
+	Gameplan Guest."""
+	user = user or frappe.session.user
+	if gameplan.is_anonymous(user):
+		return NOTHING
+	if gameplan.is_guest(user):
+		return project_field.isin(guest_granted_project_query(user))
+	return accessible_project_criterion(project_field, user)
+
+
+def guest_granted_project_query(user):
+	"""Subquery of the GP Project names `user` holds guest access to."""
+	GuestAccess = frappe.qb.DocType("GP Guest Access")
+	return frappe.qb.from_(GuestAccess).select(GuestAccess.project).where(GuestAccess.user == user)
+
+
 def task_access_criterion(Task, user=None):
 	"""The tasks `user` may see, as can_view_content decides. A task in a Space follows
-	the Space. A task with no Space is personal, so only its owner sees it. None for a
-	global admin, who sees every task."""
+	the Space, except that tasks are never public (see never_public_project_criterion).
+	A task with no Space is personal, so only its owner sees it. None for a global admin,
+	who sees every task."""
 	user = user or frappe.session.user
-	criterion = accessible_project_criterion(Task.project, user)
+	criterion = never_public_project_criterion(Task.project, user)
 	if criterion is None:
 		return None
 	space_less = Task.project.isnull() | (Task.project == "")
