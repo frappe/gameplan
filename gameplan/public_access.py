@@ -29,10 +29,23 @@ def public_access_enabled() -> bool:
 
 
 def website_home_page(user: str) -> str | None:
-	"""Send visitors at `/` to Gameplan only when the site has no home page of its own."""
+	"""Send visitors at `/` to Gameplan only when the site has no home page of its own.
+
+	Frappe calls only the last app's get_website_user_home_page hook, and then skips
+	website_user_home_page and the home_page hooks. So answer as those would first, and
+	leave Gameplan's own rule for a site where no other app sets a home page.
+	"""
+	own = f"{__name__}.website_home_page"
+	earlier = [method for method in frappe.get_hooks("get_website_user_home_page") if method != own]
+	if earlier:
+		if page := frappe.get_attr(earlier[-1])(user):
+			return page
+	elif page := (frappe.get_hooks("website_user_home_page") or [None])[-1]:
+		return page
 	if (
 		user == "Guest"
 		and public_access_enabled()
+		and not frappe.get_hooks("home_page")
 		and not frappe.db.get_single_value("Website Settings", "home_page")
 	):
 		return "g"
@@ -118,8 +131,24 @@ def anonymous_api_route():
 	"""Resolve an anonymous API route; leave unknown routes to Frappe's 404/405 response."""
 	import gameplan
 
-	request = getattr(frappe.local, "request", None)
-	if not gameplan.is_anonymous() or not request or not request.path.startswith("/api/"):
+	if not gameplan.is_anonymous():
+		return None
+	return api_route(getattr(frappe.local, "request", None))
+
+
+def api_route(request):
+	"""The (endpoint, arguments) an API request is routed to, or None for other requests.
+
+	Frappe version-16 still runs `/?cmd=<method>` as it runs `/api/method/<method>`, so that
+	address resolves to the same route.
+	"""
+	if not request:
+		return None
+	if request.path == "/" and (cmd := (frappe.local.form_dict or {}).get("cmd")):
+		from frappe.api.v1 import handle_rpc_call
+
+		return handle_rpc_call, {"method": cmd}
+	if not request.path.startswith("/api/"):
 		return None
 
 	from frappe.api import API_URL_MAP

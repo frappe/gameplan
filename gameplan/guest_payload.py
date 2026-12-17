@@ -98,45 +98,58 @@ def hide_guest_identity_data(response, request=None):
 
 
 def is_gameplan_request(request) -> bool:
-	"""Whether an API request calls a Gameplan method or reads or changes a Gameplan doctype.
+	"""Whether a Guest's API response must be cleaned: anything except a request that is
+	plainly another app's.
 
-	Gameplan's UI also reads the signed-in person's own User document.
+	Another app's request calls that app's own method, or names only doctypes outside
+	Gameplan (another account's User document included). Everything else counts as
+	Gameplan's, including a Frappe method whose request names no doctype, so a request
+	shape not recognised here fails closed.
 	"""
-	if not request or not request.path.startswith("/api/"):
-		return False
+	from gameplan.public_access import api_route
 
-	from frappe.api import API_URL_MAP
-	from werkzeug.exceptions import HTTPException
-
-	try:
-		_endpoint, arguments = API_URL_MAP.bind_to_environ(request.environ).match()
-	except HTTPException:
+	route = api_route(request)
+	if not route:
 		return False
-	method = arguments.get("method")
-	if method and frappe.override_whitelisted_method(method).startswith("gameplan."):
+	_endpoint, arguments = route
+	method = frappe.override_whitelisted_method(arguments.get("method") or "")
+	if "." in method:
+		# A dotted path names its app. Bare names (run_doc_method, a document method in a
+		# v2 route) are Frappe's and decided by the doctype below.
+		app = method.split(".")[0]
+		if app == "gameplan":
+			return True
+		if app != "frappe":
+			return False
+	doctypes = requested_doctypes(arguments, frappe.local.form_dict or {})
+	if not doctypes:
 		return True
-	form = frappe.local.form_dict or {}
-	doctype = (
-		arguments.get("doctype") or form.get("doctype") or form.get("dt") or doctype_of(form.get("docs"))
-	)
-	if not isinstance(doctype, str) or not doctype:
-		return False
-	key = doctype.strip().casefold()
-	if key == "user":
-		return (arguments.get("name") or form.get("name")) == frappe.session.user
 	# Any spelling: the database matches table names without case.
-	gameplan_doctypes = frappe.get_all("DocType", filters={"module": "Gameplan"}, pluck="name")
-	return any(key == name.casefold() for name in gameplan_doctypes)
+	gameplan_doctypes = {
+		name.casefold() for name in frappe.get_all("DocType", filters={"module": "Gameplan"}, pluck="name")
+	}
+	if any(key in gameplan_doctypes for key in doctypes):
+		return True
+	# Gameplan's UI also reads the signed-in person's own User document.
+	form = frappe.local.form_dict or {}
+	return "user" in doctypes and (arguments.get("name") or form.get("name")) == frappe.session.user
 
 
-def doctype_of(docs):
-	"""The doctype of a `docs` argument (run_doc_method, savedocs), sent as JSON or a dict."""
-	if isinstance(docs, str):
-		try:
-			docs = frappe.parse_json(docs)
-		except Exception:
-			return None
-	return docs.get("doctype") if isinstance(docs, dict) else None
+def requested_doctypes(arguments, form):
+	"""The doctypes a request names, casefolded: in its route, its form, or the documents it
+	sends (`doc`, `docs` or `document`, as JSON or parsed, one or a list)."""
+	names = [arguments.get("doctype"), form.get("doctype"), form.get("dt")]
+	for key in ("doc", "docs", "document"):
+		docs = form.get(key)
+		if isinstance(docs, str):
+			try:
+				docs = frappe.parse_json(docs)
+			except Exception:
+				continue
+		for doc in docs if isinstance(docs, list) else [docs]:
+			if isinstance(doc, dict):
+				names.append(doc.get("doctype"))
+	return {name.strip().casefold() for name in names if isinstance(name, str) and name.strip()}
 
 
 def users_for_handles(identities):

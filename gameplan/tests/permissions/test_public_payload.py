@@ -370,6 +370,12 @@ class TestPublicDocuments(PublicContentTestCase):
 				("/api/method/frappe.client.get", {"doctype": "GP Project", "name": "1"}),
 				("/api/method/run_doc_method", {"docs": '{"doctype": "GP Poll", "name": "1"}'}),
 				(f"/api/v2/document/User/{self.guest.name}",),
+				# Frappe version-16 still runs /?cmd= like /api/method.
+				("/", {"cmd": "frappe.client.get_list", "doctype": "GP Discussion"}),
+				("/api/method/frappe.client.save", {"doc": '{"doctype": "GP Comment", "name": "1"}'}),
+				("/api/v2/method/run_doc_method", {"document": {"doctype": "GP Discussion", "name": "1"}}),
+				("/api/method/frappe.client.insert_many", {"docs": '[{"doctype": "GP Poll"}]'}),
+				("/api/method/frappe.desk.search.search_link",),
 			):
 				with self.subTest(path=path):
 					self.assertEqual(response_for(path, *form).get_json(), cleaned)
