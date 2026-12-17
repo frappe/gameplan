@@ -86,8 +86,3 @@ export function publicPageStart(
   const page = /^\d{1,6}$/.test(value) ? Number(value) : 1
   return Math.max(0, page - 1) * PUBLIC_PAGE_SIZE
 }
-
-export function publicPageLink(direction: -1 | 1): string {
-  const page = publicPageStart() / PUBLIC_PAGE_SIZE + 1 + direction
-  return window.location.pathname + (page > 1 ? `?page=${page}` : '')
-}

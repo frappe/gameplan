@@ -80,7 +80,7 @@
 
 <script setup lang="ts">
 import { computed, ref, toValue, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { toast, type OrderBy } from 'frappe-ui'
 import { List } from 'frappe-ui/list'
 import {
@@ -135,12 +135,13 @@ const listClass = 'max-sm:list-gap-3 sm:list-gap-4 max-sm:list-row-px-4'
 
 const anonymous = isAnonymousVisitor()
 const route = useRoute()
+const router = useRouter()
 // Fixed for this list's life: parents key the list by `?page`, so a new page mounts a new list.
 const pageStart = publicPageStart(route.query.page)
 // Past the first page pinned rows do not lead, and sit in their date position instead,
 // as on the server-rendered page.
 const showPinned = props.showPinned && pageStart === 0
-const firstPageHref = window.location.pathname
+const firstPageHref = router.resolve({ path: route.path }).href
 
 const discussions = useDiscussions({
   filters: props.filters,

@@ -80,7 +80,7 @@
     <PublicPager
       v-if="isAnonymousVisitor() && comments.data != null"
       class="mb-6"
-      :previous="publicPageStart() > 0"
+      :previous="replyPageStart > 0"
       :next="Boolean(comments.hasNextPage || polls.hasNextPage)"
     />
     <div v-if="readOnlyMode && isAnonymousVisitor()" class="mb-20">
@@ -358,6 +358,8 @@ const emit = defineEmits<{
 
 const router = useRouter()
 const route = useRoute()
+// A visitor's page of replies, from `?page`. The pager reloads the page, so it stays fixed.
+const replyPageStart = publicPageStart(route.query.page)
 let unsubscribeFromDoc: (() => void) | null = null
 let stopActivityUpdates: (() => void) | null = null
 const sessionUser = useSessionUser()
@@ -416,7 +418,7 @@ const comments = useList<GPComment>({
     reference_name: props.name,
   },
   orderBy: 'creation asc, name asc',
-  start: publicPageStart(),
+  start: replyPageStart,
   limit: isAnonymousVisitor() ? PUBLIC_PAGE_SIZE : 99999,
   onSuccess() {
     // Reconnect and socket refreshes must preserve the reader's scroll position.
@@ -498,7 +500,7 @@ const polls = useList<GPPoll>({
     comment: isAnonymousVisitor() ? ['is', 'not set'] : undefined,
   }),
   orderBy: 'creation asc, name asc',
-  start: publicPageStart(),
+  start: replyPageStart,
   limit: isAnonymousVisitor() ? PUBLIC_PAGE_SIZE : 99999,
   transform(data) {
     return data.map((d) => ({ ...d, doctype: 'GP Poll' }))
