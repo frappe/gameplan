@@ -43,8 +43,9 @@ describe('Public search indexing', () => {
     cy.get('meta[property="og:title"]')
       .should('have.attr', 'content')
       .and('include', 'Announcements')
-    cy.get('[data-public-content]').contains('a', 'Communities').click()
-    cy.get('[data-public-content]').contains('a', 'Open Source').should('be.visible')
+    cy.get('[data-public-content]').contains('a', 'All discussions').click()
+    cy.get('[data-public-content] h1').should('have.text', 'All discussions')
+    cy.get('[data-public-content]').contains('a', 'Welcome to Open Source').should('be.visible')
     cy.request(threadPath()).then(({ body, headers }) => {
       expect(headers['cache-control']).to.include('no-store')
       expect(body).to.include('name="description"')
