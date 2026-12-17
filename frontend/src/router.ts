@@ -973,7 +973,9 @@ async function resolveRoute(
   }
 
   if (['/', '/community'].includes(to.path)) {
-    if (to.path === '/' && isPublicVisitor()) return { name: 'AllDiscussions' }
+    if (to.path === '/' && isPublicVisitor()) {
+      return { name: 'AllDiscussions', query: to.query, hash: to.hash }
+    }
     return getHomeRoute()
   }
 
