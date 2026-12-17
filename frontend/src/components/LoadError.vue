@@ -1,12 +1,10 @@
 <template>
   <EmptyStateBox icon="lucide-cloud-alert" :description="message" role="alert">
-    <Button
-      class="mt-4"
-      variant="subtle"
-      icon-left="lucide-rotate-ccw"
-      label="Retry"
-      @click="emit('retry')"
-    />
+    <div class="mt-4 flex flex-wrap justify-center gap-2">
+      <Button variant="subtle" icon-left="lucide-rotate-ccw" label="Retry" @click="emit('retry')" />
+      <!-- Other ways forward, such as Log in for a visitor. -->
+      <slot />
+    </div>
   </EmptyStateBox>
 </template>
 

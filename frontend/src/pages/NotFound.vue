@@ -20,7 +20,9 @@
         v-if="loadFailedFor"
         :message="errorText(communityDataError, 'Could not load this page.')"
         @retry="retry"
-      />
+      >
+        <Button v-if="anonymous" variant="subtle" label="Log in" :href="loginHref" target="_self" />
+      </LoadError>
       <!-- Not signed in: the page may well exist for a member whose session ran out, so
            say so without confirming it, and offer the way back in. -->
       <EmptyStateBox
