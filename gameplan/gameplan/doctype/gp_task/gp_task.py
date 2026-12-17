@@ -7,6 +7,7 @@ from frappe.search.sqlite_search import update_doc_index
 
 from gameplan.extends.client import check_permissions
 from gameplan.gameplan.doctype.gp_notification.gp_notification import GPNotification
+from gameplan.gameplan.doctype.gp_project.gp_project import GPProject
 from gameplan.mixins.activity import HasActivity
 from gameplan.mixins.archivable import check_if_space_is_archived
 from gameplan.mixins.mentions import HasMentions
@@ -74,7 +75,7 @@ class GPTask(HasMentions, HasActivity, Document):
 	def update_tasks_count(self):
 		if not self.project:
 			return
-		frappe.get_doc("GP Project", self.project).update_tasks_count()
+		GPProject.update_tasks_count(self.project)
 
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document

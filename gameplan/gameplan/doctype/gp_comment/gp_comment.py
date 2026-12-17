@@ -33,13 +33,11 @@ class GPComment(HasAttachments, HasMentions, HasReactions, HasTags, Document):
 		return for_viewer(self.doctype, super().as_dict(*args, **kwargs))
 
 	def before_insert(self):
-		if self.reference_doctype not in ["GP Discussion"]:
+		if self.reference_doctype != "GP Discussion":
 			return
 
-		reference_doc = frappe.get_doc(self.reference_doctype, self.reference_name)
-		if reference_doc.meta.has_field("closed_at"):
-			if reference_doc.closed_at:
-				frappe.throw("Cannot add comment to a closed discussion")
+		if frappe.db.get_value("GP Discussion", self.reference_name, "closed_at"):
+			frappe.throw("Cannot add comment to a closed discussion")
 
 	def after_insert(self):
 		self.update_discussion_meta()

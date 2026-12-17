@@ -117,13 +117,15 @@ class GPProject(HasVisibility, ManageMembersMixin, Archivable, Document):
 	def on_trash(self):
 		GPUnreadRecord.delete_unread_records_for_project(self.name)
 
-	def update_discussions_count(self):
-		total_discussions = frappe.db.count("GP Discussion", filters={"project": str(self.name)})
-		self.db_set("discussions_count", total_discussions)
+	@staticmethod
+	def update_discussions_count(project):
+		total_discussions = frappe.db.count("GP Discussion", filters={"project": str(project)})
+		frappe.db.set_value("GP Project", project, "discussions_count", total_discussions)
 
-	def update_tasks_count(self):
-		total_tasks = frappe.db.count("GP Task", filters={"project": str(self.name)})
-		self.db_set("tasks_count", total_tasks)
+	@staticmethod
+	def update_tasks_count(project):
+		total_tasks = frappe.db.count("GP Task", filters={"project": str(project)})
+		frappe.db.set_value("GP Project", project, "tasks_count", total_tasks)
 
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
