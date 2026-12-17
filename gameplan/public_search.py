@@ -48,8 +48,13 @@ class PublicGameplanSearch(GameplanSearch):
 		if len(query.split()) > MAX_QUERY_WORDS:
 			frappe.throw("Search is limited to 12 words.")
 		filters = self.validate_filters(filters)
-		if len(query) < 2 or not self.index_exists():
+		if not self.index_exists():
 			return self._empty_search_result(title_only, filters)
+		if len(query) < 2:
+			# Too short to match. A filter or a sort still browses, as it does for members.
+			if not self._has_filters(filters) and not self._parse_sort_by(sort_by)[0]:
+				return self._empty_search_result(title_only, filters)
+			query = ""
 
 		effective_filters = {
 			**filters,
@@ -116,6 +121,7 @@ class PublicGameplanSearch(GameplanSearch):
 					"title": highlight_text(result.get("title")),
 					"content": highlight_text(result.get("content")),
 					"modified": result["modified"],
+					"comments_count": row.get("comments_count") or 0,
 					"author": authors.get(row.owner, ""),
 					"reference_doctype": result.get("reference_doctype"),
 					"reference_name": result.get("reference_name"),
@@ -143,6 +149,9 @@ class PublicGameplanSearch(GameplanSearch):
 					query = query.select(Content.reference_name, Content.reference_doctype)
 				else:
 					query = query.select(Content.title)
+				if doctype == "GP Discussion":
+					# Live, like the rest of the row: "Most replies" sorts and shows this count.
+					query = query.select(Content.comments_count)
 				live = query.where(Content.name.isin(names)).run(as_dict=True)
 				rows.update({f"{doctype}:{row.name}": row for row in live})
 		return rows

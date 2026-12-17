@@ -39,7 +39,7 @@ def get_public_page():
 	try:
 		with public_viewer():
 			page = page_number(request.args.get("page"))
-			seo = resolve_page(path, page)
+			seo = resolve_page(path, page, position_replies=anonymous)
 		if seo:
 			page = seo.get("page", page)
 			seo.page = page
@@ -62,16 +62,22 @@ def get_public_page():
 			seo.previous = page_path(seo.base_path, page - 1) if page > 1 else None
 			seo.next = page_path(seo.base_path, page + 1) if seo.has_next else None
 			seo.login = "/login?" + urlencode({"redirect-to": seo.path})
-			if (
-				path != unquote(seo.base_path)
-				or request.args.get("page") == "1"
-				or (page > 1 and not request.args.get("page"))
-			):
-				target = {key: request.args[key] for key in ("comment", "poll") if request.args.get(key)}
-				frappe.flags.redirect_location = seo.path + (
-					("&" if "?" in seo.path else "?") + urlencode(target) if target else ""
+			moved = path != unquote(seo.base_path)
+			# Only visitors read paginated replies; members' links keep their own parameters.
+			positioned = anonymous and page > 1 and not request.args.get("page")
+			if moved or positioned or (anonymous and request.args.get("page") == "1"):
+				target = seo.path if anonymous else seo.base_path
+				# Keep app parameters such as ?draft=comment; a visitor's page is already in seo.path.
+				params = [
+					(key, value)
+					for key, value in request.args.items(multi=True)
+					if not (anonymous and key == "page")
+				]
+				frappe.flags.redirect_location = target + (
+					("&" if "?" in target else "?") + urlencode(params) if params else ""
 				)
-				raise frappe.Redirect(http_status_code=301)
+				# A deleted reply can move a linked reply to another page, so that move is temporary.
+				raise frappe.Redirect(http_status_code=302 if positioned else 301)
 		return seo
 	except (frappe.DoesNotExistError, frappe.PermissionError):
 		if anonymous:
@@ -124,22 +130,23 @@ def space_path(space):
 
 
 def discussion_path(discussion):
-	return (
+	path = (
 		f"/g/community/{quote(str(discussion.team), safe='')}/space/"
-		f"{quote(str(discussion.project), safe='')}/discussion/"
-		f"{quote(str(discussion.name), safe='')}/{quote(discussion.slug, safe='')}"
+		f"{quote(str(discussion.project), safe='')}/discussion/{quote(str(discussion.name), safe='')}"
 	)
+	# A title with no ASCII letters or digits has an empty slug; the route works without it.
+	return f"{path}/{quote(discussion.slug, safe='')}" if discussion.slug else path
 
 
-def resolve_page(path, page):
+def resolve_page(path, page, position_replies=True):
 	if path == "/g":
 		return community_directory(page)
 	if match := re.fullmatch(r"/g/space/[^/]+/discussion/([^/]+)(?:/[^/]+)?", path):
-		return discussion_page(match[1], page)
+		return discussion_page(match[1], page, position_replies)
 	if match := re.fullmatch(r"/g/space/([^/]+)/discussions", path):
 		return feed_page(None, match[1], page)
 	if match := DISCUSSION_ROUTE.fullmatch(path):
-		return discussion_page(match[3], page)
+		return discussion_page(match[3], page, position_replies)
 	if match := re.fullmatch(SPACE_PATH + r"/discussions", path):
 		return feed_page(match[1], match[2], page)
 	if match := re.fullmatch(COMMUNITY_PATH + r"/discussions", path):
@@ -211,11 +218,11 @@ def feed_page(community_id, space_id, page):
 	return seo
 
 
-def discussion_page(name, page):
+def discussion_page(name, page, position_replies=True):
 	doc = read_public_doc("GP Discussion", name)
 	space = read_public_doc("GP Project", doc.project)
 	community = read_public_doc("GP Team", space.team)
-	if not frappe.local.request.args.get("page"):
+	if position_replies and not frappe.local.request.args.get("page"):
 		page = linked_reply_page(doc.name, page)
 	discussion = doc.as_dict()
 	discussion.team = community.name
@@ -227,10 +234,12 @@ def discussion_page(name, page):
 		page,
 		allow_empty=True,
 	)
+	poll_fields = ["name", "title", "creation", {"options": ["title", "percentage"]}]
+	# Thread polls are paginated like replies; the opening post's poll belongs to page 1.
 	polls, more_polls = paginated_rows(
 		"GP Poll",
-		["name", "title", "creation", {"options": ["title", "percentage"]}],
-		{"discussion": doc.name, "comment": ["is", "not set"]},
+		poll_fields,
+		{"discussion": doc.name, "comment": ["is", "not set"], "opening_post": 0},
 		"creation asc, name asc",
 		page,
 		allow_empty=True,
@@ -238,9 +247,14 @@ def discussion_page(name, page):
 	if page > 1 and not comments and not polls:
 		frappe.throw("Page not found", frappe.DoesNotExistError)
 	has_next = has_next or more_polls
+	opening_polls = (
+		public_list("GP Poll", poll_fields, {"discussion": doc.name, "opening_post": 1}, None, 0, 1)
+		if page == 1
+		else []
+	)
 	embedded_polls = public_list(
 		"GP Poll",
-		["name", "title", "creation", {"options": ["title", "percentage"]}],
+		poll_fields,
 		{"discussion": doc.name, "comment": ["in", [c.name for c in comments if not c.deleted_at]]},
 		"creation asc, name asc",
 		0,
@@ -248,7 +262,7 @@ def discussion_page(name, page):
 	)
 	seo = page_data(discussion.title, discussion_path(discussion), [], has_next)
 	seo.page = page
-	seo.polls = polls + embedded_polls
+	seo.polls = opening_polls + polls + embedded_polls
 	seo.discussion = discussion
 	seo.discussion.content = public_html(discussion.content)
 	seo.description = text_preview(discussion.content)
@@ -258,7 +272,7 @@ def discussion_page(name, page):
 	# Owners arrive as profile handles. The page shows the name and date the app shows.
 	names = author_names([discussion.owner, *(comment.owner for comment in comments)])
 	for post in (discussion, *comments):
-		post.author_name = names.get(post.owner) or post.owner
+		post.author_name = names.get(post.owner) or "Unknown"
 		post.date = readable_date(post.creation)
 	seo.breadcrumbs = [
 		frappe._dict(title=community.title, path=community_path(community.name)),
@@ -279,7 +293,8 @@ def readable_date(value):
 def linked_reply_page(discussion, default):
 	for parameter, doctype, filters in (
 		("comment", "GP Comment", {"reference_doctype": "GP Discussion", "reference_name": discussion}),
-		("poll", "GP Poll", {"discussion": discussion}),
+		# The opening post's poll is on page 1, with the opening post.
+		("poll", "GP Poll", {"discussion": discussion, "opening_post": 0}),
 	):
 		name = frappe.local.request.args.get(parameter)
 		if not name or name == "first_post":

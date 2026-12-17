@@ -179,6 +179,29 @@ class TestPublicSearch(IsolatedSearchIndex, GameplanTestCase):
 		self.assertEqual(self.anonymous_search(" ")["results"], [])
 		self.assertEqual(self.anonymous_search("a")["results"], [])
 
+	def test_filters_and_sorts_browse_without_a_query_within_the_same_access(self):
+		private = self.spaces[(VISIBILITY_MEMBER_ACCESS, VISIBILITY_MEMBER_ACCESS)]
+		public = {f"GP Discussion:{self.public_discussion.name}", f"GP Comment:{self.comment.name}"}
+		with self.as_user("Guest"):
+			by_space = search_sqlite("", {"project": [str(self.public_space.name), str(private.name)]})
+			sorted_only = search_sqlite("a", sort_by="comments_count desc")
+			self.assertEqual(search_sqlite("")["results"], [])
+		self.assertEqual(self.result_ids(by_space), public)
+		self.assertEqual(self.result_ids(sorted_only), public)
+		replies = frappe.db.get_value("GP Discussion", self.public_discussion.name, "comments_count")
+		self.assertTrue(replies)
+		discussion = next(r for r in sorted_only["results"] if r["doctype"] == "GP Discussion")
+		self.assertEqual(discussion["comments_count"], replies)
+
+		grant_guest_access(self.guest, private)
+		granted = (
+			f"GP Discussion:{self.discussions[(VISIBILITY_MEMBER_ACCESS, VISIBILITY_MEMBER_ACCESS)].name}"
+		)
+		with self.as_user(self.guest):
+			self.assertEqual(self.result_ids(search_sqlite("", {"project": [str(private.name)]})), {granted})
+			self.assertIn(granted, self.result_ids(search_sqlite("", sort_by="last_post_at desc")))
+			self.assertEqual(search_sqlite("")["results"], [])
+
 	def test_spelling_suggestions_never_read_the_shared_private_vocabulary(self):
 		with patch.object(
 			GameplanSearch, "_find_similar_words", side_effect=AssertionError("private vocabulary read")

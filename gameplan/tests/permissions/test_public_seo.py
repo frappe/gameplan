@@ -185,11 +185,67 @@ class TestPublicSEO(GameplanTestCase):
 
 	def test_direct_reply_links_redirect_to_the_reply_page(self):
 		comment = create_comment(self.post, content="Later reply")
-		with patch("gameplan.public_seo.PAGE_SIZE", 1), self.assertRaises(frappe.Redirect):
+		with patch("gameplan.public_seo.PAGE_SIZE", 1), self.assertRaises(frappe.Redirect) as redirect:
 			self.page(discussion_path(self.post) + f"?comment={comment.name}")
+		# Temporary: deleting an earlier reply moves this one to another page.
+		self.assertEqual(redirect.exception.http_status_code, 302)
 		self.assertEqual(
 			frappe.flags.redirect_location, discussion_path(self.post) + f"?page=2&comment={comment.name}"
 		)
+
+	def test_members_keep_the_unpaginated_view_and_their_link_parameters(self):
+		comment = create_comment(self.post, content="Later reply")
+		with patch("gameplan.public_seo.PAGE_SIZE", 1):
+			seo = self.page(discussion_path(self.post) + f"?comment={comment.name}", user=self.member.name)
+		self.assertEqual(seo.page, 1)
+		stale = discussion_path(self.post).replace(self.post.slug, "old-slug")
+		with self.assertRaises(frappe.Redirect) as redirect:
+			self.page(stale + "?draft=comment&fromSearch=1", user=self.member.name)
+		self.assertEqual(redirect.exception.http_status_code, 301)
+		self.assertEqual(
+			frappe.flags.redirect_location, discussion_path(self.post) + "?draft=comment&fromSearch=1"
+		)
+		with self.assertRaises(frappe.Redirect):
+			self.page(stale + "?fromSearch=1")
+		self.assertEqual(frappe.flags.redirect_location, discussion_path(self.post) + "?fromSearch=1")
+
+	def test_titles_without_a_slug_have_a_path_that_does_not_redirect(self):
+		post = create_discussion("你好 🌟", self.space)
+		self.assertFalse(post.slug)
+		path = discussion_path(post)
+		self.assertTrue(path.endswith(f"/discussion/{post.name}"))
+		for request_path in (path, path + "/"):
+			with self.subTest(path=request_path):
+				self.assertEqual(self.page(request_path).path, path)
+		frappe.db.set_value("GP Discussion", post.name, "slug", None)
+		self.assertEqual(self.page(path).path, path)
+		urls = [link.loc for link in self.sitemap(section="discussions", page="1").links]
+		self.assertIn(frappe.utils.get_url(path), urls)
+
+	def test_the_opening_post_poll_is_on_page_one_and_thread_polls_paginate_like_the_app(self):
+		opening = create_poll("Opening question", self.post)
+		frappe.db.set_value("GP Poll", opening.name, "opening_post", 1)
+		create_poll("First thread question", self.post)
+		later = create_poll("Later thread question", self.post)
+		with patch("gameplan.public_seo.PAGE_SIZE", 1):
+			first = self.page(discussion_path(self.post))
+			second = self.page(discussion_path(self.post) + "?page=2")
+			self.assertEqual(self.page(discussion_path(self.post) + f"?poll={opening.name}").page, 1)
+			with self.assertRaises(frappe.Redirect):
+				self.page(discussion_path(self.post) + f"?poll={later.name}")
+		self.assertEqual([p.title for p in first.polls], ["Opening question", "First thread question"])
+		self.assertEqual([p.title for p in second.polls], ["Later thread question"])
+		self.assertEqual(
+			frappe.flags.redirect_location, discussion_path(self.post) + f"?page=2&poll={later.name}"
+		)
+
+	def test_authors_without_a_public_profile_are_shown_as_unknown(self):
+		frappe.db.set_value("GP User Profile", {"user": self.member.name}, "enabled", 0)
+		seo = self.page(discussion_path(self.post))
+		body = frappe.render_template("gameplan/templates/public/body.html", {"seo": seo})
+		self.assertEqual(seo.discussion.author_name, "Unknown")
+		self.assertNotIn("None", body)
+		self.assertNotIn(self.member.name, body)
 
 	def test_embedded_polls_follow_their_comment_page_and_links(self):
 		draft = escape(
