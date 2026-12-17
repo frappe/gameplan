@@ -29,7 +29,12 @@ def public_access_enabled() -> bool:
 
 
 def website_home_page(user: str) -> str | None:
-	if user == "Guest" and public_access_enabled():
+	"""Send visitors at `/` to Gameplan only when the site has no home page of its own."""
+	if (
+		user == "Guest"
+		and public_access_enabled()
+		and not frappe.db.get_single_value("Website Settings", "home_page")
+	):
 		return "g"
 	return None
 

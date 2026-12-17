@@ -100,9 +100,15 @@ class TestPublicAccessSwitch(GameplanTestCase):
 
 class TestSiteHomePage(GameplanTestCase):
 	def test_visitors_land_in_the_app_when_public_access_is_on(self):
+		frappe.db.set_single_value("Website Settings", "home_page", "")
 		with patch.dict(frappe.conf, {PUBLIC_ACCESS_CONFIG_KEY: 1}):
 			self.assertEqual(website_home_page(ANONYMOUS), "g")
 			self.assertIsNone(website_home_page(self.member.name))
+
+	def test_a_home_page_set_in_website_settings_wins(self):
+		frappe.db.set_single_value("Website Settings", "home_page", "about")
+		with patch.dict(frappe.conf, {PUBLIC_ACCESS_CONFIG_KEY: 1}):
+			self.assertIsNone(website_home_page(ANONYMOUS))
 
 	def test_a_private_site_keeps_its_own_home_page(self):
 		with patch.dict(frappe.conf, {PUBLIC_ACCESS_CONFIG_KEY: 0}):

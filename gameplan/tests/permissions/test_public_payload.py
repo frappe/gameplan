@@ -9,7 +9,8 @@ from unittest.mock import patch
 import frappe
 import frappe.api.v2
 from frappe.database.query import Engine
-from werkzeug.wrappers import Response
+from werkzeug.test import EnvironBuilder
+from werkzeug.wrappers import Request, Response
 
 from gameplan import public_lists
 from gameplan.api import get_public_user_info, get_user_info
@@ -53,6 +54,12 @@ ANONYMOUS = "Guest"
 LAYOUT_FIELDTYPES = {"Section Break", "Column Break", "Tab Break"}
 # Columns frappe adds to every table that are not in the doctype's field list.
 STANDARD_COLUMNS = {"name", "owner", "creation", "modified", "modified_by", "docstatus", "idx"}
+
+
+def api_request(path, form=None):
+	"""A request to `path`, as the after-request hook sees it; sets the form for the hook to read."""
+	frappe.local.form_dict = frappe._dict(form or {})
+	return Request(EnvironBuilder(path=path).get_environ())
 
 
 def strings_in(value):
@@ -290,7 +297,7 @@ class TestPublicDocuments(PublicContentTestCase):
 					poll.submit_vote(answer)
 					payload = frappe.api.v2.read_doc("GP Poll", poll.name)
 					response = Response(frappe.as_json(payload), content_type="application/json")
-					hide_guest_identity_data(response)
+					hide_guest_identity_data(response, api_request(f"/api/v2/document/GP Poll/{poll.name}"))
 					for result in (payload, response.get_json()):
 						self.assertEqual(result["options"][0]["title"], answer)
 						self.assertEqual([vote["option"] for vote in result["votes"]], [answer, answer])
@@ -318,7 +325,8 @@ class TestPublicDocuments(PublicContentTestCase):
 				),
 				content_type="application/json",
 			)
-			hide_guest_identity_data(response)
+			gameplan_request = api_request("/api/v2/method/gameplan.api.get_user_info")
+			hide_guest_identity_data(response, gameplan_request)
 			self.assertEqual(
 				response.get_json(),
 				{
@@ -336,9 +344,56 @@ class TestPublicDocuments(PublicContentTestCase):
 				patch("frappe.log_error"),
 			):
 				response.set_data(frappe.as_json({"owner": self.member.name}))
-				hide_guest_identity_data(response)
+				hide_guest_identity_data(response, gameplan_request)
 			self.assertEqual(response.status_code, 500)
 			self.assertNotIn(self.member.name, response.get_data(as_text=True))
+
+	def test_guest_response_hook_cleans_only_gameplan_responses(self):
+		def response_for(path, form=None, **kwargs):
+			request = api_request(path, form)
+			response = Response(
+				frappe.as_json({"data": {"owner": self.member.name}}),
+				content_type="application/json",
+				**kwargs,
+			)
+			hide_guest_identity_data(response, request)
+			return response
+
+		cleaned = {"data": {"owner": self.member_handle}}
+		untouched = {"data": {"owner": self.member.name}}
+		with self.as_user(self.guest):
+			for path, *form in (
+				("/api/method/gameplan.api.get_user_info",),
+				(f"/api/v2/document/GP Discussion/{self.discussion.name}",),
+				("/api/v2/method/GP Discussion/track_visit", {"name": self.discussion.name}),
+				("/api/resource/gp comment",),
+				("/api/method/frappe.client.get", {"doctype": "GP Project", "name": "1"}),
+				("/api/method/run_doc_method", {"docs": '{"doctype": "GP Poll", "name": "1"}'}),
+				(f"/api/v2/document/User/{self.guest.name}",),
+			):
+				with self.subTest(path=path):
+					self.assertEqual(response_for(path, *form).get_json(), cleaned)
+			# Other apps on the site, other accounts' User documents, and pages outside the API.
+			for path, *form in (
+				("/api/method/helpdesk.api.get_tickets",),
+				("/api/v2/document/ToDo/1",),
+				("/api/method/frappe.client.get_list", {"doctype": "ToDo"}),
+				(f"/api/v2/document/User/{self.member.name}",),
+				("/g/discussions",),
+			):
+				with self.subTest(path=path):
+					self.assertEqual(response_for(path, *form).get_json(), untouched)
+			# A JSON file download streams its body; reading it would turn the download into a 500.
+			download = response_for(
+				"/api/method/gameplan.api.get_user_info",
+				headers={"Content-Disposition": 'attachment; filename="data.json"'},
+			)
+			self.assertEqual((download.status_code, download.get_json()), (200, untouched))
+			passthrough = Response(
+				iter([b'{"owner": "x"}']), content_type="application/json", direct_passthrough=True
+			)
+			hide_guest_identity_data(passthrough, api_request("/api/method/gameplan.api.get_user_info"))
+			self.assertEqual(passthrough.status_code, 200)
 
 	def test_guest_mentions_by_handle_notify_the_account_without_exposing_its_email(self):
 		with switched_on(), self.as_user(self.guest):
