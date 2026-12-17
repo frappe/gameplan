@@ -136,7 +136,7 @@ const emit = defineEmits<{ remove: [] }>()
 
 const placeLabel = computed(() => {
   if (!props.showCommunityName) return props.discussion.project_title
-  const communityId = getSpace(props.discussion.project)?.team
+  const communityId = getSpace(props.discussion.project)?.team ?? props.discussion.team
   const communityTitle = communityId ? getCommunity(communityId)?.title : undefined
   return [communityTitle, props.discussion.project_title].filter(Boolean).join(' / ')
 })
@@ -145,7 +145,7 @@ const linkTo = computed(() => {
   return {
     name: 'Discussion',
     params: {
-      communityId: getSpace(props.discussion.project)?.team,
+      communityId: getSpace(props.discussion.project)?.team ?? props.discussion.team,
       spaceId: props.discussion.project,
       postId: props.discussion.name,
       slug: props.discussion.slug,
