@@ -157,6 +157,7 @@ class GPProject(HasVisibility, ManageMembersMixin, Archivable, Document):
 		if not frappe.db.exists("GP Project", target):
 			frappe.throw(f'Invalid Project "{project}"')
 		require_admin_to_publish(is_anonymous_eligible_space(self), is_anonymous_eligible_space(target))
+		self.delete_visits_already_in(target)
 		# Validation stays off: this doctype autoincrements, and validate_rename runs
 		# the new name through validate_name, which for an autoincrement doctype rewinds the
 		# table's sequence to the merge target's id — every subsequent insert would then
@@ -174,6 +175,11 @@ class GPProject(HasVisibility, ManageMembersMixin, Archivable, Document):
 		# now ignores its validate_rename argument so a client cannot switch the checks off.
 		self.name = rename_doc(doc=self, new=target, merge=True, validate=False)
 		self.reload()
+
+	def delete_visits_already_in(self, target):
+		users = frappe.get_all("GP Project Visit", filters={"project": str(target)}, pluck="user")
+		if users:
+			frappe.db.delete("GP Project Visit", {"project": str(self.name), "user": ("in", users)})
 
 	def require_can_manage_merge(self, target):
 		"""A merge empties this Space into `target`, so it needs manage rights on both.
@@ -248,7 +254,7 @@ class GPProject(HasVisibility, ManageMembersMixin, Archivable, Document):
 			visit = frappe.get_doc(doctype="GP Project Visit")
 			visit.update(values)
 			visit.last_visit = frappe.utils.now()
-			visit.insert(ignore_permissions=True)
+			visit.insert(ignore_permissions=True, ignore_if_duplicate=True)
 
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
@@ -337,7 +343,7 @@ class GPProject(HasVisibility, ManageMembersMixin, Archivable, Document):
 			project_visit_doc.project = project_name
 			project_visit_doc.last_visit = now
 			project_visit_doc.set("mark_all_read_at", now)
-			project_visit_doc.insert(ignore_permissions=True)
+			project_visit_doc.insert(ignore_permissions=True, ignore_if_duplicate=True)
 
 
 @frappe.whitelist()
@@ -481,10 +487,8 @@ def get_unread_count():
 	# ("near UNION: syntax error").
 	#
 	# COUNT is DISTINCT because the two predicates are exclusive per JOINED ROW, not per
-	# discussion: GP Project Visit has no unique constraint on (user, project) and
-	# track_visit is a get-then-insert, so a Space can carry two visit rows for one user —
-	# one with mark_all_read_at, one without — and each discussion then satisfies both
-	# branches on different rows. The UNION this replaced deduped for the same reason.
+	# discussion. The unique (project, user) and (discussion, user) indexes keep each join
+	# to one row.
 	query = (
 		frappe.qb.from_(gd)
 		.select(gd.project, Count(gd.name).distinct().as_("unread_count"))

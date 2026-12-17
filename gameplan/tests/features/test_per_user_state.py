@@ -28,6 +28,8 @@ the sender, not the recipient, and the demo seeder inserts visit and pin rows *f
 another user while running as Administrator.
 """
 
+from unittest.mock import patch
+
 import frappe
 
 from gameplan.api import mark_all_notifications_as_read
@@ -249,6 +251,25 @@ class TestPerUserState(GameplanTestCase):
 			frappe.utils.get_datetime(visit.last_visit),
 			frappe.utils.get_datetime(old_last_visit),
 		)
+
+	def test_a_first_visit_from_two_tabs_at_once_does_not_fail(self):
+		get_value = frappe.db.get_value
+		visit_filters = {"user": self.second_member.name, "discussion": str(self.discussion.name)}
+
+		def other_tab_inserts_after_the_check(doctype, *args, **kwargs):
+			result = get_value(doctype, *args, **kwargs)
+			if doctype == "GP Discussion Visit" and not result:
+				frappe.get_doc(
+					doctype="GP Discussion Visit", last_visit=frappe.utils.now(), **visit_filters
+				).insert(ignore_permissions=True)
+			return result
+
+		with self.as_user(self.second_member):
+			discussion = frappe.get_doc("GP Discussion", self.discussion.name)
+			with patch.object(frappe.db, "get_value", side_effect=other_tab_inserts_after_the_check):
+				discussion.track_visit()
+
+		self.assertEqual(frappe.db.count("GP Discussion Visit", visit_filters), 1)
 
 	def test_archive_and_delete_cascades_remove_every_users_rows(self):
 		# A cascade legitimately removes other people's rows: the parent delete (or

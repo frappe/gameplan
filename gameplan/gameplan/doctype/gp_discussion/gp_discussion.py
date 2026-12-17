@@ -200,7 +200,7 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 			visit = frappe.get_doc(doctype="GP Discussion Visit")
 			visit.update(values)
 			visit.last_visit = frappe.utils.now()
-			visit.insert(ignore_permissions=True)
+			visit.insert(ignore_permissions=True, ignore_if_duplicate=True)
 
 		# also mark notifications as read
 		GPNotification.clear_notifications(discussion=self.name)
