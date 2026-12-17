@@ -76,15 +76,13 @@
       </template>
     </div>
 
-    <div v-if="isAnonymousVisitor()" class="mb-6 flex flex-wrap justify-center gap-2">
-      <a v-if="publicPageStart() > 0" :href="publicPageLink(-1)" class="underline">Previous page</a>
-      <Button
-        v-if="comments.hasNextPage || polls.hasNextPage"
-        label="Next page"
-        :href="publicPageLink(1)"
-        target="_self"
-      />
-    </div>
+    <!-- Held back until the replies arrive, so it never sits under the loading skeleton. -->
+    <PublicPager
+      v-if="isAnonymousVisitor() && comments.data != null"
+      class="mb-6"
+      :previous="publicPageStart() > 0"
+      :next="Boolean(comments.hasNextPage || polls.hasNextPage)"
+    />
     <div v-if="readOnlyMode && isAnonymousVisitor()" class="mb-20">
       <PublicJoinPrompt />
     </div>
@@ -291,10 +289,10 @@ import {
   isAnonymousVisitor,
   publicListUrl,
   publicPageStart,
-  publicPageLink,
   PUBLIC_PAGE_SIZE,
 } from '@/utils/publicAccess'
 import PublicJoinPrompt from '@/components/Public/PublicJoinPrompt.vue'
+import PublicPager from '@/components/Public/PublicPager.vue'
 import { notableAudience, VISIBILITY_PUBLIC } from '@/utils/visibility'
 
 interface Props {

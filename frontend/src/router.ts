@@ -11,7 +11,7 @@ import { call } from 'frappe-ui'
 import { session } from './data/session'
 import { users, usersReady } from './data/users'
 import { communities, getCommunity } from './data/communities'
-import { spaces, getSpace, fetchSpace } from './data/spaces'
+import { spaces, getSpace, fetchSpace, communityDataError } from './data/spaces'
 import type { Space } from './data/spaces'
 import { communityState } from './data/communityState'
 import { isFeedType, type FeedType } from './data/discussionFeeds'
@@ -313,7 +313,9 @@ const routes: RouteRecordRaw[] = [
     path: '/404',
     name: 'NotFound',
     component: () => import('@/pages/NotFound.vue'),
-    meta: { communitySidebar: true },
+    // Public so a visitor can be told a page failed to load; the guard still sends a
+    // visitor whose page was not found to log in.
+    meta: { communitySidebar: true, public: true },
   },
   {
     path: '/offline-unavailable',
@@ -895,9 +897,13 @@ router.beforeEach(async (to, from) => {
     // are asked to log in for, the way Discourse does it: the page may well exist for
     // someone signed in, and "not found" would be the wrong answer.
     const result = await resolveRoute(to, from)
-    return result && typeof result === 'object' && 'name' in result && result.name === 'NotFound'
-      ? sendToLogin(to)
-      : result
+    if (!(result && typeof result === 'object' && 'name' in result && result.name === 'NotFound')) {
+      return result
+    }
+    // Unless the Community or Space list failed to load: then nothing was looked up, and
+    // the not-found page says so with a Retry that comes back here.
+    if (communityDataError.value) return { name: 'NotFound', query: { redirect: to.fullPath } }
+    return sendToLogin(to)
   }
 
   return resolveRoute(to, from)

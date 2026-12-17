@@ -14,10 +14,17 @@
       </slot>
     </PageHeader>
     <div class="body-container py-8">
+      <!-- The guard sends a visitor here when the Community or Space list failed to load,
+           with the page they asked for kept in `redirect` for Retry. -->
+      <LoadError
+        v-if="loadFailedFor"
+        :message="errorText(communityDataError, 'Could not load this page.')"
+        @retry="retry"
+      />
       <!-- Not signed in: the page may well exist for a member whose session ran out, so
            say so without confirming it, and offer the way back in. -->
       <EmptyStateBox
-        v-if="anonymous"
+        v-else-if="anonymous"
         icon="lucide-link-2-off"
         :title="shownTitle"
         description="The link may be wrong, or you may need to log in to see this page."
@@ -35,11 +42,14 @@
 // The /404 route, and the in-place state for a space, discussion or profile that is
 // missing or out of reach. Rendered inside the app shell, so the sidebar stays.
 import { computed } from 'vue'
-import type { RouteLocationRaw } from 'vue-router'
+import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import { Breadcrumbs, Button, PageHeader, PageHeaderMobile, usePageMeta } from 'frappe-ui'
 import EmptyStateBox from '@/components/EmptyStateBox.vue'
+import LoadError from '@/components/LoadError.vue'
 import PageHeaderUpButton from '@/components/PageHeaderUpButton.vue'
 import { getHomeRoute } from '@/router'
+import { communityDataError, reloadCommunityData } from '@/data/spaces'
+import { errorText } from '@/utils'
 import { isAnonymousVisitor, useLoginUrl } from '@/utils/publicAccess'
 
 const anonymous = isAnonymousVisitor()
@@ -64,6 +74,21 @@ defineSlots<{
 }>()
 
 const homeRoute = computed(() => getHomeRoute())
+
+const route = useRoute()
+const router = useRouter()
+// The in-app address of the page that could not load. Only a path, so Retry stays in the app.
+const loadFailedFor = computed(() => {
+  const redirect = route.query.redirect
+  return typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//')
+    ? redirect
+    : null
+})
+
+async function retry() {
+  await reloadCommunityData()
+  if (!communityDataError.value && loadFailedFor.value) await router.replace(loadFailedFor.value)
+}
 
 const shownTitle = computed(() => (anonymous ? 'Page unavailable' : props.title))
 

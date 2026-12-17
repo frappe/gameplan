@@ -20,15 +20,12 @@
         </div>
       </RouterLink>
     </div>
-    <nav v-if="isAnonymousVisitor()" aria-label="Pagination" class="flex gap-3 px-4 py-3">
-      <a v-if="publicPageStart() > 0" :href="publicPageLink(-1)" class="underline">Previous page</a>
-      <a
-        v-if="availableCommunities.length > publicPageStart() + PUBLIC_PAGE_SIZE"
-        :href="publicPageLink(1)"
-        class="underline"
-        >Next page</a
-      >
-    </nav>
+    <PublicPager
+      v-if="isAnonymousVisitor()"
+      class="px-4 py-3"
+      :previous="publicPageStart() > 0"
+      :next="availableCommunities.length > publicPageStart() + PUBLIC_PAGE_SIZE"
+    />
   </div>
 </template>
 <script setup>
@@ -36,13 +33,9 @@ import { computed } from 'vue'
 import { Breadcrumbs } from 'frappe-ui'
 import { activeCommunities as joinedCommunities, availableCommunities } from '@/data/communities'
 import CommunityImage from '@/components/CommunityImage.vue'
+import PublicPager from '@/components/Public/PublicPager.vue'
 import { isMemberAccess } from '@/utils/visibility'
-import {
-  isAnonymousVisitor,
-  publicPageStart,
-  publicPageLink,
-  PUBLIC_PAGE_SIZE,
-} from '@/utils/publicAccess'
+import { isAnonymousVisitor, publicPageStart, PUBLIC_PAGE_SIZE } from '@/utils/publicAccess'
 
 const activeCommunities = computed(() =>
   isAnonymousVisitor()

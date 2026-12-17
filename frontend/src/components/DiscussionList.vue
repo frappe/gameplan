@@ -43,21 +43,31 @@
         :message="errorText(discussions.error, 'Could not load discussions.')"
         @retry="retryLoad"
       />
+      <!-- A page past the end of the feed: the feed has discussions, just not this many. -->
+      <EmptyStateBox
+        class="mx-3"
+        v-else-if="pageStart > 0 && !discussions.loading && discussions.data && isEmpty"
+        title="No more discussions"
+      >
+        <Button
+          class="mt-4"
+          variant="subtle"
+          label="Back to page 1"
+          :href="firstPageHref"
+          target="_self"
+        />
+      </EmptyStateBox>
       <EmptyStateBox
         class="mx-3"
         v-else-if="!discussions.loading && discussions.data && isEmpty"
         v-bind="emptyState"
       />
-      <!-- Visitors page through the feed as the server-rendered pages do, one address per page. -->
-      <div v-if="anonymous" class="mb-6 flex flex-wrap justify-center gap-2">
-        <a v-if="pageStart > 0" :href="publicPageLink(-1)" class="underline">Previous page</a>
-        <Button
-          v-if="discussions.hasNextPage && !isEmpty"
-          label="Next page"
-          :href="publicPageLink(1)"
-          target="_self"
-        />
-      </div>
+      <PublicPager
+        v-if="anonymous"
+        class="mb-6"
+        :previous="pageStart > 0 && !isEmpty"
+        :next="discussions.hasNextPage && !isEmpty"
+      />
       <div class="flex items-center justify-center p-3" v-else-if="showLoadMoreButton">
         <Button label="Load more" :loading="discussions.loading" @click="loadMore" />
       </div>
@@ -92,12 +102,8 @@ import { useLoadFailure } from '@/data/loadFailure'
 import { feedEmptyStates } from '@/data/discussionFeeds'
 import { isOnline } from '@/data/online'
 import { offlineFeedRows } from '@/data/offlineDownloads'
-import {
-  isAnonymousVisitor,
-  publicPageLink,
-  publicPageStart,
-  PUBLIC_PAGE_SIZE,
-} from '@/utils/publicAccess'
+import PublicPager from './Public/PublicPager.vue'
+import { isAnonymousVisitor, publicPageStart, PUBLIC_PAGE_SIZE } from '@/utils/publicAccess'
 
 interface Props {
   filters: UseDiscussionOptions['filters']
@@ -134,6 +140,7 @@ const pageStart = publicPageStart(route.query.page)
 // Past the first page pinned rows do not lead, and sit in their date position instead,
 // as on the server-rendered page.
 const showPinned = props.showPinned && pageStart === 0
+const firstPageHref = window.location.pathname
 
 const discussions = useDiscussions({
   filters: props.filters,

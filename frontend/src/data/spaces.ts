@@ -1,6 +1,7 @@
 import { computed, MaybeRefOrGetter, ref, toValue, watch } from 'vue'
 import { call, dialog, toast, useCall, useDoctype, useList } from 'frappe-ui'
 import { GPProject, GPMember } from '@/types/doctypes'
+import { communities } from './communities'
 import { reloadDiscussionLists } from './discussions'
 import { getProjectUnreadCount, markSpacesAsRead } from './unreadCount'
 import { useSessionUser } from './users'
@@ -79,6 +80,20 @@ export const spacesStatus = computed<'loading' | 'ready' | 'failed'>(() => {
   if (spaces.error) return 'failed'
   return spaces.isFinished ? 'ready' : 'loading'
 })
+
+/**
+ * The error from a Community or Space list that failed with no rows to show, else null.
+ * Lookups in an empty list say "not found", so check this before saying so.
+ */
+export const communityDataError = computed<unknown>(() => {
+  if (spacesStatus.value === 'failed') return spaces.error
+  if (communities.error && !communities.data?.length) return communities.error
+  return null
+})
+
+export function reloadCommunityData() {
+  return Promise.all([communities.reload(), spaces.reload()])
+}
 
 export function useSpace(name: MaybeRefOrGetter<string | undefined>) {
   return computed(() => {

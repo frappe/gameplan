@@ -31,7 +31,14 @@
       <DiscussionFeedBar v-model="currentFeed" :counts="{ unread: unreadCount }" />
     </template>
 
-    <KeepAlive>
+    <!-- The feed is filtered by the Community list and its rows link through the Space
+         list, so without them it would read as empty or fail to draw. -->
+    <LoadError
+      v-if="communityDataError"
+      :message="errorText(communityDataError, 'Could not load discussions.')"
+      @retry="reloadCommunityData"
+    />
+    <KeepAlive v-else>
       <DiscussionList
         class="-mx-3"
         :filters="filters"
@@ -53,11 +60,13 @@ import { useRouter } from 'vue-router'
 import DiscussionFeedBar from '@/components/DiscussionFeedBar.vue'
 import DiscussionList from '@/components/DiscussionList.vue'
 import LastPostReminder from '@/components/LastPostReminder.vue'
+import LoadError from '@/components/LoadError.vue'
 import PublicLoginButtons from '@/components/Public/PublicLoginButtons.vue'
 import { activeCommunities } from '@/data/communities'
 import { feedEmptyStates, feedTitles, type FeedType } from '@/data/discussionFeeds'
 import { discussionOrderBy } from '@/data/discussionSort'
-import { getSpaceUnreadCount, spaces } from '@/data/spaces'
+import { communityDataError, getSpaceUnreadCount, reloadCommunityData, spaces } from '@/data/spaces'
+import { errorText } from '@/utils'
 import { isPublicVisitor } from '@/utils/publicAccess'
 
 const props = withDefaults(defineProps<{ feedType?: FeedType }>(), {
