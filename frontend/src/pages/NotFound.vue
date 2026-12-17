@@ -10,7 +10,7 @@
       <!-- The caller's trail says "Not found", which a visitor must not be told. -->
       <Breadcrumbs v-if="anonymous" :items="[{ label: shownTitle }]" />
       <slot v-else name="breadcrumbs">
-        <Breadcrumbs :items="[{ label: 'Not found' }]" />
+        <Breadcrumbs :items="[{ label: loadFailedFor ? shownTitle : 'Not found' }]" />
       </slot>
     </PageHeader>
     <div class="body-container py-8">
@@ -78,7 +78,10 @@ const homeRoute = computed(() => getHomeRoute())
 const route = useRoute()
 const router = useRouter()
 // The in-app address of the page that could not load. Only a path, so Retry stays in the app.
+// Only the router's own not-found page with a failed load counts: this component also sits
+// inside other pages, whose address may carry an unrelated `redirect`.
 const loadFailedFor = computed(() => {
+  if (route.name !== 'NotFound' || !communityDataError.value) return null
   const redirect = route.query.redirect
   return typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//')
     ? redirect
@@ -90,7 +93,10 @@ async function retry() {
   if (!communityDataError.value && loadFailedFor.value) await router.replace(loadFailedFor.value)
 }
 
-const shownTitle = computed(() => (anonymous ? 'Page unavailable' : props.title))
+const shownTitle = computed(() => {
+  if (loadFailedFor.value) return 'Could not load page'
+  return anonymous ? 'Page unavailable' : props.title
+})
 
 usePageMeta(() => ({ title: shownTitle.value }))
 </script>
