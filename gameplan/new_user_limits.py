@@ -106,9 +106,7 @@ def check_first_day(posted, doc):
 	else:
 		limit, what = MAX_REPLIES_IN_FIRST_DAY, "replies"
 	if cint(posted) >= limit:
-		refuse(
-			f"New accounts can post {limit} {what} in their first 24 hours. You can post more after that."
-		)
+		refuse(f"New accounts can post {limit} {what} in their first 24 hours. You can post more after that.")
 
 
 def check_edit_window(doc):
