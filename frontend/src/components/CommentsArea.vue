@@ -207,12 +207,12 @@
               :submitButtonProps="{
                 variant: 'solid',
                 onClick: submitComment,
-                loading: comments.insert.loading,
+                loading: isPosting,
                 disabled: !canSubmit,
               }"
               :discardButtonProps="{
                 onClick: discardComment,
-                disabled: comments.insert.loading,
+                disabled: isPosting,
               }"
               :error="postErrorText"
               :editable="!isDraftLoading"
@@ -361,6 +361,7 @@ const draft = useDraftSync({
   initialPayload: () => ({ content: '' }),
 })
 const draftData = draft.data
+const isPosting = draft.committing
 const isDraftLoading = draft.isLoading
 const newMessagesFrom = ref(props.newCommentsFrom)
 const highlightedItem = ref<{ doctype: string; name: string } | null>(null)
@@ -674,7 +675,7 @@ function resetCommentState() {
 }
 
 async function submitComment() {
-  if (!canSubmit.value || comments.insert.loading || refuseOffline()) return
+  if (!canSubmit.value || isPosting.value || refuseOffline()) return
   discardError.value = null
 
   const content = draftData.value?.content

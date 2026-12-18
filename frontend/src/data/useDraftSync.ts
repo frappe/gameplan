@@ -241,6 +241,9 @@ export function useDraftSync(options: UseDraftSyncOptions) {
    */
   const data = ref<DraftPayload | null>(null)
   const saving = ref(false)
+  // True from the moment `commit` starts until its write settles, including the save that
+  // runs before the write. A composer guards its Submit on this, not on the write alone.
+  const committing = ref(false)
   const restored = ref(false)
   // The error from the most recent failed push, cleared by the next success. Callers show
   // it while it is set, and publish() reports it when the draft is still unsynced.
@@ -331,9 +334,18 @@ export function useDraftSync(options: UseDraftSyncOptions) {
 
   let activePush: Promise<void> | null = null
 
-  async function persistToServer(pushOptions: { allowEmptyBody?: boolean } = {}) {
+  /** `allowEmptyBody`: the person confirmed what is on screen, so an emptied body is saved.
+   *  `whileDormant`: save even though the composer has been switched off, as a post editor is
+   *  the moment Save is pressed. */
+  interface PushOptions {
+    allowEmptyBody?: boolean
+    whileDormant?: boolean
+  }
+
+  async function persistToServer(pushOptions: PushOptions = {}) {
     const payload = data.value
-    if (!payload || readOnly.value || !isEnabled() || !dirty.value) return
+    if (!payload || readOnly.value || !dirty.value) return
+    if (!isEnabled() && !pushOptions.whileDormant) return
     if (!isSaveable(payload, pushOptions)) return
     // The edit is already in IndexedDB. Pushing now would only fail and toast; the
     // reconnect handler below sends it once the network is back.
@@ -407,7 +419,7 @@ export function useDraftSync(options: UseDraftSyncOptions) {
   // Chain behind an in-flight push rather than joining it: that request was built from an
   // older snapshot, so returning its promise would report edits made since as pushed. The
   // chained run is free when nothing changed — persistToServer() bails on `!dirty`.
-  function pushToServer(pushOptions: { allowEmptyBody?: boolean } = {}): Promise<void> {
+  function pushToServer(pushOptions: PushOptions = {}): Promise<void> {
     const next = (activePush ?? Promise.resolve()).then(() => persistToServer(pushOptions))
     const push = next.finally(() => {
       if (activePush === push) activePush = null
@@ -729,10 +741,19 @@ export function useDraftSync(options: UseDraftSyncOptions) {
    * kept as it was.
    */
   async function commit<T>(write: (draftField: { draft: string }) => Promise<T>): Promise<T> {
+    committing.value = true
+    try {
+      return await finishWith(write)
+    } finally {
+      committing.value = false
+    }
+  }
+
+  async function finishWith<T>(write: (draftField: { draft: string }) => Promise<T>): Promise<T> {
     // Push pending edits and wait for any save in flight, so none lands after the server
     // has deleted the draft.
     debouncedPush.cancel?.()
-    await pushToServer({ allowEmptyBody: true })
+    await pushToServer({ allowEmptyBody: true, whileDormant: true })
     const draftName = name.value
     const onServer = await isOnServer(draftName)
     // With the server copy current, drop the local one before the write. A reload while the
@@ -787,6 +808,8 @@ export function useDraftSync(options: UseDraftSyncOptions) {
     flush,
     clear,
     commit,
+    /** `commit` is running: block a second submit. */
+    committing,
     forget,
   }
 }

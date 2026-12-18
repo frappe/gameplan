@@ -93,7 +93,7 @@
             :submitButtonProps="{
               variant: 'solid',
               onClick: submitComment,
-              loading: comments.insert.loading,
+              loading: isPosting,
               disabled: commentEmpty,
             }"
             :discardButtonProps="{
@@ -165,6 +165,7 @@ const draft = useDraftSync({
   initialPayload: () => ({ content: '' }),
 })
 const draftData = draft.data
+const isPosting = draft.committing
 const isDraftLoading = draft.isLoading
 
 const newMessagesFrom = ref(props.newCommentsFrom)
@@ -390,7 +391,7 @@ async function discardComment() {
 }
 
 async function submitComment() {
-  if (commentEmpty.value || comments.insert.loading || refuseOffline()) return
+  if (commentEmpty.value || isPosting.value || refuseOffline()) return
   discardError.value = null
 
   const content = draftData.value?.content
