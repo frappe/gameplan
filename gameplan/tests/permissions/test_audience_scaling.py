@@ -54,9 +54,9 @@ class TestAudienceScaling(GameplanTestCase):
 
 		with (
 			self.as_user("Administrator"),
-			patch("gameplan.mixins.visibility.gameplan_users", return_value=users),
+			patch("gameplan.visibility.gameplan_users", return_value=users),
 			patch.object(frappe, "get_roles", new=counted_roles),
-			patch("gameplan.mixins.visibility.get_audience_roles", wraps=get_audience_roles) as roles_query,
+			patch("gameplan.permissions.get_audience_roles", wraps=get_audience_roles) as roles_query,
 		):
 			started = perf_counter()
 			impact = community.get_visibility_change_impact(VISIBILITY_MEMBER_ACCESS)

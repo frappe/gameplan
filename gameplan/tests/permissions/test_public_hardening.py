@@ -31,7 +31,7 @@ NOT_RATE_LIMITED = {
 	"gameplan.public_access.realtime_has_permission": (
 		"called by the socket server, from its own address, for every socket at once"
 	),
-	"gameplan.guest_payload.can_view_presence": "socket identity check; returns false to anonymous callers",
+	"gameplan.public_payload.can_view_presence": "socket identity check; returns false to anonymous callers",
 }
 _ips = (f"203.0.113.{n}" for n in itertools.count(1))
 

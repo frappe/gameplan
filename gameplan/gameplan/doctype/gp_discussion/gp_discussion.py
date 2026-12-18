@@ -175,7 +175,7 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 			return [
 				frappe._dict({key: value for key, value in row.items() if key != "user"}) for row in reactions
 			]
-		from gameplan.guest_payload import for_guest
+		from gameplan.public_payload import for_guest
 
 		return for_guest(reactions)
 

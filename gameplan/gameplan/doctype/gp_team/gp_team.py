@@ -10,7 +10,6 @@ from pypika.terms import ExistsCriterion
 
 import gameplan
 from gameplan.mixins.archivable import Archivable
-from gameplan.mixins.visibility import HasVisibility
 from gameplan.permissions import (
 	apply_team_query_filter,
 	can_view_community,
@@ -23,6 +22,7 @@ from gameplan.visibility import (
 	SIGNED_IN_TIERS,
 	VISIBILITY_GENERAL,
 	VISIBILITY_MEMBER_ACCESS,
+	HasVisibility,
 	check_community_can_close,
 	demote_archived_public_spaces,
 	is_anonymous_eligible_community,

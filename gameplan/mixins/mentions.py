@@ -13,7 +13,7 @@ from gameplan.utils import extract_mentions, extract_rich_quote_authors
 class HasMentions:
 	def store_mentions_as_user_ids(self):
 		"""Rewrite profile handles in mentions and rich-quote authors to user IDs."""
-		from gameplan.guest_payload import users_for_handles
+		from gameplan.public_payload import users_for_handles
 
 		mentions_field = getattr(self, "mentions_field", None)
 		html = self.get(mentions_field) if mentions_field else None
@@ -38,7 +38,7 @@ class HasMentions:
 
 		mentions = extract_mentions(self.get(mentions_field))
 		authors = extract_rich_quote_authors(self.get(mentions_field))
-		from gameplan.guest_payload import users_for_handles
+		from gameplan.public_payload import users_for_handles
 
 		users = users_for_handles({mention.email for mention in mentions} | set(authors))
 		notified_users = set()

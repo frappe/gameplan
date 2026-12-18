@@ -5,7 +5,7 @@ module.exports = function (socket) {
   socket.leave("all");
   const canViewPresence = async () => {
     const response = await socket.frappe_request(
-      "/api/method/gameplan.guest_payload.can_view_presence",
+      "/api/method/gameplan.public_payload.can_view_presence",
     );
     if (response.status >= 500 || response.status === 429) {
       throw new Error(`can_view_presence returned ${response.status}`);

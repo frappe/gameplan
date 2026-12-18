@@ -341,7 +341,7 @@ class TestVisibilityChangeImpact(GameplanTestCase):
 			create_discussion(f"Impact Discussion {index}", self.space, owner=self.member)
 
 	def test_impact_preview_gates_rolls_back_and_counts_access_and_public_transitions(self):
-		from gameplan.mixins.visibility import gameplan_users
+		from gameplan.visibility import gameplan_users
 		from gameplan.permissions import users_who_can_view_space
 
 		with self.as_user(self.member), self.assertRaises(frappe.PermissionError):

@@ -8,20 +8,16 @@ from frappe.query_builder.functions import Count
 from frappe.search.sqlite_search import MAX_SEARCH_RESULTS
 
 import gameplan
-from gameplan.guest_payload import for_guest, users_for_handles
 from gameplan.permissions import guest_granted_project_query
 from gameplan.public_access import public_access_enabled
-from gameplan.public_payload import handles_for, looks_like_user_id
+from gameplan.public_payload import for_guest, handles_for, looks_like_user_id, users_for_handles
 from gameplan.search_sqlite import GameplanSearch, content_fingerprint
 from gameplan.visibility import anonymous_readable_criterion
 
 PUBLIC_SEARCH_DOCTYPES = ("GP Discussion", "GP Comment")
 PUBLIC_SEARCH_FILTERS = frozenset({"project", "team", "doctype"})
 SEARCH_FILTERS = PUBLIC_SEARCH_FILTERS | {"owner", "tags"}
-MAX_QUERY_LENGTH = 200
-MAX_QUERY_WORDS = 12
-MAX_FILTER_VALUES = 20
-MAX_PUBLIC_RESULTS = 50
+MAX_QUERY_LENGTH, MAX_QUERY_WORDS, MAX_FILTER_VALUES, MAX_PUBLIC_RESULTS = 200, 12, 20, 50
 
 
 class PublicGameplanSearch(GameplanSearch):
@@ -55,17 +51,19 @@ class PublicGameplanSearch(GameplanSearch):
 			if not self._has_filters(filters) and not self._parse_sort_by(sort_by)[0]:
 				return self._empty_search_result(title_only, filters)
 			query = ""
-
-		effective_filters = {
+		effective = {
 			**filters,
 			"doctype": [d for d in filters.get("doctype", self.SEARCH_DOCTYPES) if d in self.SEARCH_DOCTYPES],
 		}
-		response = super().search(query, title_only, effective_filters, sort_by=sort_by)
+		response = super().search(query, title_only, effective, sort_by=sort_by)
 		results = self._public_results(response["results"])[: self.RESULT_LIMIT]
 		response["results"] = results
-		response["summary"]["applied_filters"] = filters
-		for key in ("total_matches", "returned_matches", "filtered_matches"):
-			response["summary"][key] = len(results)
+		response["summary"].update(
+			applied_filters=filters,
+			total_matches=len(results),
+			returned_matches=len(results),
+			filtered_matches=len(results),
+		)
 		return response
 
 	def _expand_query_with_corrections(self, query):
@@ -84,9 +82,9 @@ class PublicGameplanSearch(GameplanSearch):
 			.where(self.space_criterion(Project))
 			.run(as_dict=True)
 		)
-		options["projects"] = {str(space.name): 0 for space in spaces}
-		options["teams"] = {space.team: 0 for space in spaces}
-		options["doctypes"] = {doctype: 0 for doctype in self.SEARCH_DOCTYPES}
+		options["projects"] = {str(s.name): 0 for s in spaces}
+		options["teams"] = {s.team: 0 for s in spaces}
+		options["doctypes"] = {dt: 0 for dt in self.SEARCH_DOCTYPES}
 		return options
 
 	def _public_results(self, results):
@@ -95,33 +93,38 @@ class PublicGameplanSearch(GameplanSearch):
 		if gameplan.is_guest():
 			authors[frappe.session.user] = frappe.session.user
 		public_results = []
-		for result in results:
-			row = live_rows.get(result["id"])
-			if not row or str(result["project"]) != str(row.project) or result["team"] != row.team:
+		for r in results:
+			row = live_rows.get(r["id"])
+			if not row or str(r["project"]) != str(row.project) or r["team"] != row.team:
 				continue
-			if result.get("content_hash") != content_fingerprint(
+			if r.get("content_hash") != content_fingerprint(
 				self._process_content(row.get("title")), self._process_content(row.content)
 			):
 				continue
-			if result["doctype"] == "GP Comment" and (
-				result["reference_doctype"] != row.reference_doctype
-				or str(result["reference_name"]) != str(row.reference_name)
+			if r["doctype"] == "GP Comment" and (
+				r["reference_doctype"] != row.reference_doctype
+				or str(r["reference_name"]) != str(row.reference_name)
 			):
 				continue
 			public_results.append(
 				{
-					"id": result["id"],
-					"doctype": result["doctype"],
-					"name": result["name"],
+					**{
+						k: r.get(k)
+						for k in (
+							"id",
+							"doctype",
+							"name",
+							"title",
+							"content",
+							"modified",
+							"reference_doctype",
+							"reference_name",
+						)
+					},
 					"project": str(row.project),
 					"team": row.team,
-					"title": result.get("title"),
-					"content": result.get("content"),
-					"modified": result["modified"],
 					"comments_count": row.get("comments_count") or 0,
 					"author": authors.get(row.owner, ""),
-					"reference_doctype": result.get("reference_doctype"),
-					"reference_name": result.get("reference_name"),
 					"reference_title": row.get("reference_title"),
 				}
 			)
@@ -130,8 +133,7 @@ class PublicGameplanSearch(GameplanSearch):
 	def _live_rows(self, results):
 		rows = {}
 		for doctype in self.SEARCH_DOCTYPES:
-			names = [result["name"] for result in results if result["doctype"] == doctype]
-			if not names:
+			if not (names := [r["name"] for r in results if r["doctype"] == doctype]):
 				continue
 			for query, Content, Project, Parent in self.live_queries(doctype):
 				content = Content.description if doctype == "GP Task" else Content.content
@@ -142,23 +144,21 @@ class PublicGameplanSearch(GameplanSearch):
 					Project.name.as_("project"),
 					Project.team,
 				]
-				if doctype == "GP Comment":
-					fields += [
-						Content.reference_name,
-						Content.reference_doctype,
-						Parent.title.as_("reference_title"),
-					]
-				else:
-					fields.append(Content.title)
-				if doctype == "GP Discussion":
-					fields.append(Content.comments_count)
-				live = query.select(*fields).where(Content.name.isin(names)).run(as_dict=True)
-				rows.update({f"{doctype}:{row.name}": row for row in live})
+				fields += (
+					[Content.reference_name, Content.reference_doctype, Parent.title.as_("reference_title")]
+					if doctype == "GP Comment"
+					else [Content.title, *([Content.comments_count] if doctype == "GP Discussion" else [])]
+				)
+				rows.update(
+					{
+						f"{doctype}:{row.name}": row
+						for row in query.select(*fields).where(Content.name.isin(names)).run(as_dict=True)
+					}
+				)
 		return rows
 
 	def live_queries(self, doctype):
-		Content = frappe.qb.DocType(doctype)
-		Project = frappe.qb.DocType("GP Project")
+		Content, Project = frappe.qb.DocType(doctype), frappe.qb.DocType("GP Project")
 		for parent_doctype in self.COMMENT_PARENTS if doctype == "GP Comment" else (doctype,):
 			Parent = frappe.qb.DocType(parent_doctype)
 			query = frappe.qb.from_(Content)
@@ -198,11 +198,11 @@ class GuestGameplanSearch(PublicGameplanSearch):
 	def validate_filters(self, filters):
 		filters = validate_search_filters(filters, bounded=True)
 		owners = filters.get("owner", [])
-		if any(looks_like_user_id(owner) and owner != frappe.session.user for owner in owners):
+		if any(looks_like_user_id(o) and o != frappe.session.user for o in owners):
 			frappe.throw("Use profile handles to filter authors.", frappe.PermissionError)
 		if owners:
 			users = users_for_handles(owners)
-			filters["owner"] = [users.get(owner, owner) for owner in owners]
+			filters["owner"] = [users.get(o, o) for o in owners]
 		return filters
 
 	def search(self, *args, **kwargs):
@@ -215,7 +215,7 @@ class GuestGameplanSearch(PublicGameplanSearch):
 		Tag = frappe.qb.DocType("GP Tag Link")
 		for doctype in self.SEARCH_DOCTYPES:
 			for query, Content, Project, _Parent in self.live_queries(doctype):
-				counts = (
+				for row in (
 					query.select(
 						Content.owner,
 						Project.name.as_("project"),
@@ -224,8 +224,7 @@ class GuestGameplanSearch(PublicGameplanSearch):
 					)
 					.groupby(Content.owner, Project.name, Project.team)
 					.run(as_dict=True)
-				)
-				for row in counts:
+				):
 					for facet, value in (
 						("authors", row.owner),
 						("projects", str(row.project)),
@@ -234,7 +233,7 @@ class GuestGameplanSearch(PublicGameplanSearch):
 					):
 						options[facet][value] = options[facet].get(value, 0) + row.count
 				if doctype in ("GP Discussion", "GP Comment"):
-					tags = (
+					for tag in (
 						query.join(Tag)
 						.on(
 							(Tag.parenttype == doctype)
@@ -244,19 +243,20 @@ class GuestGameplanSearch(PublicGameplanSearch):
 						.select(Tag.label, Count(Tag.name).as_("count"))
 						.groupby(Tag.label)
 						.run(as_dict=True)
-					)
-					for tag in tags:
+					):
 						if tag.label:
 							options["tags"][tag.label] = options["tags"].get(tag.label, 0) + tag.count
 		return for_guest(options)
 
 
 def search_for_viewer():
-	if gameplan.is_anonymous():
-		return PublicGameplanSearch()
-	if gameplan.is_guest():
-		return GuestGameplanSearch()
-	return GameplanSearch()
+	return (
+		PublicGameplanSearch()
+		if gameplan.is_anonymous()
+		else GuestGameplanSearch()
+		if gameplan.is_guest()
+		else GameplanSearch()
+	)
 
 
 def validate_search_filters(filters, *, anonymous=False, bounded=False):
@@ -281,12 +281,12 @@ def validate_search_filters(filters, *, anonymous=False, bounded=False):
 	for field, values in filters.items():
 		values = values if isinstance(values, list) else [values]
 		if field == "project":
-			values = [str(value) if type(value) is int else value for value in values]
-		if any(not isinstance(value, str) or not value for value in values):
+			values = [str(v) if type(v) is int else v for v in values]
+		if any(not isinstance(v, str) or not v for v in values):
 			frappe.throw("Search filter values must be non-empty text.")
-		if bounded and (len(values) > MAX_FILTER_VALUES or any(len(value) > 140 for value in values)):
+		if bounded and (len(values) > MAX_FILTER_VALUES or any(len(v) > 140 for v in values)):
 			frappe.throw("Each search filter must contain at most 20 short text values.")
-		if field == "doctype" and any(value not in GameplanSearch.INDEXABLE_DOCTYPES for value in values):
+		if field == "doctype" and any(v not in GameplanSearch.INDEXABLE_DOCTYPES for v in values):
 			frappe.throw("Search contains an unsupported document type.")
 		validated[field] = values.copy()
 	return validated

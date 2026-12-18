@@ -16,7 +16,7 @@ from gameplan import public_lists
 from gameplan.api import get_public_user_info, get_user_info
 from gameplan.extends.client import get_list as get_client_list
 from gameplan.gameplan.doctype.gp_discussion.api import get_discussions
-from gameplan.guest_payload import can_view_presence, hide_guest_identity_data
+from gameplan.public_payload import can_view_presence, hide_guest_identity_data
 from gameplan.public_access import realtime_has_permission, refuse_generic_routes_for_anonymous
 from gameplan.public_payload import (
 	AUTHOR_FIELDS,
@@ -310,7 +310,7 @@ class TestPublicDocuments(PublicContentTestCase):
 				},
 			)
 			with (
-				patch("gameplan.guest_payload.handles_for", side_effect=RuntimeError("lookup failed")),
+				patch("gameplan.public_payload.handles_for", side_effect=RuntimeError("lookup failed")),
 				patch("frappe.log_error"),
 			):
 				failed = response_for(

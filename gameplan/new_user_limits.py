@@ -11,15 +11,9 @@ from frappe.utils import cint, get_datetime, now_datetime
 
 import gameplan
 
-FIRST_DAY = timedelta(hours=24)
-EDIT_WINDOW = timedelta(hours=24)
-MAX_DISCUSSIONS_IN_FIRST_DAY = 3
-MAX_REPLIES_IN_FIRST_DAY = 10
-MAX_IMAGES_PER_POST = 1
-MAX_LINKS_PER_POST = 2
-MAX_ATTACHMENTS_PER_POST = 0
-MAX_MENTIONS_PER_POST = 2
-
+FIRST_DAY = EDIT_WINDOW = timedelta(hours=24)
+MAX_DISCUSSIONS_IN_FIRST_DAY, MAX_REPLIES_IN_FIRST_DAY = 3, 10
+MAX_IMAGES_PER_POST, MAX_LINKS_PER_POST, MAX_ATTACHMENTS_PER_POST, MAX_MENTIONS_PER_POST = 1, 2, 0, 2
 POST_FIELDS = {
 	"GP Discussion": ("title", "content"),
 	"GP Comment": ("content",),
@@ -78,10 +72,11 @@ def is_limited(user, doc) -> bool:
 		is_publicly_readable_space,
 	)
 
-	if not gameplan.is_guest(user):
-		return False
-	project = get_content_project(doc)
-	if not project or has_guest_access(user, project):
+	if (
+		not gameplan.is_guest(user)
+		or not (project := get_content_project(doc))
+		or has_guest_access(user, project)
+	):
 		return False
 	project_info = get_project_info(project)
 	return bool(project_info and is_publicly_readable_space(project_info))
@@ -127,24 +122,23 @@ def count_post_contents(html) -> frappe._dict:
 	from gameplan.utils import file_reference_from_url
 
 	soup = BeautifulSoup(html or "", "html.parser")
-	links = soup.find_all("a", href=True)
-	mentions = soup.find_all("span", attrs={"data-type": "mention"})
+	links, mentions = soup.find_all("a", href=True), soup.find_all("span", attrs={"data-type": "mention"})
 	attachments = sum(bool(file_reference_from_url(link["href"])) for link in links)
 	return frappe._dict(
 		images=len(soup.select("img:not([data-emoji])")),
 		links=len(links) - attachments + len(soup.find_all("iframe")),
 		attachments=attachments + len(soup.find_all(["video", "audio"])),
-		mentions=sum(mention.get("data-id") != EVERYONE_MENTION for mention in mentions),
-		everyone=any(mention.get("data-id") == EVERYONE_MENTION for mention in mentions),
+		mentions=sum(m.get("data-id") != EVERYONE_MENTION for m in mentions),
+		everyone=any(m.get("data-id") == EVERYONE_MENTION for m in mentions),
 	)
 
 
 def post_changed(doc) -> bool:
-	if any(doc.has_value_changed(field) for field in POST_FIELDS[doc.doctype] if field != "options"):
+	if any(doc.has_value_changed(f) for f in POST_FIELDS[doc.doctype] if f != "options"):
 		return True
 	before = doc.get_doc_before_save()
 	return doc.doctype == "GP Poll" and (
-		not before or [row.title for row in doc.options] != [row.title for row in before.options]
+		not before or [r.title for r in doc.options] != [r.title for r in before.options]
 	)
 
 

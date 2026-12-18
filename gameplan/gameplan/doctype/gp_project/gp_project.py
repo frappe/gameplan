@@ -12,7 +12,6 @@ from gameplan.api import _invite_by_email
 from gameplan.gameplan.doctype.gp_unread_record.gp_unread_record import GPUnreadRecord
 from gameplan.mixins.archivable import Archivable
 from gameplan.mixins.manage_members import ManageMembersMixin
-from gameplan.mixins.visibility import HasVisibility
 from gameplan.permissions import (
 	apply_accessible_project_filter,
 	apply_project_query_filter,
@@ -25,6 +24,7 @@ from gameplan.permissions import (
 from gameplan.public_payload import for_viewer
 from gameplan.utils.document import with_stored_document
 from gameplan.visibility import (
+	HasVisibility,
 	check_public_space_placement,
 	is_anonymous_eligible_space,
 	require_admin_to_publish,

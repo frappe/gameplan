@@ -76,7 +76,7 @@ READ_ONLY_ENDPOINTS = frozenset(
 		# Public access: profiles of authors of public content, and the socket permission check.
 		"gameplan.api.get_public_user_info",
 		"gameplan.public_access.realtime_has_permission",
-		"gameplan.guest_payload.can_view_presence",
+		"gameplan.public_payload.can_view_presence",
 		# Streams one file the caller may read.
 		"gameplan.api.public_file",
 		# The public view's lists: permission-checked, cleaned reads.
@@ -87,7 +87,7 @@ READ_ONLY_ENDPOINTS = frozenset(
 		# Renders the share image of one public discussion.
 		"gameplan.share_cards.image",
 		# The counts a visibility confirmation shows. Measures inside a savepoint it rolls back.
-		"gameplan.mixins.visibility.HasVisibility.get_visibility_change_impact",
+		"gameplan.visibility.HasVisibility.get_visibility_change_impact",
 		# Profile reads.
 		"gameplan.gameplan.doctype.gp_user_profile.gp_user_profile.get_last_post",
 		"gameplan.gameplan.doctype.gp_user_profile.gp_user_profile.get_my_bento_cards",

@@ -44,7 +44,7 @@ def get_user_info(user: str | None = None):
 	filters = {"roles.role": ["like", "Gameplan %"]}
 	if user:
 		if gameplan.is_guest() and user != frappe.session.user:
-			from gameplan.guest_payload import users_for_handles
+			from gameplan.public_payload import users_for_handles
 
 			user = users_for_handles([user]).get(user)
 			if not user:
@@ -150,7 +150,7 @@ def get_user_info(user: str | None = None):
 	if gameplan.is_guest():
 		for user in users:
 			user.pop("email", None)
-		from gameplan.guest_payload import for_guest
+		from gameplan.public_payload import for_guest
 
 		users = for_guest(users)
 
