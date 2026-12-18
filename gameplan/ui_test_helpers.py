@@ -324,17 +324,7 @@ def _search_page():
 
 
 def _public_space():
-	"""A General community with one Public space and two that are not.
-
-	Only "Announcements" is readable without signing in: it is Public, in a General
-	community. The auto-created General space and "Core Team" (Member Access) each
-	hold a discussion that must stay hidden from anyone not signed in. The public thread
-	carries everything the public view has to clean: an @mention, a reply with a reaction,
-	and a poll with a vote. member is the community's admin, so a spec can show that being
-	a community admin is not enough to change a tier.
-
-	Public access itself is a site setting (`gameplan_public_access_enabled`), not seed data.
-	"""
+	"""General community with one Public space (Announcements) plus General and Member Access spaces."""
 	member = get_user_by_email(MEMBER)
 	second_member = get_user_by_email(SECOND_MEMBER)
 	community = frappe.get_doc(doctype="GP Team", title="Open Source", visibility=VISIBILITY_GENERAL)

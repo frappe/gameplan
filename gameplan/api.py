@@ -59,40 +59,32 @@ def get_user_info(user: str | None = None):
 		distinct=True,
 	).run(as_dict=1)
 
-	# Someone who joined from the public site, and was never invited anywhere, sees the
-	# people whose posts they can read: the authors of public content, as on a forum.
-	# Staff who never post publicly stay out of their People list and @-mentions.
 	public_only = is_public_only_guest(frappe.session.user)
 	if public_only:
 		visible = public_authors({u.name for u in users}) | {frappe.session.user}
 		users = [u for u in users if u.name in visible]
 
-	# Posts in the last 3 months. A public-only guest sees counts from public Spaces only.
 	since = frappe.utils.add_months(frappe.utils.now(), -3)
 	user_names = [u.name for u in users] or [""]
-	Discussion = frappe.qb.DocType("GP Discussion")
+	Discussion, Comment = frappe.qb.DocType("GP Discussion"), frappe.qb.DocType("GP Comment")
 	discussions = (
 		frappe.qb.from_(Discussion)
 		.select(Discussion.owner, Count(Discussion.name).as_("count"))
-		.where(Discussion.creation >= since)
-		.where(Discussion.owner.isin(user_names))
+		.where((Discussion.creation >= since) & Discussion.owner.isin(user_names))
 	)
-	Comment = frappe.qb.DocType("GP Comment")
 	comments = (
 		frappe.qb.from_(Comment)
 		.select(Comment.owner, Count(Comment.name).as_("count"))
-		.where(Comment.creation >= since)
-		.where(Comment.owner.isin(user_names))
+		.where((Comment.creation >= since) & Comment.owner.isin(user_names))
 	)
 	if public_only:
 		discussions = discussions.where(Discussion.project.isin(public_spaces_query()))
-		comments = comments.where(Comment.reference_doctype == "GP Discussion").where(
-			Comment.reference_name.isin(public_discussions_query())
+		comments = comments.where(
+			(Comment.reference_doctype == "GP Discussion")
+			& Comment.reference_name.isin(public_discussions_query())
 		)
-	discussion_counts = discussions.groupby(Discussion.owner).run(as_dict=1)
-	discussion_count_map = {d.owner: d.count for d in discussion_counts}
-	comment_counts = comments.groupby(Comment.owner).run(as_dict=1)
-	comment_count_map = {c.owner: c.count for c in comment_counts}
+	discussion_count_map = {d.owner: d.count for d in discussions.groupby(Discussion.owner).run(as_dict=1)}
+	comment_count_map = {c.owner: c.count for c in comments.groupby(Comment.owner).run(as_dict=1)}
 
 	roles = frappe.db.get_all(
 		"Has Role",
@@ -167,12 +159,7 @@ def get_user_info(user: str | None = None):
 
 @frappe.whitelist(allow_guest=True)
 def get_public_user_info(handles: list[str] | str | None = None):
-	"""Name and avatar for authors of public content, by profile handle.
-
-	What a person who is not signed in gets in place of get_user_info, which stays closed
-	to them: no email, no role, no bio, and only for people whose handle a public page
-	already shows. See gameplan.public_payload.public_profiles.
-	"""
+	"""Return name and avatar for authors of public content, keyed by profile handle."""
 	from gameplan.public_payload import public_profiles
 
 	handles = frappe.parse_json(handles)
@@ -183,16 +170,7 @@ def get_public_user_info(handles: list[str] | str | None = None):
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 def public_file(fid: str | None = None):
-	"""Serve a private file attached to something the caller can read, by File name.
-
-	frappe refuses every /private/files/ request with nobody signed in, so an image in a
-	public post would not load for the people it is public to. This serves exactly one
-	File, named by its `name` (never by a path the caller supplies), when it is attached
-	to a Gameplan document the caller may read. That read check is the same one the
-	document itself passes, so a space leaving the Public tier closes its images in
-	the same moment it closes its posts. Public post bodies point here instead of at
-	/private/files/ (see gameplan.public_payload).
-	"""
+	"""Serve a private File attached to a public document the caller may read, by File name."""
 	from frappe.utils.response import send_private_file
 
 	from gameplan.public_access import public_access_enabled
@@ -216,7 +194,6 @@ def public_file(fid: str | None = None):
 		frappe.throw(_("You don't have permission to access this file"), frappe.PermissionError)
 
 	response = send_private_file(file.file_url.split("/private", 1)[1], filename=file.file_name)
-	# Never in a shared cache: the next reader may not be allowed to see it.
 	response.headers["Cache-Control"] = "private, max-age=300"
 	return response
 

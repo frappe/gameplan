@@ -101,13 +101,6 @@ class GPProject(HasVisibility, ManageMembersMixin, Archivable, Document):
 		return [self.name]
 
 	def before_rename(self, old, new, merge=False):
-		"""Refuse frappe's whitelisted Document.rename for Spaces.
-
-		That route (with merge=1, force=1) moves every discussion into another Space without
-		the publication guard, the Community placement rules or a refresh of
-		is_anonymous_readable. merge_with_project is the only way to merge Spaces; it calls
-		rename_doc with validate=False, which does not run this hook.
-		"""
 		frappe.throw(_("Use Merge to combine Spaces."), frappe.PermissionError)
 
 	def before_save(self):

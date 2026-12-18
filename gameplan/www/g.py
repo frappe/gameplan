@@ -29,15 +29,10 @@ def get_context():
 	try:
 		seo = get_public_page()
 	except frappe.DoesNotExistError:
-		# A visitor who is not signed in asked for something that is not public. Answer 404,
-		# so crawlers drop it, but start the app, which offers a Log in that returns here:
-		# the visitor is often a member whose session ran out.
 		seo, not_found = None, True
 	csrf_token = frappe.sessions.get_csrf_token()
 	# A GET request is not committed, and the new CSRF token must outlive it.
 	frappe.db.commit()  # nosemgrep: frappe-manual-commit
-	# Crawlers get the page as HTML. A browser starts the app, and the same HTML would show
-	# unstyled until the app replaces it.
 	context = frappe._dict(seo=seo, render_public_body=bool(seo) and is_crawler())
 	if not_found:
 		context.http_status_code = 404
@@ -67,8 +62,6 @@ def get_boot():
 			"max_file_size": get_max_file_size(),
 			"app_version": get_app_version(),
 			"system_timezone": get_system_timezone(),
-			# Whether someone who is not signed in may read Public spaces here. The SPA
-			# uses it only to decide what to show; the server enforces it on its own.
 			"public_access_enabled": public_access_enabled(),
 			"enable_tasks_and_pages": bool(
 				frappe.db.get_single_value("GP Settings", "enable_tasks_and_pages")

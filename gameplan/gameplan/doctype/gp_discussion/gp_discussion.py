@@ -118,11 +118,6 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 		self.title = self.title.strip()
 
 	def before_rename(self, old, new, merge=False):
-		"""Refuse frappe's whitelisted Document.rename for discussions.
-
-		A merge through that route moves the replies into another discussion, possibly a
-		public one, without the publication guard in validate. Use move_to_project instead.
-		"""
 		frappe.throw(_("Discussions cannot be renamed or merged."), frappe.PermissionError)
 
 	def on_update(self):

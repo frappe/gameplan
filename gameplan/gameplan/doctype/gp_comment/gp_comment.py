@@ -85,8 +85,6 @@ class GPComment(HasAttachments, HasMentions, HasReactions, HasTags, Document):
 		frappe.get_doc("GP Task", self.reference_name).update_comments_count()
 
 	def before_rename(self, old, new, merge=False):
-		"""Refuse frappe's whitelisted Document.rename. A merge through it moves attachments and
-		history onto another post, possibly a public one, without the publication guard."""
 		frappe.throw(_("Replies cannot be renamed or merged."), frappe.PermissionError)
 
 	def validate(self):
@@ -94,17 +92,12 @@ class GPComment(HasAttachments, HasMentions, HasReactions, HasTags, Document):
 		if before and (
 			self.has_value_changed("reference_name") or self.has_value_changed("reference_doctype")
 		):
-			was_public = (
-				is_anonymous_eligible_discussion(before.reference_name)
-				if before.reference_doctype == "GP Discussion"
-				else False
+			require_admin_to_publish(
+				before.reference_doctype == "GP Discussion"
+				and is_anonymous_eligible_discussion(before.reference_name),
+				self.reference_doctype == "GP Discussion"
+				and is_anonymous_eligible_discussion(self.reference_name),
 			)
-			will_be_public = (
-				is_anonymous_eligible_discussion(self.reference_name)
-				if self.reference_doctype == "GP Discussion"
-				else False
-			)
-			require_admin_to_publish(was_public, will_be_public)
 
 		# Gate the content itself, not every save, as discussions do: they only guard
 		# `before_insert`.

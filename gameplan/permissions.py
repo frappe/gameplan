@@ -95,12 +95,8 @@ def can_view_community(user, team):
 		return True
 	team_name = get_doc_name(team)
 	if is_publicly_readable_community(team):
-		# Anyone at all, signed in or not. A Gameplan Guest without a grant here reads it
-		# too: they could by signing out.
 		return True
 	if gameplan.is_anonymous(user):
-		# Every other tier needs an account. Without this, an anonymous visitor would fall
-		# through to the member rules below, which read a General community as visible.
 		return False
 	if gameplan.is_guest(user):
 		# Guests never join a community, but they must be able to READ the community
@@ -109,9 +105,6 @@ def can_view_community(user, team):
 		# spaces, nothing else.
 		return guest_can_view_community(user, team_name)
 	if not team_name:
-		# A space outside every community (Uncategorized) has no community gate. A missing
-		# community is open, as it always was; only a community row without a tier reads as
-		# Member Access.
 		return True
 	visibility = (
 		team.visibility
@@ -141,12 +134,10 @@ def can_view_space(user, project):
 
 
 def is_publicly_readable_space(project):
-	"""Whether someone who is not signed in may read `project` (a get_project_info dict)."""
 	return bool(cint(project.is_anonymous_readable)) and public_access_enabled()
 
 
 def is_publicly_readable_community(team):
-	"""Whether someone who is not signed in may read `team`, a doc or a name."""
 	return bool(get_doc_name(team)) and public_access_enabled() and is_anonymous_eligible_community(team)
 
 
@@ -171,9 +162,7 @@ def can_manage_space(user, project):
 
 
 def can_invite_guest(user, project):
-	if gameplan.is_anonymous(user):
-		return False
-	if gameplan.is_guest(user):
+	if gameplan.is_anonymous(user) or gameplan.is_guest(user):
 		return False
 	return can_manage_space(user, project)
 
@@ -195,15 +184,10 @@ def can_view_content(user, doc):
 
 
 def is_never_public(doc):
-	"""Whether `doc` is a task, a page, or a comment or activity row on one.
-
-	These are never public, even in a public Space: an anonymous visitor never reads them,
-	and a Gameplan Guest reads them only in a Space they were invited to. Discussions,
-	their replies and polls in a public Space are readable by both.
-	"""
-	if doc.doctype in {"GP Task", "GP Page"}:
-		return True
-	return doc.doctype in {"GP Comment", "GP Activity"} and doc.reference_doctype != "GP Discussion"
+	"""Tasks, pages, and comments/activity on them are never public."""
+	return doc.doctype in {"GP Task", "GP Page"} or (
+		doc.doctype in {"GP Comment", "GP Activity"} and doc.reference_doctype != "GP Discussion"
+	)
 
 
 def get_content_owner(doc):
@@ -254,12 +238,7 @@ def users_who_can_view_content(users, doc):
 
 
 def users_who_can_view_space(users, project, *, role_sets=None):
-	"""The subset of `users` that can_view_space would return True for, order preserved.
-
-	The batched form of can_view_space, for the same reason users_who_can_view_content
-	exists: a fixed handful of queries however many users are asked about. Keep it in step
-	with can_view_space and can_view_community.
-	"""
+	"""Batched form of can_view_space, preserving order."""
 	users = list(dict.fromkeys(users))
 	project_info = get_project_info(project)
 	if not project_info:
@@ -268,19 +247,15 @@ def users_who_can_view_space(users, project, *, role_sets=None):
 	space_members = _member_users("GP Project", project_info.name)
 	community_members = _member_users("GP Team", project_info.team) if project_info.team else set()
 	guests = _guest_users(project_info.name)
-	community_is_member_access = (
-		is_member_access(frappe.db.get_value("GP Team", project_info.team, "visibility"))
-		if project_info.team
-		else False
+	community_is_member_access = bool(
+		project_info.team
+		and is_member_access(frappe.db.get_value("GP Team", project_info.team, "visibility"))
 	)
-
 	publicly_readable = is_publicly_readable_space(project_info)
 	admins, guest_roles = role_sets if role_sets is not None else get_audience_roles(users)
 
 	def allowed(user):
-		if user in admins:
-			return True
-		if publicly_readable:
+		if user in admins or publicly_readable:
 			return True
 		if gameplan.is_anonymous(user):
 			return False
@@ -860,9 +835,7 @@ def accessible_project_criterion(project_field, user=None):
 
 
 def never_public_project_criterion(project_field, user=None):
-	"""accessible_project_criterion for tasks and pages, which are never public (see
-	is_never_public): no Space for an anonymous visitor, and only granted Spaces for a
-	Gameplan Guest."""
+	"""Project access criterion for never-public doctypes (tasks, pages)."""
 	user = user or frappe.session.user
 	if gameplan.is_anonymous(user):
 		return NOTHING
@@ -872,7 +845,6 @@ def never_public_project_criterion(project_field, user=None):
 
 
 def guest_granted_project_query(user):
-	"""Subquery of the GP Project names `user` holds guest access to."""
 	GuestAccess = frappe.qb.DocType("GP Guest Access")
 	return frappe.qb.from_(GuestAccess).select(GuestAccess.project).where(GuestAccess.user == user)
 

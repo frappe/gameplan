@@ -34,17 +34,12 @@ def get_list(
 	anonymous = gameplan.is_anonymous()
 	if anonymous:
 		start, limit = public_pagination(start, limit)
-		# Nobody is signed in: only public columns, filtered and sorted on public columns,
-		# and the rows cleaned before they leave (see gameplan.public_payload).
 		if parent or group_by:
 			refuse("Log in to do this.")
 		fields = public_list_fields(doctype, fields)
 		check_public_filters(doctype, filters)
 		check_public_order_by(doctype, order_by)
 		debug = False
-	# The query must always receive the doctype's row scope. For signed-in callers Frappe
-	# applies it; the anonymous public path applies the same hooks below because Frappe's
-	# generic Guest-role gate runs before it can reach them.
 	engine = Engine()
 	query = engine.get_query(
 		table=doctype,
@@ -54,9 +49,7 @@ def get_list(
 		offset=start,
 		limit=limit,
 		group_by=group_by,
-		# Frappe's query builder repeats the generic Guest role check before it applies
-		# the query-condition hooks. The public wrapper has already fixed the doctype and
-		# validated the request, so apply those hooks explicitly below instead.
+		# Anonymous calls bypass the generic Guest role check and apply row hooks below.
 		ignore_permissions=anonymous,
 		parent_doctype=parent if frappe.is_table(doctype) else None,
 	)
@@ -70,9 +63,6 @@ def get_list(
 
 def check_permissions(doctype, parent):
 	user = frappe.session.user
-	# Public-list endpoints accept a fixed public-doctype allowlist, validate their query
-	# inputs, apply the anonymous row scope, and clean each returned row. The generic
-	# doctype check runs before those safeguards and rejects their Guest requests.
 	if gameplan.is_anonymous(user) and doctype in public_doctypes():
 		return
 	if not frappe.has_permission(
