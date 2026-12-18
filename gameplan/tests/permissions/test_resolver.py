@@ -9,59 +9,16 @@ from unittest.mock import patch
 import frappe
 
 import gameplan
+from gameplan import per_user_state as pus
+from gameplan import permissions as perms
 from gameplan.gameplan.doctype.gp_unread_record.gp_unread_record import GPUnreadRecord
-from gameplan.per_user_state import (
-	discussion_visit_query_conditions,
-	notification_has_permission,
-	notification_query_conditions,
-	pinned_project_has_permission,
-	project_visit_query_conditions,
-)
-from gameplan.permissions import (
-	accessible_project_query,
-	accessible_team_query,
-	bookmark_has_permission,
-	bookmark_query_conditions,
-	can_create_content,
-	can_delete_content,
-	can_edit_content,
-	can_interact_with_content,
-	can_invite_guest,
-	can_manage_community,
-	can_manage_space,
-	can_view_community,
-	can_view_content,
-	can_view_space,
-	can_write_content,
-	draft_query_conditions,
-	get_audience_roles,
-	users_who_can_view_content,
-	users_who_can_view_space,
-)
 from gameplan.realtime import UNREAD_COUNTS_CHANGED
+from gameplan.tests import fixtures as fx
 from gameplan.tests.base import GameplanTestCase
-from gameplan.tests.fixtures import (
-	create_comment,
-	create_community,
-	create_discussion,
-	create_guest,
-	create_space,
-	create_task,
-	create_visibility_matrix,
-	grant_guest_access,
-)
 from gameplan.tests.fixtures import public_access as switch
 from gameplan.visibility import VISIBILITY_GENERAL, VISIBILITY_MEMBER_ACCESS, VISIBILITY_PUBLIC
 
 ANONYMOUS = "Guest"
-
-
-def listed_spaces(user):
-	return {str(name) for name in accessible_project_query(user).run(pluck=True)}
-
-
-def listed_communities(user):
-	return set(accessible_team_query(user).run(pluck=True))
 
 
 class TestResolver(GameplanTestCase):
@@ -69,7 +26,7 @@ class TestResolver(GameplanTestCase):
 
 	def setUp(self):
 		super().setUp()
-		self.granted_guest = create_guest("granted-guest@example.com", "Granted Guest")
+		self.granted_guest = fx.create_guest("granted-guest@example.com", "Granted Guest")
 		self.users = {
 			"anonymous": ANONYMOUS,
 			"guest": self.guest.name,
@@ -78,41 +35,36 @@ class TestResolver(GameplanTestCase):
 			"outsider": self.outsider.name,
 			"admin": self.admin.name,
 		}
-		self.spaces = list(
-			create_visibility_matrix(
-				"Resolver", community_members=[self.member], space_members=[self.member]
-			).values()
+		matrix = fx.create_visibility_matrix(
+			"Resolver", community_members=[self.member], space_members=[self.member]
 		)
-		self.communities = {space.team: frappe.get_doc("GP Team", space.team) for space in self.spaces}
-		for space in self.spaces:
-			grant_guest_access(self.granted_guest, space)
-
-		archived_comm = create_community(
+		spaces = list(matrix.values())
+		self.communities = {s.team: frappe.get_doc("GP Team", s.team) for s in spaces}
+		for s in spaces:
+			fx.grant_guest_access(self.granted_guest, s)
+		arch_comm = fx.create_community(
 			"Resolver Archived Community", visibility=VISIBILITY_GENERAL, members=[self.member]
 		)
-		archived_comm_space = create_space(
-			"Resolver In Archived Community", archived_comm, visibility=VISIBILITY_PUBLIC
+		arch_comm_space = fx.create_space(
+			"Resolver In Archived Community", arch_comm, visibility=VISIBILITY_PUBLIC
 		)
 		pub_comm = next(c for c in self.communities.values() if c.visibility == VISIBILITY_GENERAL)
-		archived_space = create_space("Resolver Archived Space", pub_comm, visibility=VISIBILITY_PUBLIC)
+		arch_space = fx.create_space("Resolver Archived Space", pub_comm, visibility=VISIBILITY_PUBLIC)
 		with self.as_user(self.admin):
-			frappe.get_doc("GP Team", archived_comm.name).archive()
-			frappe.get_doc("GP Project", archived_space.name).archive()
-		self.communities[archived_comm.name] = frappe.get_doc("GP Team", archived_comm.name)
-		self.spaces = [
-			frappe.get_doc("GP Project", s.name) for s in (*self.spaces, archived_comm_space, archived_space)
-		]
+			frappe.get_doc("GP Team", arch_comm.name).archive()
+			frappe.get_doc("GP Project", arch_space.name).archive()
+		self.communities[arch_comm.name] = frappe.get_doc("GP Team", arch_comm.name)
+		self.spaces = [frappe.get_doc("GP Project", s.name) for s in (*spaces, arch_comm_space, arch_space)]
 
-	def expected_space_access(self, kind, space, switch_on):
-		community = self.communities[space.team]
-		public = (
-			switch_on
+	def expected_space(self, kind, space, on):
+		c = self.communities[space.team]
+		pub = (
+			on
 			and space.visibility == VISIBILITY_PUBLIC
-			and community.visibility == VISIBILITY_GENERAL
-			and not space.archived_at
-			and not community.archived_at
+			and c.visibility == VISIBILITY_GENERAL
+			and not (space.archived_at or c.archived_at)
 		)
-		if kind == "admin" or public:
+		if kind == "admin" or pub:
 			return True
 		if kind in ("anonymous", "guest"):
 			return False
@@ -120,120 +72,111 @@ class TestResolver(GameplanTestCase):
 			return frappe.db.exists(
 				"GP Guest Access", {"user": self.granted_guest.name, "project": space.name}
 			)
-		if VISIBILITY_MEMBER_ACCESS in (space.visibility, community.visibility):
-			return kind == "member"
-		return True
+		return kind == "member" if VISIBILITY_MEMBER_ACCESS in (space.visibility, c.visibility) else True
 
-	def expected_community_access(self, kind, community, switch_on):
-		public = (
-			switch_on
-			and community.visibility == VISIBILITY_GENERAL
-			and not community.archived_at
+	def expected_comm(self, kind, comm, on):
+		pub = (
+			on
+			and comm.visibility == VISIBILITY_GENERAL
+			and not comm.archived_at
 			and any(
-				s.team == community.name and s.visibility == VISIBILITY_PUBLIC and not s.archived_at
+				s.team == comm.name and s.visibility == VISIBILITY_PUBLIC and not s.archived_at
 				for s in self.spaces
 			)
 		)
-		if kind == "admin" or public:
+		if kind == "admin" or pub:
 			return True
 		if kind in ("anonymous", "guest"):
 			return False
 		if kind == "granted guest":
-			spaces = frappe.get_all("GP Project", filters={"team": community.name}, pluck="name")
+			sp = frappe.get_all("GP Project", filters={"team": comm.name}, pluck="name")
 			return bool(
-				spaces
+				sp
 				and frappe.db.exists(
-					"GP Guest Access", {"user": self.granted_guest.name, "project": ["in", spaces]}
+					"GP Guest Access", {"user": self.granted_guest.name, "project": ["in", sp]}
 				)
 			)
-		return kind == "member" if community.visibility == VISIBILITY_MEMBER_ACCESS else True
+		return kind == "member" if comm.visibility == VISIBILITY_MEMBER_ACCESS else True
 
 	def test_space_and_community_access_matrix_and_role_layer(self):
-		for switch_on in (True, False):
-			with switch(switch_on):
+		for on in (True, False):
+			with switch(on):
 				for kind, user in self.users.items():
-					spaces, comms = listed_spaces(user), listed_communities(user)
-					if not switch_on and kind == "anonymous":
-						self.assertEqual(spaces, set())
-					for space in self.spaces:
-						with self.subTest(switch=switch_on, user=kind, space=space.title):
-							expected = bool(self.expected_space_access(kind, space, switch_on))
-							self.assertEqual(can_view_space(user, space.name), expected)
-							self.assertEqual(str(space.name) in spaces, expected)
-							self.assertEqual(user in users_who_can_view_space([user], space.name), expected)
-					for community in self.communities.values():
-						with self.subTest(switch=switch_on, user=kind, community=community.title):
-							expected = bool(self.expected_community_access(kind, community, switch_on))
-							self.assertEqual(can_view_community(user, community.name), expected)
-							self.assertEqual(community.name in comms, expected)
-
-		public = next(
-			s for s in self.spaces if s.title == f"Resolver {VISIBILITY_GENERAL}/{VISIBILITY_PUBLIC}"
-		)
-		general = next(
-			s for s in self.spaces if s.title == f"Resolver {VISIBILITY_GENERAL}/{VISIBILITY_GENERAL}"
-		)
-		pub_disc = create_discussion("Resolver Public Discussion", public, owner=self.member)
-		gen_disc = create_discussion("Resolver General Discussion", general, owner=self.member)
+					sp = {str(n) for n in perms.accessible_project_query(user).run(pluck=True)}
+					cm = set(perms.accessible_team_query(user).run(pluck=True))
+					if not on and kind == "anonymous":
+						self.assertEqual(sp, set())
+					for s in self.spaces:
+						exp = bool(self.expected_space(kind, s, on))
+						with self.subTest(on=on, user=kind, space=s.title):
+							self.assertEqual(
+								(
+									perms.can_view_space(user, s.name),
+									str(s.name) in sp,
+									user in perms.users_who_can_view_space([user], s.name),
+								),
+								(exp, exp, exp),
+							)
+					for c in self.communities.values():
+						exp = bool(self.expected_comm(kind, c, on))
+						with self.subTest(on=on, user=kind, comm=c.title):
+							self.assertEqual(
+								(perms.can_view_community(user, c.name), c.name in cm), (exp, exp)
+							)
+		pub = next(s for s in self.spaces if s.title == f"Resolver {VISIBILITY_GENERAL}/{VISIBILITY_PUBLIC}")
+		gen = next(s for s in self.spaces if s.title == f"Resolver {VISIBILITY_GENERAL}/{VISIBILITY_GENERAL}")
+		pub_d = fx.create_discussion("Resolver Public Discussion", pub, owner=self.member)
+		gen_d = fx.create_discussion("Resolver General Discussion", gen, owner=self.member)
 		with switch(True):
-			self.assert_allowed(pub_disc, "read", ANONYMOUS)
-			self.assert_allowed(public, "read", ANONYMOUS)
-			self.assert_not_allowed(gen_disc, "read", ANONYMOUS)
+			self.assert_allowed(pub_d, "read", ANONYMOUS)
+			self.assert_allowed(pub, "read", ANONYMOUS)
+			self.assert_not_allowed(gen_d, "read", ANONYMOUS)
 		with switch(False):
-			self.assert_not_allowed(pub_disc, "read", ANONYMOUS)
+			self.assert_not_allowed(pub_d, "read", ANONYMOUS)
 
 	def test_anonymous_write_rules_and_personal_rows_stay_closed(self):
 		self.assertTrue(gameplan.is_anonymous(ANONYMOUS))
-		public = next(
-			s for s in self.spaces if s.title == f"Resolver {VISIBILITY_GENERAL}/{VISIBILITY_PUBLIC}"
-		)
-		community = self.communities[public.team]
-		discussion = create_discussion("Resolver Write Discussion", public, owner=self.member)
-		comment = create_comment(discussion, owner=self.member)
-		new_comment = frappe.get_doc(
-			doctype="GP Comment", reference_doctype="GP Discussion", reference_name=discussion.name
+		pub = next(s for s in self.spaces if s.title == f"Resolver {VISIBILITY_GENERAL}/{VISIBILITY_PUBLIC}")
+		disc = fx.create_discussion("Resolver Write Discussion", pub, owner=self.member)
+		comm = fx.create_comment(disc, owner=self.member)
+		new_c = frappe.get_doc(
+			doctype="GP Comment", reference_doctype="GP Discussion", reference_name=disc.name
 		)
 		with switch(True):
-			self.assertTrue(can_view_content(ANONYMOUS, discussion))
+			self.assertTrue(perms.can_view_content(ANONYMOUS, disc))
 			for rule, doc in (
-				(can_create_content, new_comment),
-				(can_interact_with_content, discussion),
-				(can_write_content, discussion),
-				(can_edit_content, comment),
-				(can_delete_content, comment),
-				(can_manage_space, public),
-				(can_manage_community, community),
-				(can_invite_guest, public),
+				(perms.can_create_content, new_c),
+				(perms.can_interact_with_content, disc),
+				(perms.can_write_content, disc),
+				(perms.can_edit_content, comm),
+				(perms.can_delete_content, comm),
+				(perms.can_manage_space, pub),
+				(perms.can_manage_community, self.communities[pub.team]),
+				(perms.can_invite_guest, pub),
 			):
-				with self.subTest(rule=rule.__name__):
-					self.assertFalse(rule(ANONYMOUS, doc))
-
-		for conditions in (
-			draft_query_conditions,
-			bookmark_query_conditions,
-			notification_query_conditions,
-			project_visit_query_conditions,
-			discussion_visit_query_conditions,
+				self.assertFalse(rule(ANONYMOUS, doc), rule.__name__)
+		for fn in (
+			perms.draft_query_conditions,
+			perms.bookmark_query_conditions,
+			pus.notification_query_conditions,
+			pus.project_visit_query_conditions,
+			pus.discussion_visit_query_conditions,
 		):
-			with self.subTest(conditions=conditions.__name__):
-				self.assertEqual(conditions(ANONYMOUS), "1=0")
-
-		bookmark = frappe.get_doc(doctype="GP Bookmark", user=ANONYMOUS, discussion=discussion.name)
-		notification = frappe.get_doc(doctype="GP Notification", to_user=ANONYMOUS)
-		pin = frappe.get_doc(doctype="GP Pinned Project", user=ANONYMOUS, project=public.name)
-		self.assertFalse(bookmark_has_permission(bookmark, "read", ANONYMOUS))
-		self.assertFalse(notification_has_permission(notification, "read", ANONYMOUS))
+			self.assertEqual(fn(ANONYMOUS), "1=0", fn.__name__)
+		bm = frappe.get_doc(doctype="GP Bookmark", user=ANONYMOUS, discussion=disc.name)
+		nf = frappe.get_doc(doctype="GP Notification", to_user=ANONYMOUS)
+		pin = frappe.get_doc(doctype="GP Pinned Project", user=ANONYMOUS, project=pub.name)
+		self.assertFalse(perms.bookmark_has_permission(bm, "read", ANONYMOUS))
+		self.assertFalse(pus.notification_has_permission(nf, "read", ANONYMOUS))
 		for ptype in ("create", "read", "delete"):
-			self.assertFalse(pinned_project_has_permission(pin, ptype, ANONYMOUS))
+			self.assertFalse(pus.pinned_project_has_permission(pin, ptype, ANONYMOUS))
 
 
 class TestAudienceScaling(GameplanTestCase):
 	def test_batched_audience_and_unread_rules_match_scalar_without_per_user_role_reads(self):
-		community = create_community("Audience", members=[self.member])
-		private = create_space(
-			"Members", community, visibility=VISIBILITY_MEMBER_ACCESS, members=[self.member]
-		)
-		general = create_space("General", community)
+		comm = fx.create_community("Audience", members=[self.member])
+		priv = fx.create_space("Members", comm, visibility=VISIBILITY_MEMBER_ACCESS, members=[self.member])
+		gen = fx.create_space("General", comm)
 		users = [
 			self.member.name,
 			self.second_member.name,
@@ -242,25 +185,23 @@ class TestAudienceScaling(GameplanTestCase):
 			ANONYMOUS,
 			"Administrator",
 		]
-		expected_space = [u for u in users if can_view_space(u, private.name)]
+		exp_space = [u for u in users if perms.can_view_space(u, priv.name)]
 		page = frappe.get_doc(doctype="GP Page", title="Personal", content="Private", owner=self.member.name)
-		expected_page = [u for u in users if can_view_content(u, page)]
+		exp_page = [u for u in users if perms.can_view_content(u, page)]
 		with patch.object(frappe, "get_roles", side_effect=AssertionError("Per-user role lookup")):
-			self.assertEqual(users_who_can_view_space(users, private.name), expected_space)
-			self.assertEqual(users_who_can_view_content(users, page), expected_page)
-			self.assertIn(self.member.name, GPUnreadRecord._get_project_members(general.name))
+			self.assertEqual(perms.users_who_can_view_space(users, priv.name), exp_space)
+			self.assertEqual(perms.users_who_can_view_content(users, page), exp_page)
+			self.assertIn(self.member.name, GPUnreadRecord._get_project_members(gen.name))
+		guest_page = frappe.get_doc(doctype="GP Page", title="Personal", content="Private", owner=ANONYMOUS)
+		self.assertEqual(perms.users_who_can_view_content([ANONYMOUS], guest_page), [])
 
-		guest_owned = frappe.get_doc(doctype="GP Page", title="Personal", content="Private", owner=ANONYMOUS)
-		self.assertEqual(users_who_can_view_content([ANONYMOUS], guest_owned), [])
-
-		# Private community outsiders get no unread records or realtime events.
-		priv_comm = create_community(
+		p_comm = fx.create_community(
 			"Private unread", visibility=VISIBILITY_MEMBER_ACCESS, members=[self.member]
 		)
-		priv_comm_space = create_space("General", priv_comm)
-		with self.as_user(self.member), patch("frappe.realtime.publish_realtime") as publish:
+		p_space = fx.create_space("General", p_comm)
+		with self.as_user(self.member), patch("frappe.realtime.publish_realtime") as pub_rt:
 			disc = frappe.get_doc(
-				doctype="GP Discussion", title="Private topic", project=priv_comm_space.name, content="Body"
+				doctype="GP Discussion", title="Private topic", project=p_space.name, content="Body"
 			).insert()
 		self.assertFalse(
 			frappe.db.exists("GP Unread Record", {"discussion": disc.name, "user": self.outsider.name})
@@ -269,37 +210,31 @@ class TestAudienceScaling(GameplanTestCase):
 			self.outsider.name,
 			[
 				c.kwargs.get("user")
-				for c in publish.call_args_list
+				for c in pub_rt.call_args_list
 				if c.args and c.args[0] == UNREAD_COUNTS_CHANGED
 			],
 		)
-
-		# Anonymous cannot enter task comment audiences even in a Public space.
 		with switch(True):
-			pub_space = create_space("Public task Space", community, visibility=VISIBILITY_PUBLIC)
-			task = create_task("Private task", pub_space, owner=self.member)
+			pub_s = fx.create_space("Public task Space", comm, visibility=VISIBILITY_PUBLIC)
+			task = fx.create_task("Private task", pub_s, owner=self.member)
 			reply = frappe.get_doc(
-				doctype="GP Comment",
-				reference_doctype="GP Task",
-				reference_name=task.name,
-				content="Private reply",
+				doctype="GP Comment", reference_doctype="GP Task", reference_name=task.name, content="x"
 			)
-			self.assertFalse(can_view_content(ANONYMOUS, reply))
-			self.assertEqual(users_who_can_view_content([ANONYMOUS], reply), [])
+			self.assertFalse(perms.can_view_content(ANONYMOUS, reply))
+			self.assertEqual(perms.users_who_can_view_content([ANONYMOUS], reply), [])
 
-		# Role precedence and System Managers match scalar rules.
 		self.guest.add_roles("Gameplan Member")
 		self.second_member.add_roles("System Manager", "Gameplan Guest")
-		check_users = [self.guest.name, self.second_member.name, ANONYMOUS, "Administrator"]
+		check = [self.guest.name, self.second_member.name, ANONYMOUS, "Administrator"]
 		self.assertEqual(
-			users_who_can_view_space(check_users, general.name),
-			[u for u in check_users if can_view_space(u, general.name)],
+			perms.users_who_can_view_space(check, gen.name),
+			[u for u in check if perms.can_view_space(u, gen.name)],
 		)
 
 	def test_large_community_preview_has_no_per_recipient_role_reads(self):
-		community = create_community("Large audience", members=[self.member])
-		for index in range(18):
-			create_space(f"Audience {index}", community)
+		comm = fx.create_community("Large audience", members=[self.member])
+		for i in range(18):
+			fx.create_space(f"Audience {i}", comm)
 		users = [self.member.name, self.admin.name, self.guest.name]
 		roles = {u: frappe.get_roles(u) for u in users}
 		users += [f"scale_{i}@example.test" for i in range(32146)]
@@ -314,11 +249,12 @@ class TestAudienceScaling(GameplanTestCase):
 			self.as_user("Administrator"),
 			patch("gameplan.visibility.gameplan_users", return_value=users),
 			patch.object(frappe, "get_roles", new=counted_roles),
-			patch("gameplan.permissions.get_audience_roles", wraps=get_audience_roles) as roles_query,
+			patch("gameplan.permissions.get_audience_roles", wraps=perms.get_audience_roles) as rq,
 		):
-			started = perf_counter()
-			impact = community.get_visibility_change_impact(VISIBILITY_MEMBER_ACCESS)
-			elapsed = perf_counter() - started
-		print(f"Visibility preview: {len(users)} candidates, 19 Spaces, {lookups} role reads, {elapsed:.3f}s")
-		self.assertEqual((lookups, roles_query.call_count, impact["users_losing_access"]), (0, 1, 32146))
-		self.assertEqual(frappe.db.get_value("GP Team", community.name, "visibility"), "General")
+			t0 = perf_counter()
+			impact = comm.get_visibility_change_impact(VISIBILITY_MEMBER_ACCESS)
+		print(
+			f"Visibility preview: {len(users)} users, 19 Spaces, {lookups} reads, {perf_counter() - t0:.3f}s"
+		)
+		self.assertEqual((lookups, rq.call_count, impact["users_losing_access"]), (0, 1, 32146))
+		self.assertEqual(frappe.db.get_value("GP Team", comm.name, "visibility"), "General")
