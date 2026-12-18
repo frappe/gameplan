@@ -72,14 +72,10 @@ def is_limited(user, doc) -> bool:
 		is_publicly_readable_space,
 	)
 
-	if (
-		not gameplan.is_guest(user)
-		or not (project := get_content_project(doc))
-		or has_guest_access(user, project)
-	):
+	if not gameplan.is_guest(user) or not (proj := get_content_project(doc)) or has_guest_access(user, proj):
 		return False
-	project_info = get_project_info(project)
-	return bool(project_info and is_publicly_readable_space(project_info))
+	info = get_project_info(proj)
+	return bool(info and is_publicly_readable_space(info))
 
 
 def first_day_post_count(user, doctype):
@@ -104,9 +100,18 @@ def record_first_day_post(doc, method=None):
 
 
 def check_post(html):
-	counts = count_post_contents(html)
-	if counts.everyone:
+	from gameplan.utils import file_reference_from_url
+
+	soup = BeautifulSoup(html or "", "html.parser")
+	links, mentions = soup.find_all("a", href=True), soup.find_all("span", attrs={"data-type": "mention"})
+	attachments = sum(bool(file_reference_from_url(link["href"])) for link in links)
+	if any(m.get("data-id") == EVERYONE_MENTION for m in mentions):
 		refuse("New accounts cannot mention everyone.")
+	counts = {
+		"images": len(soup.select("img:not([data-emoji])")),
+		"links": len(links) - attachments + len(soup.find_all("iframe")),
+		"mentions": sum(m.get("data-id") != EVERYONE_MENTION for m in mentions),
+	}
 	for key, limit, singular, plural in (
 		("images", MAX_IMAGES_PER_POST, "image", "images"),
 		("links", MAX_LINKS_PER_POST, "link", "links"),
@@ -114,23 +119,8 @@ def check_post(html):
 	):
 		if counts[key] > limit:
 			refuse(f"New accounts can add {limit} {singular if limit == 1 else plural} per post.")
-	if counts.attachments > MAX_ATTACHMENTS_PER_POST:
+	if attachments + len(soup.find_all(["video", "audio"])) > MAX_ATTACHMENTS_PER_POST:
 		refuse("New accounts cannot attach files or videos.")
-
-
-def count_post_contents(html) -> frappe._dict:
-	from gameplan.utils import file_reference_from_url
-
-	soup = BeautifulSoup(html or "", "html.parser")
-	links, mentions = soup.find_all("a", href=True), soup.find_all("span", attrs={"data-type": "mention"})
-	attachments = sum(bool(file_reference_from_url(link["href"])) for link in links)
-	return frappe._dict(
-		images=len(soup.select("img:not([data-emoji])")),
-		links=len(links) - attachments + len(soup.find_all("iframe")),
-		attachments=attachments + len(soup.find_all(["video", "audio"])),
-		mentions=sum(m.get("data-id") != EVERYONE_MENTION for m in mentions),
-		everyone=any(m.get("data-id") == EVERYONE_MENTION for m in mentions),
-	)
 
 
 def post_changed(doc) -> bool:

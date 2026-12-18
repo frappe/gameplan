@@ -166,41 +166,35 @@ const visibilityOptions = computed(() =>
 const visibilityBlockedReason = computed(
   () => visibilityOptions.value.find((o) => o.disabledReason)?.disabledReason ?? '',
 )
-watch(visibilityOptions, (options) => {
-  if (!options.some((o) => o.value === newSpace.doc.visibility && !o.disabled)) {
+watch(visibilityOptions, (opts) => {
+  if (!opts.some((o) => o.value === newSpace.doc.visibility && !o.disabled)) {
     newSpace.doc.visibility = VISIBILITY_GENERAL
   }
 })
-
 const needsMembers = computed(() => newSpace.doc.visibility === VISIBILITY_MEMBER_ACCESS)
 const canContinue = computed(() => Boolean((newSpace.doc.title ?? '').trim() && communityId.value))
-const primaryLabel = computed(() => {
-  if (step.value === 'details' && needsMembers.value) return 'Next'
-  if (step.value === 'members' && !pickedUsers.value.length) return 'Skip and create'
-  return 'Create Space'
-})
-
+const primaryLabel = computed(() =>
+  step.value === 'details' && needsMembers.value
+    ? 'Next'
+    : step.value === 'members' && !pickedUsers.value.length
+      ? 'Skip and create'
+      : 'Create Space',
+)
 const addableUsers = computed(() =>
   addableSpaceUsers(communityId.value, [sessionUser.name, ...pickedUsers.value]),
 )
-
-watch(userToAdd, (user) => {
-  if (!user) return
-  pickedUsers.value.push(user)
+watch(userToAdd, (u) => {
+  if (!u) return
+  pickedUsers.value.push(u)
   userToAdd.value = null
 })
-
 function next() {
   if (!canContinue.value) return
-  if (step.value === 'details' && needsMembers.value) {
-    step.value = 'members'
-    return
-  }
-  submit()
+  if (step.value === 'details' && needsMembers.value) step.value = 'members'
+  else submit()
 }
-
-watch(show, (value: boolean) => {
-  if (!value) return
+watch(show, (open: boolean) => {
+  if (!open) return
   step.value = 'details'
   pickedUsers.value = []
   if (props.lockedCommunityId) selectCommunity(props.lockedCommunityId)
