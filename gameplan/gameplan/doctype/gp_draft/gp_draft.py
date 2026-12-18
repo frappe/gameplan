@@ -127,18 +127,26 @@ class GPDraft(Document):
 
 	def finish(self, doc):
 		"""Delete this draft now that `doc` holds its text: the post or comment it edited, or
-		the comment it replied with. Called from the request that saved `doc`; see
-		FinishesDraft."""
+		the comment it replied with. See `finish_draft`."""
 		self.require_owner("finish")
-		# An edit draft points at the document it edits; a reply draft at what it replies to.
-		if self.mode == "Edit":
-			target = (doc.doctype, doc.name)
-		else:
-			target = (doc.get("reference_doctype"), doc.get("reference_name"))
-		if (self.reference_doctype, str(self.reference_name)) != (target[0], str(target[1])):
+		if not self.wrote(doc):
 			frappe.throw(_("This draft is for something else"), frappe.ValidationError)
 		self.move_attachments_to(doc)
 		self.delete()
+
+	def wrote(self, doc) -> bool:
+		"""Whether `doc` is what this draft was written for: the document an edit draft edits,
+		or a comment on what a reply draft replies to."""
+		if self.mode == "Edit":
+			target = (doc.doctype, doc.name)
+		elif self.type == "Comment" and doc.doctype == "GP Comment":
+			target = (doc.reference_doctype, doc.reference_name)
+		else:
+			return False
+		return bool(self.reference_doctype and self.reference_name) and (
+			self.reference_doctype,
+			str(self.reference_name),
+		) == (target[0], str(target[1]))
 
 	def move_attachments_to(self, doc):
 		attachments = frappe.qb.get_query(
@@ -152,6 +160,37 @@ class GPDraft(Document):
 				{"attached_to_doctype": doc.doctype, "attached_to_name": doc.name},
 				update_modified=False,
 			)
+
+
+def finish_draft(doc):
+	"""Delete the draft a write was composed in, in the same request as the write.
+
+	The client names its draft with a `draft` key beside the fields it saves, as in
+	`POST /api/v2/document/GP Comment {reference_doctype, reference_name, content, draft}`.
+	Saving the text and deleting its draft in one transaction means a reload can never find
+	a draft of text that was already posted. A name with no row yet is retired, so an
+	auto-save still on its way cannot create the draft afterwards.
+
+	GP Comment and GP Discussion call this at the end of `on_update`.
+	"""
+	name = doc.get("draft")
+	if not name:
+		return
+	# Once per request: a later save of this same object is not the draft's write.
+	doc.draft = None
+
+	if frappe.db.exists("GP Draft", name):
+		frappe.get_doc("GP Draft", name).finish(doc)
+	elif isinstance(name, str) and CLIENT_NAME.fullmatch(name):
+		retire_draft_name(name)
+
+	# Images uploaded into the draft point at its copy of the file (?fid=). The file now
+	# belongs to this document, so drop the pointer. Written straight to the database:
+	# another save would run every hook again and mark a new comment as edited.
+	content = doc.content or ""
+	cleaned = remove_query_params_from_images(content)
+	if cleaned != content:
+		doc.db_set("content", cleaned, update_modified=False)
 
 
 def retire_draft_name(name: str):
@@ -388,7 +427,7 @@ def commit_draft(name: str, reference_doctype: str, reference_name: str):
 	"""Finalize an edit/comment draft after its content has been saved onto the target.
 	See GPDraft.commit for the attachment-migration rationale.
 
-	The app now names the draft in the write itself (FinishesDraft). This stays for tabs
+	The app now names the draft in the write itself (`finish_draft`). This stays for tabs
 	still running an older build, and can go once those have reloaded."""
 	draft = frappe.get_doc("GP Draft", name)
 	draft.commit(reference_doctype, reference_name)

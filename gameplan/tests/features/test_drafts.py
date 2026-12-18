@@ -437,6 +437,39 @@ class TestFinishingADraftWithItsWrite(GameplanTestCase):
 		self.assertFalse(frappe.db.exists("GP Draft", draft.name))
 		self.assertEqual(frappe.db.get_value("GP Comment", comment.name, "content"), "<p>after</p>")
 
+	def _edit_post(self, draft):
+		fields = frappe._dict(content="<p>the post, edited</p>", draft=draft)
+		with self.as_user(self.member), patch.object(frappe.local, "form_dict", fields):
+			update_doc("GP Discussion", str(self.discussion.name))
+
+	def test_saving_a_post_edit_deletes_its_edit_draft(self):
+		with self.as_user(self.member):
+			draft = _insert_draft(
+				name=self.NAME,
+				type="Discussion",
+				mode="Edit",
+				reference_doctype="GP Discussion",
+				reference_name=str(self.discussion.name),
+				content="<p>the post, edited</p>",
+			)
+
+		self._edit_post(draft.name)
+
+		self.assertFalse(frappe.db.exists("GP Draft", draft.name))
+
+	def test_a_post_edit_cannot_finish_a_new_discussion_draft(self):
+		"""A new-discussion draft has no reference, and neither has a discussion: nothing to
+		match, so the write must not take it as its own."""
+		with self.as_user(self.member):
+			draft = _insert_draft(
+				name=self.NAME, type="Discussion", mode="New", title="Unrelated", content="<p>later</p>"
+			)
+
+		with self.assertRaises(frappe.ValidationError):
+			self._edit_post(draft.name)
+
+		self.assertTrue(frappe.db.exists("GP Draft", draft.name))
+
 	def test_a_write_cannot_finish_someone_elses_draft(self):
 		draft = self._reply_draft(user=self.second_member)
 
