@@ -736,7 +736,7 @@ export function useDraftSync(options: UseDraftSyncOptions) {
    *
    * `write` saves the post or comment and spreads `draftField` into the fields it sends, as
    * in `comments.insert.submit({ content, ...draftField })`. That names the draft to the
-   * server, which deletes it in the same transaction (`FinishesDraft`), so a reload right
+   * server, which deletes it in the same transaction (`finish_draft`), so a reload right
    * after the save can never bring the posted text back. If `write` rejects, the draft is
    * kept as it was.
    */
@@ -750,23 +750,14 @@ export function useDraftSync(options: UseDraftSyncOptions) {
   }
 
   async function finishWith<T>(write: (draftField: { draft: string }) => Promise<T>): Promise<T> {
-    // Push pending edits and wait for any save in flight, so none lands after the server
-    // has deleted the draft.
+    // Save pending edits first. A save still running after the write would only be refused,
+    // and a local copy marked as saved is what lets a reload during the write settle on the
+    // right state: the server row if the write failed, nothing if it went through.
     debouncedPush.cancel?.()
     await pushToServer({ allowEmptyBody: true, whileDormant: true })
     const draftName = name.value
     const onServer = await isOnServer(draftName)
-    // With the server copy current, drop the local one before the write. A reload while the
-    // write is out then finds the server row if it failed, or nothing if it went through.
-    const handedOver = onServer && !dirty.value
-    if (handedOver) await deleteDraftRecord(draftName)
-    let result: T
-    try {
-      result = await write({ draft: draftName })
-    } catch (error) {
-      if (handedOver && name.value === draftName) await persistLocal()
-      throw error
-    }
+    const result = await write({ draft: draftName })
     // The draft is gone, but this composer may have moved on to another one meanwhile.
     if (name.value === draftName) reset()
     await deleteDraftRecord(draftName)

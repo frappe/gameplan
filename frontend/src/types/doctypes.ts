@@ -1,18 +1,18 @@
 interface DocType {
-  name: string
-  creation: string
-  modified: string
-  owner: string
-  modified_by: string
-}
+    name: string;
+    creation: string;
+    modified: string;
+    owner: string;
+    modified_by: string;
+  }
 
-interface ChildDocType extends DocType {
-  parent?: string
-  parentfield?: string
-  parenttype?: string
-  idx?: number
-}
-
+  interface ChildDocType extends DocType {
+    parent?: string;
+    parentfield?: string;
+    parenttype?: string;
+    idx?: number;
+  }
+  
 // Last updated: 2023-06-15 21:01:42.058336
 export interface GPTask extends DocType {
   /** Title: Data */
@@ -290,24 +290,24 @@ export interface GPReaction extends DocType {
   user: string
 }
 
-// Last updated: 2026-10-16 20:00:00.000000
+// Last updated: 2026-10-21 12:00:00.000000
 export interface GPComment extends DocType {
   /** Content: Text Editor */
-  content: string
+  content: string;
   /** Reference DocType: Link (DocType) */
-  reference_doctype?: string
+  reference_doctype?: string;
   /** Reference Name: Dynamic Link (reference_doctype) */
-  reference_name?: string
+  reference_name?: string;
   /** Edited At: Datetime */
-  edited_at?: string
+  edited_at?: string;
   /** Deleted At: Datetime */
-  deleted_at?: string
+  deleted_at?: string;
   /** Highlighted By: Link (User) */
-  highlighted_by?: string
+  highlighted_by?: string;
   /** Highlighted At: Datetime */
-  highlighted_at?: string
+  highlighted_at?: string;
   /** Tags: Table (GP Tag Link) */
-  tags: GPTagLink[]
+  tags: GPTagLink[];
 }
 
 // Last updated: 2023-05-05 17:19:19.900086
@@ -328,28 +328,28 @@ export interface GPPollVote extends ChildDocType {
   option?: string
 }
 
-// Last updated: 2026-10-17 12:00:00.000000
+// Last updated: 2026-11-20 16:00:00.000000
 export interface GPPoll extends DocType {
   /** Title: Data */
-  title: string
+  title: string;
   /** Options: Table (GP Poll Option) */
-  options: GPPollOption[]
+  options: GPPollOption[];
   /** Multiple Answers: Check */
-  multiple_answers: 0 | 1
+  multiple_answers: 0 | 1;
   /** Anonymous: Check */
-  anonymous: 0 | 1
+  anonymous: 0 | 1;
   /** Discussion: Link (GP Discussion) */
-  discussion?: string
+  discussion?: string;
   /** Votes: Table (GP Poll Vote) */
-  votes: GPPollVote[]
+  votes: GPPollVote[];
   /** Total Votes: Int */
-  total_votes?: number
+  total_votes?: number;
   /** Stopped At: Datetime */
-  stopped_at?: string
+  stopped_at?: string;
   /** Comment: Link (GP Comment) */
-  comment?: string
+  comment?: string;
   /** In Opening Post: Check */
-  opening_post?: 0 | 1
+  opening_post: 0 | 1;
 }
 
 // Last updated: 2026-10-19 12:00:00.000000
