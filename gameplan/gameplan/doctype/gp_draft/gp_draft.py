@@ -136,10 +136,10 @@ class GPDraft(Document):
 
 	def wrote(self, doc) -> bool:
 		"""Whether `doc` is what this draft was written for: the document an edit draft edits,
-		or a comment on what a reply draft replies to."""
+		or a new comment on what a reply draft replies to."""
 		if self.mode == "Edit":
 			target = (doc.doctype, doc.name)
-		elif self.type == "Comment" and doc.doctype == "GP Comment":
+		elif self.type == "Comment" and doc.doctype == "GP Comment" and doc.flags.in_insert:
 			target = (doc.reference_doctype, doc.reference_name)
 		else:
 			return False
@@ -178,10 +178,14 @@ def finish_draft(doc):
 		return
 	# Once per request: a later save of this same object is not the draft's write.
 	doc.draft = None
+	# It comes straight from the request body. Anything but a name would reach the
+	# database as a filter.
+	if not isinstance(name, str):
+		frappe.throw(_("Invalid draft name"), frappe.ValidationError)
 
-	if frappe.db.exists("GP Draft", name):
+	if frappe.db.exists("GP Draft", {"name": name}):
 		frappe.get_doc("GP Draft", name).finish(doc)
-	elif isinstance(name, str) and CLIENT_NAME.fullmatch(name):
+	elif CLIENT_NAME.fullmatch(name):
 		retire_draft_name(name)
 
 	# Images uploaded into the draft point at its copy of the file (?fid=). The file now

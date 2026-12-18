@@ -470,6 +470,32 @@ class TestFinishingADraftWithItsWrite(GameplanTestCase):
 
 		self.assertTrue(frappe.db.exists("GP Draft", draft.name))
 
+	def test_editing_a_reply_cannot_finish_a_new_reply_draft(self):
+		"""A new-reply draft finishes only with a new comment, not with an edit of an older one
+		on the same discussion."""
+		comment = create_comment(self.discussion, content="<p>older reply</p>", owner=self.member)
+		draft = self._reply_draft()
+
+		fields = frappe._dict(content="<p>older reply, edited</p>", draft=draft.name)
+		with (
+			self.as_user(self.member),
+			patch.object(frappe.local, "form_dict", fields),
+			self.assertRaises(frappe.ValidationError),
+		):
+			update_doc("GP Comment", str(comment.name))
+
+		self.assertTrue(frappe.db.exists("GP Draft", draft.name))
+
+	def test_a_draft_must_be_named_not_described(self):
+		"""`draft` comes from the request body. A filter in its place must not reach the
+		database, where it would tell the caller whether someone else's draft matches."""
+		self._reply_draft(user=self.second_member)
+
+		# One filter matches their draft and one matches nothing: both must fail the same way.
+		for value in ({"owner": self.second_member.name}, {"owner": "nobody@example.com"}):
+			with self.subTest(value=value), self.assertRaises(frappe.ValidationError):
+				self._post_reply(value)
+
 	def test_a_write_cannot_finish_someone_elses_draft(self):
 		draft = self._reply_draft(user=self.second_member)
 
