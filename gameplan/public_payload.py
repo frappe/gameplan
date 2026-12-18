@@ -16,61 +16,20 @@ import gameplan
 STANDARD_PUBLIC_FIELDS = frozenset({"name", "creation", "modified", "idx", "docstatus", "doctype"})
 
 PUBLIC_FIELDS = {
-	"GP Team": {
-		"title",
-		"icon",
-		"image",
-		"cover_image",
-		"cover_image_position",
-		"readme",
-		"archived_at",
-		"visibility",
-	},
-	"GP Project": {
-		"title",
-		"description",
-		"team",
-		"icon",
-		"readme",
-		"discussions_count",
-		"archived_at",
-		"visibility",
-		"is_anonymous_readable",
-	},
-	"GP Discussion": {
-		"project",
-		"team",
-		"title",
-		"content",
-		"status",
-		"slug",
-		"last_post_at",
-		"last_post_type",
-		"last_post",
-		"comments_count",
-		"participants_count",
-		"closed_at",
-		"pinned_at",
-		"pin_scope",
-	},
-	"GP Comment": {
-		"content",
-		"reference_doctype",
-		"reference_name",
-		"edited_at",
-		"deleted_at",
-		"highlighted_at",
-	},
-	"GP Poll": {
-		"title",
-		"multiple_answers",
-		"anonymous",
-		"discussion",
-		"comment",
-		"opening_post",
-		"total_votes",
-		"stopped_at",
-	},
+	doctype: set(fields.split())
+	for doctype, fields in {
+		"GP Team": "title icon image cover_image cover_image_position readme archived_at visibility",
+		"GP Project": (
+			"title description team icon readme discussions_count"
+			" archived_at visibility is_anonymous_readable"
+		),
+		"GP Discussion": (
+			"project team title content status slug last_post_at last_post_type last_post"
+			" comments_count participants_count closed_at pinned_at pin_scope"
+		),
+		"GP Comment": "content reference_doctype reference_name edited_at deleted_at highlighted_at",
+		"GP Poll": "title multiple_answers anonymous discussion comment opening_post total_votes stopped_at",
+	}.items()
 }
 
 AUTHOR_FIELDS = {
@@ -96,13 +55,9 @@ PUBLIC_CHILD_FIELDS = {
 }
 
 # Classified private fields so tests catch newly added unclassified DocType fields.
-_VISIBILITY_PRIVATE_FIELDS = {
-	"modified_by",
-	"archived_by",
-	"is_private",
-	"visibility_set_by",
-	"visibility_set_at",
-}
+_VISIBILITY_PRIVATE_FIELDS = set(
+	"modified_by archived_by is_private visibility_set_by visibility_set_at".split()
+)
 PRIVATE_FIELDS = {
 	"GP Team": _VISIBILITY_PRIVATE_FIELDS,
 	"GP Project": _VISIBILITY_PRIVATE_FIELDS | {"tasks_count"},
@@ -112,16 +67,10 @@ PRIVATE_FIELDS = {
 }
 
 COMPUTED_FIELDS = {
-	"GP Discussion": {
-		"last_unread_comment",
-		"last_unread_poll",
-		"is_bookmarked",
-		"views",
-		"project_title",
-		"unread_count",
-		"last_comment_content",
-		"last_poll_title",
-	},
+	"GP Discussion": set(
+		"last_unread_comment last_unread_poll is_bookmarked views"
+		" project_title unread_count last_comment_content last_poll_title".split()
+	)
 }
 
 NESTED_ROWS = {"GP Discussion": {"ongoing_polls": "GP Poll"}}
@@ -140,21 +89,9 @@ def public_doctypes():
 	return PUBLIC_FIELDS.keys()
 
 
-def is_public_field(doctype, fieldname) -> bool:
-	return is_filterable_field(doctype, fieldname) or fieldname in AUTHOR_FIELDS.get(doctype, ())
-
-
 def is_filterable_field(doctype, fieldname) -> bool:
 	"""Exclude author fields from filters/sorts to prevent guessed-account probes."""
 	return fieldname in STANDARD_PUBLIC_FIELDS or fieldname in PUBLIC_FIELDS.get(doctype, ())
-
-
-def public_fieldnames(doctype) -> list[str]:
-	return (
-		sorted(STANDARD_PUBLIC_FIELDS - {"doctype"})
-		+ sorted(PUBLIC_FIELDS[doctype])
-		+ sorted(AUTHOR_FIELDS[doctype])
-	)
 
 
 def for_viewer(doctype, row):
@@ -187,7 +124,12 @@ def public_row(doctype, row, handles, files=None):
 		if key in AUTHOR_FIELDS[doctype]:
 			cleaned[key] = handles.get(value)
 		elif key in TABLE_FIELDS[doctype]:
-			cleaned[key] = public_child_rows(TABLE_FIELDS[doctype][key], value)
+			keep = PUBLIC_CHILD_FIELDS.get(TABLE_FIELDS[doctype][key])
+			cleaned[key] = (
+				[frappe._dict({k: v for k, v in dict(item).items() if k in keep}) for item in value]
+				if keep and value
+				else []
+			)
 		elif key in NESTED_ROWS.get(doctype, ()):
 			nested = NESTED_ROWS[doctype][key]
 			cleaned[key] = [public_row(nested, nested_row, handles) for nested_row in value or []]
@@ -204,13 +146,6 @@ def public_row(doctype, row, handles, files=None):
 	if doctype == "GP Comment" and cleaned.get("deleted_at"):
 		cleaned.content = None
 	return cleaned
-
-
-def public_child_rows(child_doctype, rows):
-	keep = PUBLIC_CHILD_FIELDS.get(child_doctype)
-	if not keep or not rows:
-		return []
-	return [frappe._dict({k: v for k, v in dict(row).items() if k in keep}) for row in rows]
 
 
 def collect_user_ids(doctype, row, user_ids):
@@ -269,14 +204,21 @@ def public_list_fields(doctype, fields) -> list:
 	fields = frappe.parse_json(fields)
 	if not fields:
 		return ["name"]
-	if not isinstance(fields, list):
-		fields = [fields]
+	fields = fields if isinstance(fields, list) else [fields]
 
 	selected = []
 	for field in fields:
 		if field == "*":
-			selected += public_fieldnames(doctype)
-		elif isinstance(field, str) and IDENTIFIER.match(field) and is_public_field(doctype, field):
+			selected += (
+				sorted(STANDARD_PUBLIC_FIELDS - {"doctype"})
+				+ sorted(PUBLIC_FIELDS[doctype])
+				+ sorted(AUTHOR_FIELDS[doctype])
+			)
+		elif (
+			isinstance(field, str)
+			and IDENTIFIER.match(field)
+			and (is_filterable_field(doctype, field) or field in AUTHOR_FIELDS.get(doctype, ()))
+		):
 			selected.append(field)
 		elif (
 			isinstance(field, dict)
@@ -357,19 +299,14 @@ def public_discussions_query():
 def public_authors(users) -> set:
 	if not users:
 		return set()
-	Discussion, Comment, Poll = (
-		frappe.qb.DocType("GP Discussion"),
-		frappe.qb.DocType("GP Comment"),
-		frappe.qb.DocType("GP Poll"),
-	)
+	Discussion, Comment, Poll = (frappe.qb.DocType(dt) for dt in ("GP Discussion", "GP Comment", "GP Poll"))
 	public_spaces, public_discussions = public_spaces_query(), public_discussions_query()
 	columns = (Discussion.owner, Discussion.last_post_by, Discussion.closed_by, Discussion.pinned_by)
 	rows = (
 		frappe.qb.from_(Discussion)
 		.select(*columns)
 		.distinct()
-		.where(Discussion.project.isin(public_spaces))
-		.where(Criterion.any(column.isin(users) for column in columns))
+		.where(Discussion.project.isin(public_spaces) & Criterion.any(c.isin(users) for c in columns))
 	).run()
 	found = {user for row in rows for user in row if user in users}
 	for table, parent in (
@@ -412,11 +349,10 @@ def public_file_urls(doctype, rows) -> dict:
 			else:
 				continue
 			for item in values:
-				if PRIVATE_FILES_PREFIX not in item:
-					continue
-				reference = file_reference_from_url(unescape(item))
-				if reference and reference.file_url.startswith(PRIVATE_FILES_PREFIX):
-					references.setdefault(row_name, {})[item] = reference
+				if PRIVATE_FILES_PREFIX in item:
+					ref = file_reference_from_url(unescape(item))
+					if ref and ref.file_url.startswith(PRIVATE_FILES_PREFIX):
+						references.setdefault(row_name, {})[item] = ref
 	if not references:
 		return {}
 
@@ -430,17 +366,18 @@ def public_file_urls(doctype, rows) -> dict:
 		fields=["name", "file_url", "attached_to_name"],
 		limit=0,
 	)
-	by_name = {file.name: file for file in attached}
-	by_url = {(str(file.attached_to_name), file.file_url): file.name for file in attached}
+	by_name = {f.name: f for f in attached}
+	by_url = {(str(f.attached_to_name), f.file_url): f.name for f in attached}
 
 	urls = {}
 	for row_name, values in references.items():
-		for value, reference in values.items():
-			named = by_name.get(reference.file_name)
-			if named and str(named.attached_to_name) == row_name and named.file_url == reference.file_url:
-				file_name = named.name
-			else:
-				file_name = by_url.get((row_name, reference.file_url))
+		for value, ref in values.items():
+			named = by_name.get(ref.file_name)
+			file_name = (
+				named.name
+				if named and str(named.attached_to_name) == row_name and named.file_url == ref.file_url
+				else by_url.get((row_name, ref.file_url))
+			)
 			if file_name:
 				urls.setdefault(row_name, {})[value] = public_file_url(file_name)
 	return urls

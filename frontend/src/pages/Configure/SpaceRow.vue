@@ -32,11 +32,7 @@
           />
         </div>
         <div class="mt-0.5 truncate text-sm text-ink-gray-5 lg:hidden">
-          {{
-            [tierLabel(visibilityTier(space.visibility)), contentLabel, guestsLabel]
-              .filter(Boolean)
-              .join(' · ')
-          }}
+          {{ [tierLabel(space.visibility), contentLabel, guestsLabel].filter(Boolean).join(' · ') }}
         </div>
       </div>
     </ListCell>
@@ -44,7 +40,7 @@
     <ListCell class="max-lg:hidden">
       <div class="flex min-w-0 items-center gap-1.5 text-sm text-ink-gray-5">
         <span :class="[visibilityIcon(space.visibility), 'size-3.5 shrink-0']" aria-hidden="true" />
-        <span class="truncate">{{ tierLabel(visibilityTier(space.visibility)) }}</span>
+        <span class="truncate">{{ tierLabel(space.visibility) }}</span>
       </div>
     </ListCell>
     <ListCell class="max-lg:hidden">
@@ -81,7 +77,7 @@ import { readOnlyMode } from '@/data/readOnlyMode'
 import { useSessionUser } from '@/data/users'
 import type { GPProject } from '@/types/doctypes'
 import { canManageSpace, canMoveContentToSpace } from '@/utils/permissions'
-import { tierLabel, visibilityIcon, visibilityTier } from '@/utils/visibility'
+import { tierLabel, visibilityIcon } from '@/utils/visibility'
 
 const props = defineProps<{
   space: Space

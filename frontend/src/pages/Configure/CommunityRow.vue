@@ -87,7 +87,7 @@ import CommunityImage from '@/components/CommunityImage.vue'
 import { isCommunityJoined, type Community } from '@/data/communities'
 import { useSessionUser } from '@/data/users'
 import { canManageCommunity } from '@/utils/permissions'
-import { isMemberAccess, tierLabel, visibilityIcon, visibilityTier } from '@/utils/visibility'
+import { isMemberAccess, tierLabel, visibilityIcon } from '@/utils/visibility'
 import CommunityImageUploader from './CommunityImageUploader.vue'
 import CommunityOptions from './CommunityOptions.vue'
 import MembershipButton from './MembershipButton.vue'
@@ -114,12 +114,9 @@ const showMembershipButton = computed(() => {
   return isCommunityJoined(props.community) || !isMemberAccess(props.community.visibility)
 })
 
-// "What is public right now?" is the audit question, so a General community says how
-// many of its spaces are open to anyone.
 const visibilityLabel = computed(() => {
-  const tier = tierLabel(visibilityTier(props.community.visibility))
-  if (!props.publicSpacesCount) return tier
-  return `${tier} · ${props.publicSpacesCount} Public`
+  const tier = tierLabel(props.community.visibility)
+  return props.publicSpacesCount ? `${tier} · ${props.publicSpacesCount} Public` : tier
 })
 
 const spacesLabel = computed(() => formatCount(props.spacesCount, 'space'))

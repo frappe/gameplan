@@ -47,12 +47,18 @@ def get_public_page():
 		if not seo:
 			return None
 		page = seo.get("page", page)
-		seo.page = page
-		seo.path = page_path(seo.path, page)
+		title = f"{seo.title} — Gameplan" + (f" — Page {page}" if page > 1 else "")
+		seo.update(
+			page=page,
+			path=page_path(seo.path, page),
+			heading=seo.title,
+			title=title,
+			description=text_preview(seo.get("description") or title),
+			previous=page_path(seo.base_path, page - 1) if page > 1 else None,
+			next=page_path(seo.base_path, page + 1) if seo.has_next else None,
+		)
 		seo.url = get_url(seo.path)
-		seo.heading = seo.title
-		seo.title = f"{seo.title} — Gameplan" + (f" — Page {page}" if page > 1 else "")
-		seo.description = text_preview(seo.get("description") or seo.title)
+		seo.login = "/login?" + urlencode({"redirect-to": seo.path})
 		if seo.discussion:
 			card_values = [seo.title, seo.description, seo.breadcrumbs, seo.discussion.get("comments_count")]
 			version = hashlib.sha256(frappe.as_json(card_values).encode()).hexdigest()[:16]
@@ -60,9 +66,6 @@ def get_public_page():
 				"/api/method/gameplan.share_cards.image?"
 				+ urlencode({"discussion": seo.discussion.name, "v": version})
 			)
-		seo.previous = page_path(seo.base_path, page - 1) if page > 1 else None
-		seo.next = page_path(seo.base_path, page + 1) if seo.has_next else None
-		seo.login = "/login?" + urlencode({"redirect-to": seo.path})
 		moved = path != unquote(seo.base_path)
 		positioned = anonymous and page > 1 and not request.args.get("page")
 		if moved or positioned or (anonymous and request.args.get("page") == "1"):
@@ -324,20 +327,18 @@ def linked_reply_page(discussion, default):
 
 
 def page_data(title, path, rows, has_next, **extra):
-	return frappe._dict(
-		{
-			"title": title,
-			"path": path,
-			"base_path": path,
-			"rows": rows,
-			"has_next": has_next,
-			"breadcrumbs": [],
-			"spaces": [],
-			"discussion": None,
-			"comments": [],
-			**extra,
-		}
+	defaults = dict(
+		title=title,
+		path=path,
+		base_path=path,
+		rows=rows,
+		has_next=has_next,
+		breadcrumbs=[],
+		spaces=[],
+		discussion=None,
+		comments=[],
 	)
+	return frappe._dict(defaults | extra)
 
 
 def text_preview(content, limit=160):

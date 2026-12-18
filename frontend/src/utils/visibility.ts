@@ -37,8 +37,9 @@ export function visibilityTier(value?: string | null): Visibility {
     : VISIBILITY_MEMBER_ACCESS
 }
 
-export function tierLabel(tier: Visibility): string {
-  return tier === VISIBILITY_MEMBER_ACCESS ? 'Members only' : tier
+export function tierLabel(tier?: string | null): string {
+  const resolved = visibilityTier(tier)
+  return resolved === VISIBILITY_MEMBER_ACCESS ? 'Members only' : resolved
 }
 
 export function isMemberAccess(value?: string | null): boolean {
