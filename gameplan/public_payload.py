@@ -1,13 +1,7 @@
 # Copyright (c) 2026, Frappe Technologies Pvt. Ltd. and Contributors
 # MIT License. See license.txt
 
-"""Allowlisted public payloads. Members stay unchanged; Guests use safe account handles.
-
-Permissions select rows. This module selects fields and drops unclassified fields.
-The classification test requires an explicit decision when a DocType gains a field.
-Author metadata and user IDs in HTML attributes become profile handles, never emails.
-Child tables have no row permissions: hide memberships and votes, but keep reaction totals.
-"""
+"""Allowlisted public payloads: field filtering, author handles, and public file URLs."""
 
 import re
 from html import unescape
@@ -19,11 +13,8 @@ from pypika import Criterion
 
 import gameplan
 
-# Fields every row may carry, whatever its doctype. `doctype` is not a column; `as_dict`
-# adds it.
 STANDARD_PUBLIC_FIELDS = frozenset({"name", "creation", "modified", "idx", "docstatus", "doctype"})
 
-# Per doctype: fields shown as they are.
 PUBLIC_FIELDS = {
 	"GP Team": {
 		"title",
@@ -82,7 +73,6 @@ PUBLIC_FIELDS = {
 	},
 }
 
-# Per doctype: fields that hold a user id. Shown as that user's profile handle.
 AUTHOR_FIELDS = {
 	"GP Team": {"owner"},
 	"GP Project": {"owner"},
@@ -91,7 +81,6 @@ AUTHOR_FIELDS = {
 	"GP Poll": {"owner"},
 }
 
-# Per doctype: child tables, and the child doctype each holds.
 TABLE_FIELDS = {
 	"GP Team": {"members": "GP Member"},
 	"GP Project": {"members": "GP Member"},
@@ -100,43 +89,34 @@ TABLE_FIELDS = {
 	"GP Poll": {"options": "GP Poll Option", "votes": "GP Poll Vote"},
 }
 
-# Per child doctype: what each row keeps. A child doctype that is not here comes back as an
-# empty list: who is a member, and who voted for what.
+# Child doctypes omitted here (members, poll votes) come back empty.
 PUBLIC_CHILD_FIELDS = {
 	"GP Tag Link": {"name", "tag"},
 	"GP Poll Option": {"name", "idx", "title", "percentage", "votes"},
 }
 
-# Per doctype: fields deliberately left out, with the reason. Listed so that the
-# classification test can tell a decided field from a forgotten one.
-VISIBILITY_PRIVATE_FIELDS = {
-	"modified_by": "who last touched it, not who wrote it",
-	"archived_by": "an admin action, not authorship",
-	"is_private": "superseded by visibility; kept only for rollback",
-	"visibility_set_by": "an admin action, not authorship",
-	"visibility_set_at": "an admin action, not authorship",
+# Classified private fields so tests catch newly added unclassified DocType fields.
+_VISIBILITY_PRIVATE_FIELDS = {
+	"modified_by",
+	"archived_by",
+	"is_private",
+	"visibility_set_by",
+	"visibility_set_at",
 }
 PRIVATE_FIELDS = {
-	"GP Team": {**VISIBILITY_PRIVATE_FIELDS},
-	"GP Project": {
-		**VISIBILITY_PRIVATE_FIELDS,
-		"tasks_count": "tasks are never public",
-	},
-	"GP Discussion": {"modified_by": "who last touched it, not who wrote it"},
-	"GP Comment": {"modified_by": "who last touched it, not who wrote it"},
-	"GP Poll": {"modified_by": "who last touched it, not who wrote it"},
+	"GP Team": _VISIBILITY_PRIVATE_FIELDS,
+	"GP Project": _VISIBILITY_PRIVATE_FIELDS | {"tasks_count"},
+	"GP Discussion": {"modified_by"},
+	"GP Comment": {"modified_by"},
+	"GP Poll": {"modified_by"},
 }
 
-# Keys that are not fields but that a controller's `as_dict`, or the feed, adds to a row.
-# Shown as they are; nested rows are cleaned separately below.
 COMPUTED_FIELDS = {
 	"GP Discussion": {
-		# GPDiscussion.as_dict, all about the session user, who here is nobody
 		"last_unread_comment",
 		"last_unread_poll",
 		"is_bookmarked",
 		"views",
-		# gp_discussion.api.get_discussions
 		"project_title",
 		"unread_count",
 		"last_comment_content",
@@ -144,20 +124,16 @@ COMPUTED_FIELDS = {
 	},
 }
 
-# Keys that hold rows of another doctype, which are cleaned as that doctype.
 NESTED_ROWS = {"GP Discussion": {"ongoing_polls": "GP Poll"}}
-
-# Fields holding post bodies, whose HTML can carry user ids and file URLs in attributes.
 RICH_TEXT_FIELDS = frozenset({"content", "readme", "description"})
-
-# Per doctype: public fields holding a single file URL.
 FILE_FIELDS = {"GP Team": {"image", "cover_image"}}
-
 PRIVATE_FILES_PREFIX = "/private/files/"
+MAX_PUBLIC_PROFILES = 100
 
-# An HTML attribute: ` name="value"` or ` name='value'`.
 ATTRIBUTE = re.compile(r"""(\s[\w:.-]+\s*=\s*)(["'])([^"']*)\2""")
 EMAIL = re.compile(r"^[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$")
+IDENTIFIER = re.compile(r"^[a-z_][a-z0-9_]*$")
+ORDER_TERM = re.compile(r"^\s*([a-z_][a-z0-9_]*)(?:\s+(asc|desc))?\s*$", re.IGNORECASE)
 
 
 def public_doctypes():
@@ -165,28 +141,27 @@ def public_doctypes():
 
 
 def is_public_field(doctype, fieldname) -> bool:
-	"""Whether anonymous readers may receive this field, including author handles."""
 	return is_filterable_field(doctype, fieldname) or fieldname in AUTHOR_FIELDS.get(doctype, ())
 
 
 def is_filterable_field(doctype, fieldname) -> bool:
-	"""Allow public columns, excluding authors to prevent guessed-account probes."""
+	"""Exclude author fields from filters/sorts to prevent guessed-account probes."""
 	return fieldname in STANDARD_PUBLIC_FIELDS or fieldname in PUBLIC_FIELDS.get(doctype, ())
 
 
 def public_fieldnames(doctype) -> list[str]:
-	"""Expand `*` to public columns and author fields; exclude child tables."""
-	standard = sorted(STANDARD_PUBLIC_FIELDS - {"doctype"})
-	return standard + sorted(PUBLIC_FIELDS[doctype]) + sorted(AUTHOR_FIELDS[doctype])
+	return (
+		sorted(STANDARD_PUBLIC_FIELDS - {"doctype"})
+		+ sorted(PUBLIC_FIELDS[doctype])
+		+ sorted(AUTHOR_FIELDS[doctype])
+	)
 
 
 def for_viewer(doctype, row):
-	"""Apply the session user's field and identity policy."""
 	return rows_for_viewer(doctype, [row])[0]
 
 
 def rows_for_viewer(doctype, rows):
-	"""Apply the session user's policy to a batch."""
 	if not gameplan.is_anonymous():
 		from gameplan.guest_payload import for_guest
 
@@ -195,9 +170,8 @@ def rows_for_viewer(doctype, rows):
 
 
 def public_rows(doctype, rows):
-	"""Remove non-public fields, resolving profile handles and file URLs in batches."""
 	if doctype not in PUBLIC_FIELDS:
-		frappe.throw(f"{doctype} is not readable without signing in", frappe.PermissionError)
+		refuse(f"{doctype} is not readable without signing in")
 	user_ids = set()
 	for row in rows:
 		collect_user_ids(doctype, row, user_ids)
@@ -207,7 +181,6 @@ def public_rows(doctype, rows):
 
 
 def public_row(doctype, row, handles, files=None):
-	"""Clean one row; `files` maps its attached private URLs to the public route."""
 	files = files or {}
 	cleaned = frappe._dict()
 	for key, value in row.items():
@@ -222,9 +195,11 @@ def public_row(doctype, row, handles, files=None):
 			cleaned[key] = replace_user_ids_in_html(value, handles, files)
 		elif key in FILE_FIELDS.get(doctype, ()):
 			cleaned[key] = files.get(value, value)
-		elif key in STANDARD_PUBLIC_FIELDS or key in PUBLIC_FIELDS[doctype]:
-			cleaned[key] = value
-		elif key in COMPUTED_FIELDS.get(doctype, ()):
+		elif (
+			key in STANDARD_PUBLIC_FIELDS
+			or key in PUBLIC_FIELDS[doctype]
+			or key in COMPUTED_FIELDS.get(doctype, ())
+		):
 			cleaned[key] = value
 	if doctype == "GP Comment" and cleaned.get("deleted_at"):
 		cleaned.content = None
@@ -235,7 +210,7 @@ def public_child_rows(child_doctype, rows):
 	keep = PUBLIC_CHILD_FIELDS.get(child_doctype)
 	if not keep or not rows:
 		return []
-	return [frappe._dict({key: value for key, value in dict(row).items() if key in keep}) for row in rows]
+	return [frappe._dict({k: v for k, v in dict(row).items() if k in keep}) for row in rows]
 
 
 def collect_user_ids(doctype, row, user_ids):
@@ -258,10 +233,6 @@ def user_ids_in_html(html):
 
 
 def replace_user_ids_in_html(html, handles, files=None):
-	"""Replace account IDs and attached file URLs in attributes, preserving authored text.
-
-	Unknown account IDs become empty strings. Unmapped file URLs retain Frappe permissions.
-	"""
 	if not html or not isinstance(html, str) or "=" not in html:
 		return html
 	files = files or {}
@@ -278,7 +249,6 @@ def replace_user_ids_in_html(html, handles, files=None):
 
 
 def handles_for(user_ids) -> dict:
-	"""Resolve existing profile handles in one query; omit accounts without profiles."""
 	user_ids = [user for user in user_ids if user]
 	if not user_ids:
 		return {}
@@ -288,19 +258,12 @@ def handles_for(user_ids) -> dict:
 	return {profile.user: profile.name for profile in profiles}
 
 
-# What an anonymous visitor may ask a list endpoint for. Plain field names only: no
-# aliases, functions, table-qualified names or child-table paths, each of which would let
-# a request name a column this module never sees.
-IDENTIFIER = re.compile(r"^[a-z_][a-z0-9_]*$")
-ORDER_TERM = re.compile(r"^\s*([a-z_][a-z0-9_]*)(?:\s+(asc|desc))?\s*$", re.IGNORECASE)
-
-
 def refuse(message):
 	frappe.throw(message, frappe.PermissionError)
 
 
 def public_list_fields(doctype, fields) -> list:
-	"""Allow plain public columns and frappe-ui child-table requests; clean rows afterwards."""
+	"""Allow plain public columns and child-table requests only; rows are cleaned afterwards."""
 	if doctype not in PUBLIC_FIELDS:
 		refuse(f"{doctype} is not readable without signing in")
 	fields = frappe.parse_json(fields)
@@ -315,24 +278,20 @@ def public_list_fields(doctype, fields) -> list:
 			selected += public_fieldnames(doctype)
 		elif isinstance(field, str) and IDENTIFIER.match(field) and is_public_field(doctype, field):
 			selected.append(field)
-		elif isinstance(field, dict) and len(field) == 1 and is_public_table_request(doctype, field):
+		elif (
+			isinstance(field, dict)
+			and len(field) == 1
+			and (item := next(iter(field.items())))[0] in TABLE_FIELDS[doctype]
+			and isinstance(item[1], list)
+			and all(isinstance(name, str) and IDENTIFIER.match(name) for name in item[1])
+		):
 			selected.append(field)
 		else:
 			refuse(f"{field!r} of {doctype} is not readable without signing in")
 	return selected
 
 
-def is_public_table_request(doctype, field) -> bool:
-	table, child_fields = next(iter(field.items()))
-	return (
-		table in TABLE_FIELDS[doctype]
-		and isinstance(child_fields, list)
-		and all(isinstance(name, str) and IDENTIFIER.match(name) for name in child_fields)
-	)
-
-
 def check_public_filters(doctype, filters):
-	"""Refuse cross-doctype, private-field and author filters."""
 	filters = frappe.parse_json(filters)
 	if not filters:
 		return
@@ -343,13 +302,11 @@ def check_public_filters(doctype, filters):
 	for condition in conditions:
 		if condition.doctype != doctype:
 			refuse("Filters on another doctype are not allowed without signing in")
-		fieldname = condition.fieldname
-		if not (isinstance(fieldname, str) and is_filterable_field(doctype, fieldname)):
-			refuse(f"Filtering {doctype} by {fieldname!r} is not allowed without signing in")
+		if not (isinstance(condition.fieldname, str) and is_filterable_field(doctype, condition.fieldname)):
+			refuse(f"Filtering {doctype} by {condition.fieldname!r} is not allowed without signing in")
 
 
 def check_public_order_by(doctype, order_by):
-	"""Sort only by public, non-author fields; author ordering leaks account identities."""
 	if not order_by:
 		return
 	for term in str(order_by).split(","):
@@ -358,54 +315,28 @@ def check_public_order_by(doctype, order_by):
 			refuse(f"Sorting {doctype} by {term.strip()!r} is not allowed without signing in")
 
 
-# How many profiles one get_public_user_info call may ask for.
-MAX_PUBLIC_PROFILES = 100
-
-
 def public_profiles(handles) -> list[dict]:
-	"""Return enabled public authors' names and avatars, excluding the member directory.
-
-	The site switch must be on; discussion authors, closers and pinners qualify.
-	"""
 	from gameplan.public_access import public_access_enabled
 
 	handles = [handle for handle in (handles or []) if isinstance(handle, str) and handle]
 	if not handles or not public_access_enabled():
 		return []
+	profile_fields = ("full_name", "image", "image_background_color", "is_image_background_removed")
 	profiles = frappe.get_all(
 		"GP User Profile",
 		filters={"name": ["in", handles[:MAX_PUBLIC_PROFILES]], "enabled": 1},
-		fields=[
-			"name",
-			"user",
-			"full_name",
-			"image",
-			"image_background_color",
-			"is_image_background_removed",
-		],
+		fields=["name", "user", *profile_fields],
 		limit=0,
 	)
 	authors = public_authors([profile.user for profile in profiles])
 	return [
-		{
-			"handle": profile.name,
-			"full_name": profile.full_name,
-			"image": profile.image,
-			"image_background_color": profile.image_background_color,
-			"is_image_background_removed": profile.is_image_background_removed,
-		}
+		{"handle": profile.name, **{field: profile[field] for field in profile_fields}}
 		for profile in profiles
 		if profile.user in authors
 	]
 
 
 def is_public_only_guest(user) -> bool:
-	"""A guest who reaches Gameplan only through public Spaces: signed up, never invited.
-
-	They see the people whose posts they can read, and activity counted in public Spaces.
-	"""
-	import gameplan
-
 	return gameplan.is_guest(user) and not frappe.db.exists("GP Guest Access", {"user": user})
 
 
@@ -424,20 +355,14 @@ def public_discussions_query():
 
 
 def public_authors(users) -> set:
-	"""Find accounts credited on public discussions, comments or polls in three queries."""
 	if not users:
 		return set()
-	Project = frappe.qb.DocType("GP Project")
-	Discussion = frappe.qb.DocType("GP Discussion")
-	Comment = frappe.qb.DocType("GP Comment")
-	Poll = frappe.qb.DocType("GP Poll")
-
-	public_spaces = frappe.qb.from_(Project).select(Project.name).where(Project.is_anonymous_readable == 1)
-	public_discussions = (
-		frappe.qb.from_(Discussion).select(Discussion.name).where(Discussion.project.isin(public_spaces))
+	Discussion, Comment, Poll = (
+		frappe.qb.DocType("GP Discussion"),
+		frappe.qb.DocType("GP Comment"),
+		frappe.qb.DocType("GP Poll"),
 	)
-
-	found = set()
+	public_spaces, public_discussions = public_spaces_query(), public_discussions_query()
 	columns = (Discussion.owner, Discussion.last_post_by, Discussion.closed_by, Discussion.pinned_by)
 	rows = (
 		frappe.qb.from_(Discussion)
@@ -446,7 +371,7 @@ def public_authors(users) -> set:
 		.where(Discussion.project.isin(public_spaces))
 		.where(Criterion.any(column.isin(users) for column in columns))
 	).run()
-	found.update(user for row in rows for user in row if user in users)
+	found = {user for row in rows for user in row if user in users}
 	for table, parent in (
 		(
 			Comment,
@@ -465,27 +390,33 @@ def public_authors(users) -> set:
 
 
 def public_file_url(file_name) -> str:
-	"""Serve a private File through the document permission check in gameplan.api.public_file."""
 	return f"/api/method/gameplan.api.public_file?fid={quote(str(file_name))}"
 
 
 def public_file_urls(doctype, rows) -> dict:
-	"""Map private URLs only to Files attached to the same row.
-
-	Match `?fid=` by File name and URL; otherwise match by row and URL.
-	"""
+	"""Map private URLs only to Files attached to the same row."""
 	from gameplan.utils import file_reference_from_url
 
 	references = {}
 	for row in rows:
 		if row.get("name") is None:
 			continue
-		for value in file_values(doctype, row):
-			if PRIVATE_FILES_PREFIX not in value:
+		row_name = str(row.get("name"))
+		for key, value in row.items():
+			if not isinstance(value, str):
 				continue
-			reference = file_reference_from_url(unescape(value))
-			if reference and reference.file_url.startswith(PRIVATE_FILES_PREFIX):
-				references.setdefault(str(row.get("name")), {})[value] = reference
+			if key in RICH_TEXT_FIELDS and key in PUBLIC_FIELDS[doctype]:
+				values = (attribute for _, _, attribute in ATTRIBUTE.findall(value))
+			elif key in FILE_FIELDS.get(doctype, ()):
+				values = (value,)
+			else:
+				continue
+			for item in values:
+				if PRIVATE_FILES_PREFIX not in item:
+					continue
+				reference = file_reference_from_url(unescape(item))
+				if reference and reference.file_url.startswith(PRIVATE_FILES_PREFIX):
+					references.setdefault(row_name, {})[item] = reference
 	if not references:
 		return {}
 
@@ -513,13 +444,3 @@ def public_file_urls(doctype, rows) -> dict:
 			if file_name:
 				urls.setdefault(row_name, {})[value] = public_file_url(file_name)
 	return urls
-
-
-def file_values(doctype, row):
-	for key, value in row.items():
-		if not isinstance(value, str):
-			continue
-		if key in RICH_TEXT_FIELDS and key in PUBLIC_FIELDS[doctype]:
-			yield from (attribute for _, _, attribute in ATTRIBUTE.findall(value))
-		elif key in FILE_FIELDS.get(doctype, ()):
-			yield value

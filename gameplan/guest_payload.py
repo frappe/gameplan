@@ -28,57 +28,48 @@ def for_guest(payload):
 		return payload
 	user_ids = set()
 
-	def collect(value, field=None):
+	def walk(value, field=None, handles=None):
 		if isinstance(value, dict):
-			for key, item in value.items():
-				if key in DEBUG_FIELDS:
-					continue
-				collect(key)
-				collect(item, key)
-		elif isinstance(value, list | tuple):
-			for item in value:
-				collect(item, field)
-		elif isinstance(value, str):
-			if field == "option":
-				# Poll choices are authored text, not account identifiers.
-				return
-			if field in AUTHORED_FIELDS:
-				user_ids.update(user_ids_in_html(value))
-			elif field in ERROR_TEXT_FIELDS:
-				user_ids.update(ACCOUNT_EMAIL.findall(value))
-			elif looks_like_user_id(value):
-				user_ids.add(value)
-
-	collect(payload)
-	handles = handles_for(user_ids - {frappe.session.user})
-	handles[frappe.session.user] = frappe.session.user
-
-	def clean(value, field=None):
-		if isinstance(value, dict):
-			return frappe._dict(
-				{clean(key): clean(item, key) for key, item in value.items() if key not in DEBUG_FIELDS}
-			)
+			items = ((k, v) for k, v in value.items() if k not in DEBUG_FIELDS)
+			if handles is None:
+				for k, v in items:
+					walk(k)
+					walk(v, k)
+				return None
+			return frappe._dict({walk(k, handles=handles): walk(v, k, handles) for k, v in items})
 		if isinstance(value, list | tuple):
-			return [clean(item, field) for item in value]
-		if isinstance(value, str):
-			if field == "option":
-				return value
+			if handles is None:
+				for item in value:
+					walk(item, field)
+				return None
+			return [walk(item, field, handles) for item in value]
+		if isinstance(value, str) and field != "option":
 			if field in AUTHORED_FIELDS:
-				return replace_user_ids_in_html(value, handles)
+				return (
+					replace_user_ids_in_html(value, handles)
+					if handles is not None
+					else user_ids.update(user_ids_in_html(value))
+				)
+			if handles is None:
+				if field in ERROR_TEXT_FIELDS:
+					user_ids.update(ACCOUNT_EMAIL.findall(value))
+				elif looks_like_user_id(value):
+					user_ids.add(value)
+				return None
 			if looks_like_user_id(value):
 				return handles.get(value, "")
 			if field in ERROR_TEXT_FIELDS:
 				return ACCOUNT_EMAIL.sub(lambda match: handles.get(match.group(), ""), value)
 		return value
 
-	return clean(payload)
+	walk(payload)
+	handles = handles_for(user_ids - {frappe.session.user})
+	handles[frappe.session.user] = frappe.session.user
+	return walk(payload, handles=handles)
 
 
 def hide_guest_identity_data(response, request=None):
-	"""Clean Gameplan's JSON responses for Guests, including generic REST reads of Gameplan doctypes.
-
-	Other apps on the site and file downloads are left as they are.
-	"""
+	"""Clean Gameplan JSON responses for Guests; leave other apps and downloads untouched."""
 	if (
 		not gameplan.is_guest()
 		or not response.is_json
@@ -88,24 +79,16 @@ def hide_guest_identity_data(response, request=None):
 	):
 		return
 	try:
-		payload = response.get_json()
-		response.set_data(frappe.as_json(for_guest(payload)))
+		response.set_data(frappe.as_json(for_guest(response.get_json())))
 	except Exception:
-		# Frappe logs hook errors and continues: never leave the uncleaned body in place.
+		# Never leave an uncleaned body in place if cleaning fails.
 		response.status_code = 500
 		response.set_data(frappe.as_json({"message": "Unable to load account-safe data."}))
 		frappe.log_error(title="Gameplan Guest payload")
 
 
 def is_gameplan_request(request) -> bool:
-	"""Whether a Guest's API response must be cleaned: anything except a request that is
-	plainly another app's.
-
-	Another app's request calls that app's own method, or names only doctypes outside
-	Gameplan (another account's User document included). Everything else counts as
-	Gameplan's, including a Frappe method whose request names no doctype, so a request
-	shape not recognised here fails closed.
-	"""
+	"""Fail closed: clean every Guest API response except requests plainly for another app."""
 	from gameplan.public_access import api_route
 
 	route = api_route(request)
@@ -113,32 +96,21 @@ def is_gameplan_request(request) -> bool:
 		return False
 	_endpoint, arguments = route
 	method = frappe.override_whitelisted_method(arguments.get("method") or "")
-	if "." in method:
-		# A dotted path names its app. Bare names (run_doc_method, a document method in a
-		# v2 route) are Frappe's and decided by the doctype below.
-		app = method.split(".")[0]
-		if app == "gameplan":
-			return True
-		if app != "frappe":
-			return False
-	doctypes = requested_doctypes(arguments, frappe.local.form_dict or {})
+	if "." in method and (app := method.split(".")[0]) != "frappe":
+		return app == "gameplan"
+	form = frappe.local.form_dict or {}
+	doctypes = requested_doctypes(arguments, form)
 	if not doctypes:
 		return True
-	# Any spelling: the database matches table names without case.
 	gameplan_doctypes = {
 		name.casefold() for name in frappe.get_all("DocType", filters={"module": "Gameplan"}, pluck="name")
 	}
 	if any(key in gameplan_doctypes for key in doctypes):
 		return True
-	# Gameplan's UI also reads the signed-in person's own User document.
-	form = frappe.local.form_dict or {}
 	return "user" in doctypes and (arguments.get("name") or form.get("name")) == frappe.session.user
 
 
 def requested_doctypes(arguments, form):
-	"""The doctypes a request names, casefolded: in its route, its form, the documents it
-	sends (`doc`, `docs` or `document`, as JSON or parsed, one or a list), or the report it
-	runs."""
 	names = [arguments.get("doctype"), form.get("doctype"), form.get("dt")]
 	if isinstance(report := form.get("report_name"), str) and report:
 		names.append(frappe.db.get_value("Report", report, "ref_doctype"))
@@ -156,7 +128,6 @@ def requested_doctypes(arguments, form):
 
 
 def users_for_handles(identities):
-	"""Resolve submitted mentions in one query; existing account IDs still work."""
 	handles = [
 		identity
 		for identity in identities
