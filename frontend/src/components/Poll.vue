@@ -184,6 +184,7 @@
     <PollEndDialog
       v-model="showEndTime"
       :initial="_poll.stopped_at"
+      :required="Boolean(_poll.anonymous)"
       :loading="pollResource.scheduleEnd.loading || pollResource.unscheduleEnd.loading"
       :submit-error="endTimeError"
       @schedule="setEndTime"
