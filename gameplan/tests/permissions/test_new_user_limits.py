@@ -17,17 +17,11 @@ from gameplan.new_user_limits import (
 )
 from gameplan.permissions import GUEST_CREATABLE_DOCTYPES
 from gameplan.public_access import PUBLIC_ACCESS_CONFIG_KEY
+from gameplan.tests import fixtures as fx
 from gameplan.tests.base import GameplanTestCase
-from gameplan.tests.fixtures import (
-	create_comment,
-	create_community,
-	create_discussion,
-	create_space,
-	grant_guest_access,
-)
 from gameplan.visibility import VISIBILITY_GENERAL, VISIBILITY_PUBLIC
 
-IMAGE = '<img src="/files/a.png">'
+IMG = '<img src="/files/a.png">'
 EMOJI = '<img data-emoji="" src="/files/party.png" alt="party">'
 LINK = '<a href="https://example.org/{n}">link</a>'
 FILE = '<a href="/private/files/report.pdf">report.pdf</a>'
@@ -39,27 +33,18 @@ class TestNewUserLimits(GameplanTestCase):
 	def setUp(self):
 		super().setUp()
 		self.enterContext(patch.dict(frappe.conf, {PUBLIC_ACCESS_CONFIG_KEY: 1}))
-		community = create_community("Limits Community", visibility=VISIBILITY_GENERAL)
-		self.public_space = create_space("Limits Public", community, visibility=VISIBILITY_PUBLIC)
-		self.invited_space = create_space("Limits Invited", community, visibility=VISIBILITY_PUBLIC)
-		grant_guest_access(self.guest, self.invited_space)
-		self.thread = create_discussion("Limits Thread", self.public_space, owner=self.member)
-		self.account_age(hours=1)
+		comm = fx.create_community("Limits Community", visibility=VISIBILITY_GENERAL)
+		self.public_space = fx.create_space("Limits Public", comm, visibility=VISIBILITY_PUBLIC)
+		self.invited_space = fx.create_space("Limits Invited", comm, visibility=VISIBILITY_PUBLIC)
+		fx.grant_guest_access(self.guest, self.invited_space)
+		self.thread = fx.create_discussion("Limits Thread", self.public_space, owner=self.member)
+		self.age("User", self.guest.name, 1)
 
-	def account_age(self, hours):
+	def age(self, dt, name, hours):
 		frappe.db.set_value(
-			"User",
-			self.guest.name,
-			"creation",
-			now_datetime() - timedelta(hours=hours),
-			update_modified=False,
+			dt, name, "creation", now_datetime() - timedelta(hours=hours), update_modified=False
 		)
-
-	def age_doc(self, doc, hours):
-		frappe.db.set_value(
-			doc.doctype, doc.name, "creation", now_datetime() - timedelta(hours=hours), update_modified=False
-		)
-		return frappe.get_doc(doc.doctype, doc.name)
+		return frappe.get_doc(dt, name)
 
 	def post(self, content="<p>Hello</p>", *, space=None, user=None):
 		with self.as_user(user or self.guest.name):
@@ -70,8 +55,8 @@ class TestNewUserLimits(GameplanTestCase):
 				content=content,
 			).insert()
 
-	def reply(self, content="<p>Hi</p>", *, user=None):
-		with self.as_user(user or self.guest.name):
+	def reply(self, content="<p>Hi</p>"):
+		with self.as_user(self.guest.name):
 			return frappe.get_doc(
 				doctype="GP Comment",
 				reference_doctype="GP Discussion",
@@ -91,22 +76,18 @@ class TestNewUserLimits(GameplanTestCase):
 	def test_first_day_caps_counters_backfill_and_24h_lift(self):
 		from gameplan.gameplan.doctype.gp_user_profile.patches.backfill_first_day_post_counts import execute
 
-		# Refused post does not spend allowance; guest cannot reset or delete profile counters.
 		with self.assertRaises(NewUserLimitError):
-			self.post(IMAGE * 2)
+			self.post(IMG * 2)
 		first = self.post()
 		profile = frappe.get_doc("GP User Profile", {"user": self.guest.name})
 		with self.as_user(self.guest.name):
 			with self.assertRaises(frappe.PermissionError):
 				frappe.delete_doc("GP User Profile", profile.name)
 			with self.assertRaises(frappe.PermissionError):
-				profile.first_day_discussions = 0
-				profile.save()
+				profile.update({"first_day_discussions": 0}).save()
 		self.assertEqual(frappe.db.get_value("GP User Profile", profile.name, "first_day_discussions"), 1)
 
-		# Backfill recomputes counts and preserves high-water mark after deletion.
-		second = self.post()
-		r1, p1 = self.reply(), self.poll()
+		second, r1, p1 = self.post(), self.reply(), self.poll()
 		frappe.db.set_value(
 			"GP User Profile", profile.name, {"first_day_discussions": 0, "first_day_replies": 0}
 		)
@@ -123,15 +104,13 @@ class TestNewUserLimits(GameplanTestCase):
 			(2, 2),
 		)
 
-		# Remaining discussion/reply/poll caps survive deletions and lift after 24h.
 		with self.as_user(self.guest.name):
-			frappe.delete_doc(second.doctype, second.name)
-			for item in (r1, p1):
+			for item in (second, r1, p1):
 				frappe.delete_doc(item.doctype, item.name)
 		for _ in range(MAX_DISCUSSIONS_IN_FIRST_DAY - 2):
-			post = self.post()
+			p = self.post()
 			with self.as_user(self.guest.name):
-				frappe.delete_doc(post.doctype, post.name)
+				frappe.delete_doc(p.doctype, p.name)
 		with self.assertRaises(NewUserLimitError):
 			self.post()
 		for i in range(MAX_REPLIES_IN_FIRST_DAY - 2):
@@ -141,18 +120,19 @@ class TestNewUserLimits(GameplanTestCase):
 		for fn in (self.reply, self.poll):
 			with self.assertRaises(NewUserLimitError):
 				fn()
-
-		self.account_age(hours=25)
+		self.age("User", self.guest.name, 25)
 		for _ in range(MAX_DISCUSSIONS_IN_FIRST_DAY + 1):
 			self.post()
 
 	def test_per_post_limits_edit_window_exemptions_and_hooks(self):
-		# Allowed boundary payloads, blocked per-post payloads, and edit checks.
-		self.reply(IMAGE + EMOJI + EMOJI)
-		self.reply(LINK.format(n=1) + LINK.format(n=2))
-		self.reply(MENTION.format(n=1) + MENTION.format(n=2))
+		for ok in (
+			IMG + EMOJI * 2,
+			LINK.format(n=1) + LINK.format(n=2),
+			MENTION.format(n=1) + MENTION.format(n=2),
+		):
+			self.reply(ok)
 		for bad in (
-			IMAGE * 2,
+			IMG * 2,
 			LINK.format(n=1) + LINK.format(n=2) + LINK.format(n=3),
 			LINK.format(n=1) + LINK.format(n=2) + '<iframe src="https://www.youtube.com/embed/x"></iframe>',
 			FILE,
@@ -160,21 +140,19 @@ class TestNewUserLimits(GameplanTestCase):
 			MENTION.format(n=1) + MENTION.format(n=2) + MENTION.format(n=3),
 			EVERYONE,
 		):
-			with self.subTest(bad=bad), self.assertRaises(NewUserLimitError):
+			with self.assertRaises(NewUserLimitError):
 				self.reply(bad)
 		with self.assertRaises(NewUserLimitError):
-			self.post(IMAGE * 2)
-		comment = self.age_doc(self.reply(), hours=23)
+			self.post(IMG * 2)
+
+		comment = self.age("GP Comment", self.reply().name, 23)
 		with self.as_user(self.guest.name):
 			with self.assertRaises(NewUserLimitError):
-				comment.content = IMAGE * 2
-				comment.save()
+				comment.update({"content": IMG * 2}).save()
 			comment.reload()
-			comment.content = "<p>Fixed a typo</p>"
-			comment.save()
+			comment.update({"content": "<p>Fixed a typo</p>"}).save()
 
-		# Past 24h: late edits and creation tampering are blocked; reactions, member edits, poll votes work.
-		comment = self.age_doc(comment, hours=25)
+		comment = self.age("GP Comment", comment.name, 25)
 		stored_creation, fresh = comment.creation, str(now_datetime())
 		for changes in (
 			{"content": "<p>Too late</p>"},
@@ -184,17 +162,15 @@ class TestNewUserLimits(GameplanTestCase):
 			with self.as_user(self.guest.name), self.assertRaises(NewUserLimitError):
 				frappe.get_doc("GP Comment", comment.name).update(changes).save()
 		stored = frappe.db.get_value("GP Comment", comment.name, ("creation", "content"), as_dict=True)
-		self.assertEqual(stored.creation, stored_creation)
-		self.assertNotIn("Too late", stored.content)
+		self.assertTrue(stored.creation == stored_creation and "Too late" not in stored.content)
 		with self.as_user(self.guest.name):
 			self.assertEqual(
 				[r.emoji for r in comment.react(operations=[{"emoji": "👍", "operation": "add"}])], ["👍"]
 			)
 		with self.as_user(self.member.name):
 			comment.reload()
-			comment.content = "<p>Edited by a member</p>" + IMAGE * 3
-			comment.save()
-		poll = self.age_doc(self.poll(), hours=25)
+			comment.update({"content": "<p>Edited by a member</p>" + IMG * 3}).save()
+		poll = self.age("GP Poll", self.poll().name, 25)
 		with self.as_user(self.guest.name):
 			with self.assertRaises(NewUserLimitError):
 				poll.options[0].title = "Changed answer"
@@ -204,14 +180,13 @@ class TestNewUserLimits(GameplanTestCase):
 			poll.submit_vote("No")
 			poll.retract_vote()
 
-		# Invited spaces, members, and system fixtures are exempt; hook covers every creatable doctype.
 		for _ in range(MAX_DISCUSSIONS_IN_FIRST_DAY + 1):
-			self.post(IMAGE * 3, space=self.invited_space)
-			self.post(IMAGE * 3 + EVERYONE, user=self.member.name)
-		self.assertTrue(create_comment(self.thread, content=IMAGE * 3, owner=self.guest).name)
+			self.post(IMG * 3, space=self.invited_space)
+			self.post(IMG * 3 + EVERYONE, user=self.member.name)
+		self.assertTrue(fx.create_comment(self.thread, content=IMG * 3, owner=self.guest).name)
 		self.assertEqual(set(POST_FIELDS), GUEST_CREATABLE_DOCTYPES)
-		for doctype in GUEST_CREATABLE_DOCTYPES:
+		for dt in GUEST_CREATABLE_DOCTYPES:
 			self.assertIn(
 				"gameplan.new_user_limits.check_new_user_limits",
-				frappe.get_hooks("doc_events").get(doctype, {}).get("validate", []),
+				frappe.get_hooks("doc_events").get(dt, {}).get("validate", []),
 			)
