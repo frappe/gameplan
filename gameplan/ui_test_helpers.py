@@ -325,26 +325,24 @@ def _search_page():
 
 def _public_space():
 	"""General community with one Public space (Announcements) plus General and Member Access spaces."""
-	member = get_user_by_email(MEMBER)
-	second_member = get_user_by_email(SECOND_MEMBER)
-	community = frappe.get_doc(doctype="GP Team", title="Open Source", visibility=VISIBILITY_GENERAL)
-	community.append("members", {"user": member, "is_admin": 1})
-	community.append("members", {"user": second_member})
-	community.insert(ignore_permissions=True)
+	member, second_member = get_user_by_email(MEMBER), get_user_by_email(SECOND_MEMBER)
+	community = frappe.get_doc(
+		doctype="GP Team",
+		title="Open Source",
+		visibility=VISIBILITY_GENERAL,
+		members=[{"user": member, "is_admin": 1}, {"user": second_member}],
+	).insert(ignore_permissions=True)
 	general = _general_space(community)
 	public_space = _create_space("Announcements", community, visibility=VISIBILITY_PUBLIC)
 	private_space = _create_space(
 		"Core Team", community, visibility=VISIBILITY_MEMBER_ACCESS, members=[MEMBER]
 	)
-
+	mention = (
+		f'<span data-type="mention" data-id="{second_member}" data-label="Second Member">'
+		"@Second Member</span>"
+	)
 	discussion = _create_discussion(
-		"Welcome to Open Source",
-		public_space.name,
-		content=(
-			"<p>Welcome! Ask "
-			f'<span data-type="mention" data-id="{second_member}" data-label="Second Member">'
-			"@Second Member</span> anything.</p>"
-		),
+		"Welcome to Open Source", public_space.name, content=f"<p>Welcome! Ask {mention} anything.</p>"
 	)
 	with _as_user(second_member):
 		comment = frappe.get_doc(
@@ -355,7 +353,6 @@ def _public_space():
 		).insert(ignore_permissions=True)
 	with _as_user(member):
 		comment.react(operations=[{"emoji": "🎉", "operation": "add"}])
-	with _as_user(member):
 		poll = frappe.get_doc(
 			doctype="GP Poll",
 			title="Ship it this week?",
@@ -364,7 +361,6 @@ def _public_space():
 		).insert(ignore_permissions=True)
 	with _as_user(second_member):
 		frappe.get_doc("GP Poll", poll.name).submit_vote("Yes")
-
 	hidden_discussion = _create_discussion("Members-only thread", general)
 	_create_discussion("Core team thread", private_space.name)
 	return {

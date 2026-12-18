@@ -46,9 +46,8 @@ def load_font(path, size):
 
 
 def font(weight, size):
-	return load_font(
-		frappe.get_app_path("frappe", "public", "css", "fonts", "inter", f"Inter-{weight}.woff2"), size
-	)
+	path = frappe.get_app_path("frappe", "public", "css", "fonts", "inter", f"Inter-{weight}.woff2")
+	return load_font(path, size)
 
 
 @lru_cache(maxsize=4096)
@@ -62,13 +61,8 @@ def supports(face, character):
 @lru_cache(maxsize=128)
 def fallback_font(codepoints, size):
 	try:
-		match = subprocess.run(
-			["fc-match", "-f", "%{file}", ":charset=" + " ".join(f"{code:x}" for code in codepoints)],
-			capture_output=True,
-			text=True,
-			timeout=2,
-			check=True,
-		)
+		cmd = ["fc-match", "-f", "%{file}", ":charset=" + " ".join(f"{c:x}" for c in codepoints)]
+		match = subprocess.run(cmd, capture_output=True, text=True, timeout=2, check=True)
 		return load_font(match.stdout.strip(), size)
 	except (OSError, ValueError, subprocess.SubprocessError):
 		return None
@@ -76,10 +70,10 @@ def fallback_font(codepoints, size):
 
 def text_font(text, weight, size):
 	face = font(weight, size)
-	if missing := tuple(sorted({ord(char) for char in text if not supports(face, char)})):
-		if (fallback := fallback_font(missing, size)) and all(supports(fallback, c) for c in text):
-			face = fallback
-	return "".join(char if supports(face, char) else "?" for char in text), face
+	if missing := tuple(sorted({ord(c) for c in text if not supports(face, c)})):
+		if (fb := fallback_font(missing, size)) and all(supports(fb, c) for c in text):
+			face = fb
+	return "".join(c if supports(face, c) else "?" for c in text), face
 
 
 def lines(draw, text, face, width, limit):
@@ -96,12 +90,12 @@ def lines(draw, text, face, width, limit):
 			word = word[cut:]
 		if len(result) >= limit:
 			break
-		candidate = f"{line} {word}".strip()
-		if line and draw.textlength(candidate, font=face) > width:
+		cand = f"{line} {word}".strip()
+		if line and draw.textlength(cand, font=face) > width:
 			result.append(line)
 			line = word
 		else:
-			line = candidate
+			line = cand
 	if line and len(result) < limit:
 		result.append(line)
 	if len(result) >= limit and " ".join(result) != " ".join(words):
@@ -115,29 +109,26 @@ def lines(draw, text, face, width, limit):
 def render_card(title, description, place, author, replies):
 	img = Image.new("RGB", (1200, 630), "#faf9f6")
 	draw = ImageDraw.Draw(img)
-	logo = Image.open(frappe.get_app_path("gameplan", "public", "gameplan_logo_256.png")).convert("RGBA")
-	logo = logo.resize((52, 52), Image.Resampling.LANCZOS)
+	logo_path = frappe.get_app_path("gameplan", "public", "gameplan_logo_256.png")
+	logo = Image.open(logo_path).convert("RGBA").resize((52, 52), Image.Resampling.LANCZOS)
 	img.paste(logo, (72, 57), logo)
 	draw.text((140, 61), "Gameplan", font=font("SemiBold", 35), fill="#242424")
-	place, place_font = text_font(place, "SemiBold", 22)
-	for text in lines(draw, place, place_font, 1056, 1):
-		draw.text((72, 163), text, font=place_font, fill="#616161")
-	y = 215
-	title, title_font = text_font(title, "SemiBold", 62)
-	for line in lines(draw, title, title_font, 1040, 3):
-		draw.text((72, y), line, font=title_font, fill="#171717")
-		y += 76
-	description, description_font = text_font(description, "Regular", 27)
-	for line in lines(draw, description, description_font, 1030, 1 if y >= 430 else 2):
-		draw.text((74, y + 18), line, font=description_font, fill="#646464")
-		y += 37
+
+	def draw_block(text, weight, size, x, y, width, max_lines, fill, step=0):
+		clean, face = text_font(text, weight, size)
+		for line in lines(draw, clean, face, width, max_lines):
+			draw.text((x, y), line, font=face, fill=fill)
+			y += step
+		return y
+
+	draw_block(place, "SemiBold", 22, 72, 163, 1056, 1, "#616161")
+	y = draw_block(title, "SemiBold", 62, 72, 215, 1040, 3, "#171717", 76)
+	draw_block(description, "Regular", 27, 74, y + 18, 1030, 1 if y >= 430 else 2, "#646464", 37)
 	draw.line((72, 516, 1128, 516), fill="#e6e3dd", width=2)
 	footer = "  ·  ".join(
 		[*([author] if author else []), f"{replies} {'reply' if replies == 1 else 'replies'}"]
 	)
-	footer, footer_font = text_font(footer, "Medium", 25)
-	for text in lines(draw, footer, footer_font, 1056, 1):
-		draw.text((72, 548), text, font=footer_font, fill="#616161")
+	draw_block(footer, "Medium", 25, 72, 548, 1056, 1, "#616161")
 	output = io.BytesIO()
 	img.save(output, format="PNG", optimize=True)
 	return output.getvalue()

@@ -13,12 +13,9 @@ from frappe.utils import get_datetime, get_url
 from gameplan.public_access import public_access_enabled
 from gameplan.public_seo import community_path, discussion_path, page_number, public_viewer, space_path
 
-no_cache = 1
-sitemap = 0
-SITEMAP_SIZE = 1000
-SITEMAP_PATH = "/gameplan_sitemap.xml"
+no_cache, sitemap, SITEMAP_SIZE, SITEMAP_PATH = 1, 0, 1000, "/gameplan_sitemap.xml"
 SECTIONS = {
-	"communities": ("GP Team", ["name", "modified"], lambda row: community_path(row.name)),
+	"communities": ("GP Team", ["name", "modified"], lambda r: community_path(r.name)),
 	"spaces": ("GP Project", ["name", "modified", "team"], space_path),
 	"discussions": (
 		"GP Discussion",
@@ -37,30 +34,24 @@ def get_context(context):
 	with public_viewer():
 		section = frappe.form_dict.get("section")
 		if not section:
-			for name, (doctype, _, _) in SECTIONS.items():
-				table = frappe.qb.DocType(doctype)
-				count = (
-					frappe.qb.get_query(
-						doctype, fields=[Count(table.name).as_("total")], ignore_permissions=False
-					)
+			for name, (dt, _, _) in SECTIONS.items():
+				t = frappe.qb.DocType(dt)
+				n = (
+					frappe.qb.get_query(dt, fields=[Count(t.name).as_("n")], ignore_permissions=False)
 					.run(as_dict=True)[0]
-					.total
+					.n
 				)
-				context.sitemaps.extend(
-					get_url(f"{SITEMAP_PATH}?{urlencode({'section': name, 'page': page})}")
-					for page in range(1, math.ceil(count / SITEMAP_SIZE) + 1)
-				)
+				context.sitemaps += [
+					get_url(f"{SITEMAP_PATH}?{urlencode({'section': name, 'page': p})}")
+					for p in range(1, math.ceil(n / SITEMAP_SIZE) + 1)
+				]
 			return context
 		if section not in SECTIONS:
 			frappe.throw("Page not found", frappe.DoesNotExistError)
 		page = page_number(frappe.form_dict.get("page"))
-		doctype, fields, path_for = SECTIONS[section]
+		dt, fields, path_for = SECTIONS[section]
 		rows = frappe.get_list(
-			doctype,
-			fields=fields,
-			order_by="name asc",
-			start=(page - 1) * SITEMAP_SIZE,
-			page_length=SITEMAP_SIZE,
+			dt, fields=fields, order_by="name asc", start=(page - 1) * SITEMAP_SIZE, page_length=SITEMAP_SIZE
 		)
 		if not rows:
 			if page > 1:
@@ -68,47 +59,42 @@ def get_context(context):
 			return context
 		modified = {}
 		if section == "discussions":
-			teams = {
-				str(name): team
-				for name, team in frappe.get_all(
-					"GP Project",
-					filters={"name": ["in", [row.project for row in rows]]},
-					fields=["name", "team"],
-					as_list=True,
-				)
-			}
-			for row in rows:
-				row.team = teams[str(row.project)]
+			projs = frappe.get_all(
+				"GP Project",
+				filters={"name": ["in", [r.project for r in rows]]},
+				fields=["name", "team"],
+				as_list=True,
+			)
+			teams = {str(n): team for n, team in projs}
+			for r in rows:
+				r.team = teams[str(r.project)]
 			modified = discussion_updates(rows)
 		context.links = [
 			frappe._dict(
-				loc=get_url(path_for(row)),
-				lastmod=max(
-					get_datetime(row.modified), modified.get(str(row.name), get_datetime(row.modified))
-				)
+				loc=get_url(path_for(r)),
+				lastmod=max(get_datetime(r.modified), modified.get(str(r.name), get_datetime(r.modified)))
 				.date()
 				.isoformat(),
 			)
-			for row in rows
+			for r in rows
 		]
 	return context
 
 
 def discussion_updates(rows):
 	updates = {
-		str(row.name): max(get_datetime(row.modified), get_datetime(row.last_post_at or row.modified))
-		for row in rows
+		str(r.name): max(get_datetime(r.modified), get_datetime(r.last_post_at or r.modified)) for r in rows
 	}
-	for doctype, parent in (("GP Comment", "reference_name"), ("GP Poll", "discussion")):
-		table = frappe.qb.DocType(doctype)
-		query = (
-			frappe.qb.from_(table)
-			.select(table[parent], Max(table.modified).as_("changed"))
-			.where(table[parent].isin(list(updates)))
-			.groupby(table[parent])
+	for dt, parent in (("GP Comment", "reference_name"), ("GP Poll", "discussion")):
+		t = frappe.qb.DocType(dt)
+		q = (
+			frappe.qb.from_(t)
+			.select(t[parent], Max(t.modified).as_("changed"))
+			.where(t[parent].isin(list(updates)))
+			.groupby(t[parent])
 		)
-		if doctype == "GP Comment":
-			query = query.where(table.reference_doctype == "GP Discussion")
-		for row in query.run(as_dict=True):
-			updates[str(row[parent])] = max(updates[str(row[parent])], get_datetime(row.changed))
+		if dt == "GP Comment":
+			q = q.where(t.reference_doctype == "GP Discussion")
+		for r in q.run(as_dict=True):
+			updates[str(r[parent])] = max(updates[str(r[parent])], get_datetime(r.changed))
 	return updates
