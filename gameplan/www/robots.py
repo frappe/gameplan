@@ -21,28 +21,25 @@ def get_context(context):
 		or (frappe.local.conf.robots_txt and frappe.read_file(frappe.local.conf.robots_txt))
 		or ""
 	)
-	return {"robots_txt": "\n\n".join(part for part in (configured.strip(), gameplan_robots_rules()) if part)}
+	return {"robots_txt": "\n\n".join(filter(None, (configured.strip(), gameplan_robots_rules())))}
 
 
 def gameplan_robots_rules() -> str:
 	"""Allow crawling of anonymous-readable spaces and disallow the rest of /g/."""
 	lines = ["# Gameplan: only spaces anyone may read without signing in.", "User-agent: *"]
 	if public_access_enabled():
-		lines.extend(["Allow: /g$", "Allow: /g?", "Allow: /g/?", "Allow: /g/$"])
-		Project = frappe.qb.DocType("GP Project")
-		spaces = (
-			frappe.qb.from_(Project)
-			.select(Project.team, Project.name)
-			.where(Project.is_anonymous_readable == 1)
-			.orderby(Project.team)
-			.orderby(Project.name)
-			.run()
+		lines += ["Allow: /g$", "Allow: /g?", "Allow: /g/?", "Allow: /g/$"]
+		spaces = frappe.get_all(
+			"GP Project",
+			filters={"is_anonymous_readable": 1},
+			fields=["team", "name"],
+			order_by="team asc, name asc",
+			as_list=True,
 		)
 		for team in dict.fromkeys(team for team, _ in spaces):
 			path = community_path(team)
-			lines.extend([f"Allow: {path}$", f"Allow: {path}?"])
+			lines += [f"Allow: {path}$", f"Allow: {path}?"]
 		lines.append(f"Sitemap: {get_url('/gameplan_sitemap.xml')}")
-		for team, name in spaces:
-			lines.append(f"Allow: /g/community/{quote(str(team))}/space/{quote(str(name))}/")
+		lines += [f"Allow: /g/community/{quote(str(t))}/space/{quote(str(n))}/" for t, n in spaces]
 	lines.append("Disallow: /g/")
 	return "\n".join(lines)

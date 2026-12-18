@@ -11,9 +11,8 @@ from frappe.utils import get_system_timezone
 from frappe.utils.telemetry import capture
 
 from gameplan import __version__, is_new_site
-from gameplan.crawlers import is_crawler
 from gameplan.public_access import public_access_enabled
-from gameplan.public_seo import get_public_page
+from gameplan.public_seo import get_public_page, is_crawler
 from gameplan.roles import has_app_access
 
 no_cache = 1

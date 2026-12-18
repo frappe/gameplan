@@ -8,7 +8,7 @@ from unittest.mock import patch
 import frappe
 from PIL import Image
 
-from gameplan import public_sitemap
+from gameplan.www import gameplan_sitemap as public_sitemap
 from gameplan.public_seo import discussion_path, get_public_page, space_path
 from gameplan.share_cards import image as share_image
 from gameplan.share_cards import supports, text_font

@@ -1,4 +1,4 @@
-# Copyright (c) 2026, Frappe Technologies Pvt Ltd and Contributors
+# Copyright (c) 2026, Frappe Technologies Pvt. Ltd. and Contributors
 # See license.txt
 
 """Public HTML uses the same permissions and field cleaning as anonymous API reads."""
@@ -21,9 +21,23 @@ from gameplan.public_payload import public_profiles
 from gameplan.visibility import is_anonymous_eligible_community, is_anonymous_eligible_space
 
 PAGE_SIZE = 50
-COMMUNITY_PATH = r"/g/community/([^/]+)"
-SPACE_PATH = COMMUNITY_PATH + r"/space/([^/]+)"
-DISCUSSION_ROUTE = re.compile(SPACE_PATH + r"/discussion/([^/]+)(?:/([^/]+))?/?$")
+CRAWLER_PATTERN = re.compile(
+	r"googlebot|google-inspectiontool|googleother|adsbot-google|mediapartners-google"
+	r"|bingbot|bingpreview|msnbot|duckduckbot|yandexbot|baiduspider|slurp|applebot|petalbot"
+	r"|facebookexternalhit|facebookcatalog|meta-externalagent|twitterbot|linkedinbot"
+	r"|slackbot|discordbot|telegrambot|whatsapp|skypeuripreview|redditbot|pinterestbot"
+	r"|embedly|quora link preview|vkshare|w3c_validator|ia_archiver|archive\.org_bot"
+	r"|gptbot|chatgpt-user|oai-searchbot|claudebot|claude-user|perplexitybot|ccbot"
+	r"|\bbot\b|bot/|crawl|spider|lighthouse",
+	re.IGNORECASE,
+)
+
+
+def is_crawler(user_agent: str | None = None) -> bool:
+	if user_agent is None:
+		request = getattr(frappe.local, "request", None)
+		user_agent = request.headers.get("User-Agent", "") if request else ""
+	return not user_agent or bool(CRAWLER_PATTERN.search(user_agent))
 
 
 def _q(value):
@@ -31,11 +45,9 @@ def _q(value):
 
 
 def get_public_page():
-	request = getattr(frappe.local, "request", None)
-	if not request:
+	if not (request := getattr(frappe.local, "request", None)):
 		return None
-	path = request.path.rstrip("/")
-	anonymous = frappe.session.user == "Guest"
+	path, anonymous = request.path.rstrip("/"), frappe.session.user == "Guest"
 	if not public_access_enabled():
 		if anonymous and path.startswith("/g/community/"):
 			frappe.throw("Page not found", frappe.DoesNotExistError)
@@ -48,17 +60,18 @@ def get_public_page():
 			return None
 		page = seo.get("page", page)
 		title = f"{seo.title} — Gameplan" + (f" — Page {page}" if page > 1 else "")
+		full_path = page_path(seo.path, page)
 		seo.update(
 			page=page,
-			path=page_path(seo.path, page),
+			path=full_path,
 			heading=seo.title,
 			title=title,
 			description=text_preview(seo.get("description") or title),
 			previous=page_path(seo.base_path, page - 1) if page > 1 else None,
 			next=page_path(seo.base_path, page + 1) if seo.has_next else None,
+			url=get_url(full_path),
+			login="/login?" + urlencode({"redirect-to": full_path}),
 		)
-		seo.url = get_url(seo.path)
-		seo.login = "/login?" + urlencode({"redirect-to": seo.path})
 		if seo.discussion:
 			card_values = [seo.title, seo.description, seo.breadcrumbs, seo.discussion.get("comments_count")]
 			version = hashlib.sha256(frappe.as_json(card_values).encode()).hexdigest()[:16]
@@ -134,28 +147,22 @@ def discussion_path(discussion):
 def resolve_page(path, page, position_replies=True):
 	if path == "/g":
 		return feed_page(None, None, page)
-	if match := re.fullmatch(r"/g/space/[^/]+/discussion/([^/]+)(?:/[^/]+)?", path):
+	if match := re.fullmatch(r"/g(?:/community/[^/]+)?/space/[^/]+/discussion/([^/]+)(?:/[^/]+)?", path):
 		return discussion_page(match[1], page, position_replies)
-	if match := re.fullmatch(r"/g/space/([^/]+)/discussions", path):
-		return feed_page(None, match[1], page)
-	if match := DISCUSSION_ROUTE.fullmatch(path):
-		return discussion_page(match[3], page, position_replies)
-	if match := re.fullmatch(SPACE_PATH + r"/discussions", path):
+	if match := re.fullmatch(r"/g(?:/community/([^/]+))?/space/([^/]+)/discussions", path):
 		return feed_page(match[1], match[2], page)
-	if match := re.fullmatch(COMMUNITY_PATH + r"/discussions", path):
+	if match := re.fullmatch(r"/g/community/([^/]+)/discussions", path):
 		return feed_page(match[1], None, page)
 	return None
 
 
 def read_public_doc(doctype, name):
 	doc = frappe.get_doc(doctype, name)
-	if doctype == "GP Team":
-		allowed = can_view_community("Guest", doc) and is_anonymous_eligible_community(doc)
-	elif doctype == "GP Project":
-		allowed = can_view_space("Guest", doc) and is_anonymous_eligible_space(doc)
-	else:
-		allowed = can_view_content("Guest", doc)
-	if not allowed:
+	checks = {
+		"GP Team": lambda d: can_view_community("Guest", d) and is_anonymous_eligible_community(d),
+		"GP Project": lambda d: can_view_space("Guest", d) and is_anonymous_eligible_space(d),
+	}
+	if not checks.get(doctype, lambda d: can_view_content("Guest", d))(doc):
 		frappe.throw("Page not found", frappe.DoesNotExistError)
 	return doc
 
@@ -168,29 +175,22 @@ def paginated_rows(doctype, fields, filters, order, page, allow_empty=False):
 
 
 def feed_page(community_id, space_id, page):
+	filters, breadcrumbs, spaces = {}, [], []
 	if not community_id and not space_id:
-		filters, title, path, description, breadcrumbs, spaces = (
-			{},
-			"All discussions",
-			"/g",
-			"Public discussions on Gameplan.",
-			[],
-			[],
-		)
+		title, path, description = "All discussions", "/g", "Public discussions on Gameplan."
 	else:
 		space = read_public_doc("GP Project", space_id) if space_id else None
 		community = read_public_doc("GP Team", space.team if space else community_id)
 		breadcrumbs = [frappe._dict(title=community.title, path=community_path(community.name))]
 		if space:
-			filters, title, path, description = (
+			filters, title, path, raw = (
 				{"project": space.name},
 				space.title,
 				space_path(space),
 				space.description,
 			)
-			spaces = []
 		else:
-			filters, title, path, description = (
+			filters, title, path, raw = (
 				{"team": community.name},
 				community.title,
 				community_path(community.name),
@@ -201,7 +201,7 @@ def feed_page(community_id, space_id, page):
 			)
 			for item in spaces:
 				item.path = space_path(item)
-		description = text_preview(description) or f"Discussions in {title}."
+		description = text_preview(raw) or f"Discussions in {title}."
 	rows, has_next = paginated_rows(
 		"GP Discussion",
 		["name", "title", "content", "project", "team", "slug"],
@@ -210,8 +210,7 @@ def feed_page(community_id, space_id, page):
 		page,
 	)
 	for row in rows:
-		row.path = discussion_path(row)
-		row.excerpt = text_preview(row.content)
+		row.path, row.excerpt = discussion_path(row), text_preview(row.content)
 	return page_data(
 		title, path, rows, has_next, description=description, breadcrumbs=breadcrumbs, spaces=spaces
 	)
@@ -287,25 +286,25 @@ def author_names(handles):
 
 def linked_reply_page(discussion, default):
 	comment_filters = {"reference_doctype": "GP Discussion", "reference_name": discussion}
-	for parameter, doctype, filters in (
+	for param, doctype, filters in (
 		("comment", "GP Comment", comment_filters),
 		("poll", "GP Poll", {"discussion": discussion, "opening_post": 0}),
 	):
-		name = frappe.local.request.args.get(parameter)
+		name = frappe.local.request.args.get(param)
 		if not name or name == "first_post":
 			continue
-		fields = ["name", "creation", *(["comment"] if parameter == "poll" else [])]
-		rows = public_list(doctype, fields, {**filters, "name": name}, None, 0, 1)
-		if not rows:
+		fields = ["name", "creation", *(["comment"] if param == "poll" else [])]
+		if not (rows := public_list(doctype, fields, {**filters, "name": name}, None, 0, 1)):
 			continue
 		row = rows[0]
-		if parameter == "poll":
+		if param == "poll":
 			if row.comment:
 				doctype, filters = "GP Comment", comment_filters
-				rows = public_list(
-					doctype, ["name", "creation"], {**filters, "name": row.comment}, None, 0, 1
-				)
-				if not rows:
+				if not (
+					rows := public_list(
+						doctype, ["name", "creation"], {**filters, "name": row.comment}, None, 0, 1
+					)
+				):
 					continue
 				row = rows[0]
 			else:
@@ -327,18 +326,20 @@ def linked_reply_page(discussion, default):
 
 
 def page_data(title, path, rows, has_next, **extra):
-	defaults = dict(
-		title=title,
-		path=path,
-		base_path=path,
-		rows=rows,
-		has_next=has_next,
-		breadcrumbs=[],
-		spaces=[],
-		discussion=None,
-		comments=[],
+	return frappe._dict(
+		dict(
+			title=title,
+			path=path,
+			base_path=path,
+			rows=rows,
+			has_next=has_next,
+			breadcrumbs=[],
+			spaces=[],
+			discussion=None,
+			comments=[],
+		)
+		| extra
 	)
-	return frappe._dict(defaults | extra)
 
 
 def text_preview(content, limit=160):

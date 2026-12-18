@@ -8,8 +8,12 @@ from unittest.mock import patch
 
 import frappe
 
-from gameplan.public_access import ANONYMOUS_RATE_LIMITS, limit_anonymous_request_rate
-from gameplan.public_access_audit import audit_public_access, public_access_audit
+from gameplan.public_access import (
+	ANONYMOUS_RATE_LIMITS,
+	audit_public_access,
+	limit_anonymous_request_rate,
+	public_access_audit,
+)
 from gameplan.tests.base import GameplanTestCase
 from gameplan.tests.fixtures import create_community, create_discussion, create_space
 from gameplan.tests.fixtures import public_access as switched

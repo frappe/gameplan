@@ -34,16 +34,19 @@ def image(discussion: str, v: str = ""):
 		}
 	digest = hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 	key = f"gameplan:share-card:v3:{digest}"
-	content = frappe.cache.get_value(key)
-	if content is None:
+	if (content := frappe.cache.get_value(key)) is None:
 		content = render_card(**data)
 		frappe.cache.set_value(key, content, expires_in_sec=3600)
 	return Response(content, mimetype="image/png", headers={"Cache-Control": "private, no-store"})
 
 
-@lru_cache(maxsize=8)
+@lru_cache(maxsize=16)
+def load_font(path, size):
+	return ImageFont.truetype(path, size)
+
+
 def font(weight, size):
-	return ImageFont.truetype(
+	return load_font(
 		frappe.get_app_path("frappe", "public", "css", "fonts", "inter", f"Inter-{weight}.woff2"), size
 	)
 
@@ -66,29 +69,21 @@ def fallback_font(codepoints, size):
 			timeout=2,
 			check=True,
 		)
-		return load_fallback_font(match.stdout.strip(), size)
+		return load_font(match.stdout.strip(), size)
 	except (OSError, ValueError, subprocess.SubprocessError):
 		return None
 
 
-@lru_cache(maxsize=16)
-def load_fallback_font(path, size):
-	return ImageFont.truetype(path, size)
-
-
 def text_font(text, weight, size):
 	face = font(weight, size)
-	missing = tuple(sorted({ord(char) for char in text if not supports(face, char)}))
-	if missing:
-		fallback = fallback_font(missing, size)
-		if fallback and all(supports(fallback, char) for char in text):
+	if missing := tuple(sorted({ord(char) for char in text if not supports(face, char)})):
+		if (fallback := fallback_font(missing, size)) and all(supports(fallback, c) for c in text):
 			face = fallback
 	return "".join(char if supports(face, char) else "?" for char in text), face
 
 
 def lines(draw, text, face, width, limit):
-	words = " ".join((text or "").split())[:500].split(" ")
-	result, line = [], ""
+	words, result, line = " ".join((text or "").split())[:500].split(" "), [], ""
 	for word in words:
 		while word and draw.textlength(word, font=face) > width and len(result) < limit:
 			if line:
@@ -107,8 +102,6 @@ def lines(draw, text, face, width, limit):
 			line = word
 		else:
 			line = candidate
-		if len(result) >= limit:
-			break
 	if line and len(result) < limit:
 		result.append(line)
 	if len(result) >= limit and " ".join(result) != " ".join(words):
@@ -120,11 +113,11 @@ def lines(draw, text, face, width, limit):
 
 
 def render_card(title, description, place, author, replies):
-	image = Image.new("RGB", (1200, 630), "#faf9f6")
-	draw = ImageDraw.Draw(image)
+	img = Image.new("RGB", (1200, 630), "#faf9f6")
+	draw = ImageDraw.Draw(img)
 	logo = Image.open(frappe.get_app_path("gameplan", "public", "gameplan_logo_256.png")).convert("RGBA")
 	logo = logo.resize((52, 52), Image.Resampling.LANCZOS)
-	image.paste(logo, (72, 57), logo)
+	img.paste(logo, (72, 57), logo)
 	draw.text((140, 61), "Gameplan", font=font("SemiBold", 35), fill="#242424")
 	place, place_font = text_font(place, "SemiBold", 22)
 	for text in lines(draw, place, place_font, 1056, 1):
@@ -146,5 +139,5 @@ def render_card(title, description, place, author, replies):
 	for text in lines(draw, footer, footer_font, 1056, 1):
 		draw.text((72, 548), text, font=footer_font, fill="#616161")
 	output = io.BytesIO()
-	image.save(output, format="PNG", optimize=True)
+	img.save(output, format="PNG", optimize=True)
 	return output.getvalue()

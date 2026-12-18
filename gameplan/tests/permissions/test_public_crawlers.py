@@ -5,8 +5,7 @@ from unittest.mock import patch
 
 import frappe
 
-from gameplan.crawlers import is_crawler
-from gameplan.public_seo import discussion_path
+from gameplan.public_seo import discussion_path, is_crawler
 from gameplan.tests.base import GameplanTestCase
 from gameplan.tests.fixtures import create_community, create_discussion, create_space, public_access
 from gameplan.visibility import VISIBILITY_GENERAL, VISIBILITY_PUBLIC
