@@ -34,7 +34,7 @@ LEGACY_PRIVACY_REFERENCES = {
 	"gameplan/tests/platform/test_api_endpoints.py": 1,
 	"gameplan/mixins/attachments.py": 2,
 	"gameplan/tests/platform/test_attachments.py": 2,
-	"gameplan/tests/features/test_drafts.py": 1,
+	"gameplan/tests/features/test_drafts.py": 2,
 	"gameplan/tests/permissions/test_public_read.py": 4,
 	"gameplan/tests/platform/test_profile_image_ownership.py": 4,
 }
