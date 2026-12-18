@@ -743,28 +743,25 @@ export function useDraftSync(options: UseDraftSyncOptions) {
   async function commit<T>(write: (draftField: { draft: string }) => Promise<T>): Promise<T> {
     committing.value = true
     try {
-      return await finishWith(write)
+      // Save pending edits first. A save still running after the write would only be
+      // refused, and a local copy marked as saved is what lets a reload during the write
+      // settle on the right state: the server row if the write failed, nothing if it went
+      // through.
+      debouncedPush.cancel?.()
+      await pushToServer({ allowEmptyBody: true, whileDormant: true })
+      const draftName = name.value
+      const onServer = await isOnServer(draftName)
+      const result = await write({ draft: draftName })
+      // The draft is gone, but this composer may have moved on to another one meanwhile.
+      if (name.value === draftName) reset()
+      await deleteDraftRecord(draftName)
+      broadcastDraftChange(draftName)
+      // The row went with the write, so the doctype APIs never saw it go.
+      if (onServer) drafts.removeRow(draftName)
+      return result
     } finally {
       committing.value = false
     }
-  }
-
-  async function finishWith<T>(write: (draftField: { draft: string }) => Promise<T>): Promise<T> {
-    // Save pending edits first. A save still running after the write would only be refused,
-    // and a local copy marked as saved is what lets a reload during the write settle on the
-    // right state: the server row if the write failed, nothing if it went through.
-    debouncedPush.cancel?.()
-    await pushToServer({ allowEmptyBody: true, whileDormant: true })
-    const draftName = name.value
-    const onServer = await isOnServer(draftName)
-    const result = await write({ draft: draftName })
-    // The draft is gone, but this composer may have moved on to another one meanwhile.
-    if (name.value === draftName) reset()
-    await deleteDraftRecord(draftName)
-    broadcastDraftChange(draftName)
-    // The row went with the write, so the doctype APIs never saw it go.
-    if (onServer) drafts.removeRow(draftName)
-    return result
   }
 
   const unregisterReconnect = onReconnect(() => {
