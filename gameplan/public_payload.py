@@ -366,41 +366,33 @@ def for_guest(payload):
 
 	def walk(value, field=None, handles=None):
 		if isinstance(value, dict):
-			items = ((k, v) for k, v in value.items() if k not in DEBUG_FIELDS)
-			if handles is None:
-				for k, v in items:
-					walk(k)
-					walk(v, k)
-				return None
-			return frappe._dict({walk(k, handles=handles): walk(v, k, handles) for k, v in items})
+			return frappe._dict(
+				{
+					walk(k, handles=handles): walk(v, k, handles)
+					for k, v in value.items()
+					if k not in DEBUG_FIELDS
+				}
+			)
 		if isinstance(value, list | tuple):
-			if handles is None:
-				for item in value:
-					walk(item, field)
-				return None
 			return [walk(item, field, handles) for item in value]
 		if isinstance(value, str) and field != "option":
 			if field in AUTHORED_FIELDS:
-				return (
-					replace_user_ids_in_html(value, handles)
-					if handles is not None
-					else user_ids.update(user_ids_in_html(value))
-				)
-			if handles is None:
+				if handles is not None:
+					return replace_user_ids_in_html(value, handles)
+				user_ids.update(user_ids_in_html(value))
+			elif handles is None:
 				if field in ERROR_TEXT_FIELDS:
 					user_ids.update(ACCOUNT_EMAIL.findall(value))
 				elif looks_like_user_id(value):
 					user_ids.add(value)
-				return None
-			if looks_like_user_id(value):
+			elif looks_like_user_id(value):
 				return handles.get(value, "")
-			if field in ERROR_TEXT_FIELDS:
+			elif field in ERROR_TEXT_FIELDS:
 				return ACCOUNT_EMAIL.sub(lambda match: handles.get(match.group(), ""), value)
 		return value
 
 	walk(payload)
-	handles = handles_for(user_ids - {frappe.session.user})
-	handles[frappe.session.user] = frappe.session.user
+	handles = handles_for(user_ids - {frappe.session.user}) | {frappe.session.user: frappe.session.user}
 	return walk(payload, handles=handles)
 
 

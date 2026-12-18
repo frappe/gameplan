@@ -224,11 +224,12 @@ def discussion_page(name, page, position_replies=True):
 		page = linked_reply_page(doc.name, page)
 	discussion = doc.as_dict()
 	discussion.team = community.name
+	order = "creation asc, name asc"
 	comments, has_next = paginated_rows(
 		"GP Comment",
 		["name", "content", "owner", "creation", "deleted_at"],
 		{"reference_doctype": "GP Discussion", "reference_name": doc.name},
-		"creation asc, name asc",
+		order,
 		page,
 		allow_empty=True,
 	)
@@ -237,29 +238,29 @@ def discussion_page(name, page, position_replies=True):
 		"GP Poll",
 		poll_fields,
 		{"discussion": doc.name, "comment": ["is", "not set"], "opening_post": 0},
-		"creation asc, name asc",
+		order,
 		page,
 		allow_empty=True,
 	)
 	if page > 1 and not comments and not polls:
 		frappe.throw("Page not found", frappe.DoesNotExistError)
-	opening_polls = (
+	opening = (
 		public_list("GP Poll", poll_fields, {"discussion": doc.name, "opening_post": 1}, None, 0, 1)
 		if page == 1
 		else []
 	)
-	embedded_polls = public_list(
+	embedded = public_list(
 		"GP Poll",
 		poll_fields,
 		{"discussion": doc.name, "comment": ["in", [c.name for c in comments if not c.deleted_at]]},
-		"creation asc, name asc",
+		order,
 		0,
 		PAGE_SIZE,
 	)
 	discussion.content = public_html(discussion.content)
 	for comment in comments:
 		comment.content = public_html(comment.content) if not comment.deleted_at else ""
-	names = author_names([discussion.owner, *(comment.owner for comment in comments)])
+	names = author_names([discussion.owner, *(c.owner for c in comments)])
 	for post in (discussion, *comments):
 		post.author_name = names.get(post.owner) or "Unknown"
 		post.date = frappe.utils.format_date(post.creation, "d MMMM yyyy") if post.creation else ""
@@ -269,7 +270,7 @@ def discussion_page(name, page, position_replies=True):
 		[],
 		has_next or more_polls,
 		page=page,
-		polls=opening_polls + polls + embedded_polls,
+		polls=opening + polls + embedded,
 		discussion=discussion,
 		description=text_preview(discussion.content),
 		comments=comments,
@@ -297,18 +298,17 @@ def linked_reply_page(discussion, default):
 		if not (rows := public_list(doctype, fields, {**filters, "name": name}, None, 0, 1)):
 			continue
 		row = rows[0]
-		if param == "poll":
-			if row.comment:
-				doctype, filters = "GP Comment", comment_filters
-				if not (
-					rows := public_list(
-						doctype, ["name", "creation"], {**filters, "name": row.comment}, None, 0, 1
-					)
-				):
-					continue
-				row = rows[0]
-			else:
-				filters["comment"] = ["is", "not set"]
+		if param == "poll" and row.comment:
+			doctype, filters = "GP Comment", comment_filters
+			if not (
+				rows := public_list(
+					doctype, ["name", "creation"], {**filters, "name": row.comment}, None, 0, 1
+				)
+			):
+				continue
+			row = rows[0]
+		elif param == "poll":
+			filters["comment"] = ["is", "not set"]
 		table = frappe.qb.DocType(doctype)
 		position = (
 			frappe.qb.get_query(
@@ -326,20 +326,18 @@ def linked_reply_page(discussion, default):
 
 
 def page_data(title, path, rows, has_next, **extra):
-	return frappe._dict(
-		dict(
-			title=title,
-			path=path,
-			base_path=path,
-			rows=rows,
-			has_next=has_next,
-			breadcrumbs=[],
-			spaces=[],
-			discussion=None,
-			comments=[],
-		)
-		| extra
+	defaults = dict(
+		title=title,
+		path=path,
+		base_path=path,
+		rows=rows,
+		has_next=has_next,
+		breadcrumbs=[],
+		spaces=[],
+		discussion=None,
+		comments=[],
 	)
+	return frappe._dict(defaults | extra)
 
 
 def text_preview(content, limit=160):
