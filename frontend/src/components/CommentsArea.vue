@@ -219,12 +219,12 @@
               :submitButtonProps="{
                 variant: 'solid',
                 onClick: submitComment,
-                loading: comments.insert.loading,
+                loading: isPosting,
                 disabled: !canSubmit,
               }"
               :discardButtonProps="{
                 onClick: discardComment,
-                disabled: comments.insert.loading,
+                disabled: isPosting,
               }"
               :error="postErrorText"
               :editable="!isDraftLoading"
@@ -386,6 +386,7 @@ const draft = useDraftSync({
   initialPayload: () => ({ content: '' }),
 })
 const draftData = draft.data
+const isPosting = draft.committing
 const isDraftLoading = draft.isLoading
 const newMessagesFrom = ref(props.newCommentsFrom)
 const highlightedItem = ref<{ doctype: string; name: string } | null>(null)
@@ -726,18 +727,23 @@ function resetCommentState() {
 }
 
 async function submitComment() {
-  if (!canSubmit.value || comments.insert.loading || refuseOffline()) return
+  if (!canSubmit.value || isPosting.value || refuseOffline()) return
   discardError.value = null
 
-  const comment = await comments.insert.submit({
-    reference_doctype: props.doctype,
-    reference_name: props.name,
-    content: draftData.value?.content,
-  })
-  if (comments.insert.error || !comment?.name) return
+  const content = draftData.value?.content
+  const comment = await draft
+    .commit((draftField) =>
+      comments.insert.submit({
+        reference_doctype: props.doctype,
+        reference_name: props.name,
+        content,
+        ...draftField,
+      }),
+    )
+    .catch(() => null)
+  if (!comment?.name) return
   if (pollDraft.value) polls.reload()
 
-  await draft.commit()
   resetCommentState()
   tags.reload()
 }

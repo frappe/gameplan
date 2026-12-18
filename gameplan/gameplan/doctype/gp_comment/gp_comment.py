@@ -7,6 +7,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cstr
 
+from gameplan.gameplan.doctype.gp_draft.gp_draft import finish_draft
 from gameplan.gameplan.doctype.gp_unread_record.gp_unread_record import GPUnreadRecord
 from gameplan.mixins.archivable import check_if_space_is_archived
 from gameplan.mixins.attachments import HasAttachments
@@ -155,6 +156,7 @@ class GPComment(HasAttachments, HasMentions, HasReactions, HasTags, Document):
 		self.notify_mentions()
 		self.attach_files_in_content()
 		self.sync_poll()
+		finish_draft(self)
 
 	def sync_poll(self):
 		if self.reference_doctype != "GP Discussion" or not self.has_value_changed("content"):

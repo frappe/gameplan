@@ -238,11 +238,13 @@ const saveComment = async (content: string) => {
   updateError.value = null
 
   try {
-    await props.comments.setValue.submit({
-      name: props.comment.name,
-      content,
-    })
-    await draft.commit()
+    await draft.commit((draftField) =>
+      props.comments.setValue.submit({
+        name: props.comment.name,
+        content,
+        ...draftField,
+      }),
+    )
     isEditing.value = false
     tags.reload()
   } catch (error) {
