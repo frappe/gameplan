@@ -1,11 +1,7 @@
 # Copyright (c) 2026, Frappe Technologies Pvt. Ltd. and Contributors
 # MIT License. See license.txt
 
-"""Discourse-style posting safeguards for public-only Gameplan Guests.
-
-Apply first-day quotas, per-post limits and a 24-hour own-post edit window.
-Members and explicitly granted Guests are exempt. Validation hooks cover every save route.
-"""
+"""Posting quotas, per-post limits and edit-window guards for public-only Gameplan Guests."""
 
 from datetime import timedelta
 
@@ -24,8 +20,6 @@ MAX_LINKS_PER_POST = 2
 MAX_ATTACHMENTS_PER_POST = 0
 MAX_MENTIONS_PER_POST = 2
 
-# The doctypes a Gameplan Guest may create (permissions.GUEST_CREATABLE_DOCTYPES), and the
-# fields whose change is an edit of the post. Reactions and votes are not edits.
 POST_FIELDS = {
 	"GP Discussion": ("title", "content"),
 	"GP Comment": ("content",),
@@ -44,29 +38,39 @@ class NewUserLimitError(frappe.ValidationError):
 
 
 def check_new_user_limits(doc, method=None):
-	"""`validate` for every doctype a Gameplan Guest may create."""
 	user = frappe.session.user
 	posted = first_day_post_count(user, doc.doctype) if doc.is_new() and gameplan.is_guest(user) else None
 	if not is_limited(user, doc):
 		return
 	if doc.is_new():
-		check_first_day(posted, doc)
+		if posted is not None:
+			limit, what = (
+				(MAX_DISCUSSIONS_IN_FIRST_DAY, "discussions")
+				if doc.doctype == "GP Discussion"
+				else (MAX_REPLIES_IN_FIRST_DAY, "replies")
+			)
+			if cint(posted) >= limit:
+				refuse(
+					f"New accounts can post {limit} {what} in their first 24 hours."
+					" You can post more after that."
+				)
 	else:
-		# Judge the edit from the stored author and time. Both arrive with the request,
-		# so a client could otherwise send a fresh `creation` to reopen the edit window.
 		stored = doc.get_doc_before_save() or frappe.db.get_value(
 			doc.doctype, doc.name, ("owner", "creation"), as_dict=True
 		)
 		if doc.owner != stored.owner or get_datetime(doc.creation) != get_datetime(stored.creation):
 			refuse("New accounts cannot change who wrote a post or when.")
-		if stored.owner == user and post_changed(doc):
-			check_edit_window(stored.creation)
+		if (
+			stored.owner == user
+			and post_changed(doc)
+			and now_datetime() - get_datetime(stored.creation) > EDIT_WINDOW
+		):
+			refuse("New accounts can edit a post only within 24 hours of posting it.")
 	if doc.is_new() or post_changed(doc):
 		check_post(doc.get("content") if doc.meta.has_field("content") else None)
 
 
 def is_limited(user, doc) -> bool:
-	"""Whether `user` reaches `doc`'s space only because it is public."""
 	from gameplan.permissions import (
 		get_content_project,
 		get_project_info,
@@ -84,7 +88,6 @@ def is_limited(user, doc) -> bool:
 
 
 def first_day_post_count(user, doctype):
-	"""Lock the account's durable counter until the posting transaction ends."""
 	created = frappe.db.get_value("User", user, "creation")
 	if not created or now_datetime() - get_datetime(created) >= FIRST_DAY:
 		return None
@@ -97,7 +100,6 @@ def first_day_post_count(user, doctype):
 
 
 def record_first_day_post(doc, method=None):
-	"""Count successful inserts, including posts later deleted or removed by a cascade."""
 	user = doc.owner
 	if not gameplan.is_guest(user) or first_day_post_count(user, doc.doctype) is None:
 		return
@@ -106,24 +108,7 @@ def record_first_day_post(doc, method=None):
 	frappe.qb.update(Profile).set(field, field + 1).where(Profile.user == user).run()
 
 
-def check_first_day(posted, doc):
-	if posted is None:
-		return
-	if doc.doctype == "GP Discussion":
-		limit, what = MAX_DISCUSSIONS_IN_FIRST_DAY, "discussions"
-	else:
-		limit, what = MAX_REPLIES_IN_FIRST_DAY, "replies"
-	if cint(posted) >= limit:
-		refuse(f"New accounts can post {limit} {what} in their first 24 hours. You can post more after that.")
-
-
-def check_edit_window(created):
-	if now_datetime() - get_datetime(created) > EDIT_WINDOW:
-		refuse("New accounts can edit a post only within 24 hours of posting it.")
-
-
 def check_post(html):
-	"""Refuse a post body that goes over any per-post limit."""
 	counts = count_post_contents(html)
 	if counts.everyone:
 		refuse("New accounts cannot mention everyone.")
@@ -139,12 +124,6 @@ def check_post(html):
 
 
 def count_post_contents(html) -> frappe._dict:
-	"""How many images, links, attachments and mentions a post body carries.
-
-	An uploaded image is an image; any other uploaded file, and any video, is an
-	attachment. A custom emoji is neither. An embedded iframe counts as a link, as a
-	Discourse onebox does.
-	"""
 	from gameplan.utils import file_reference_from_url
 
 	soup = BeautifulSoup(html or "", "html.parser")

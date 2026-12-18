@@ -14,21 +14,28 @@ from gameplan.public_access import public_access_enabled
 from gameplan.public_seo import community_path, discussion_path, page_number, public_viewer, space_path
 
 SITEMAP_SIZE = 1000
-SECTIONS = {"communities": "GP Team", "spaces": "GP Project", "discussions": "GP Discussion"}
 SITEMAP_PATH = "/gameplan_sitemap.xml"
+SECTIONS = {
+	"communities": ("GP Team", ["name", "modified"], lambda row: community_path(row.name)),
+	"spaces": ("GP Project", ["name", "modified", "team"], space_path),
+	"discussions": (
+		"GP Discussion",
+		["name", "modified", "project", "team", "slug", "last_post_at"],
+		discussion_path,
+	),
+}
 
 
 def get_context(context):
 	frappe.local.no_cache = True
 	frappe.local.response_headers.update({"Cache-Control": "private, no-store", "X-Robots-Tag": "noindex"})
-	context.links = []
-	context.sitemaps = []
+	context.links, context.sitemaps = [], []
 	if not public_access_enabled():
 		return context
 	with public_viewer():
 		section = frappe.form_dict.get("section")
 		if not section:
-			for name, doctype in SECTIONS.items():
+			for name, (doctype, _fields, _path) in SECTIONS.items():
 				table = frappe.qb.DocType(doctype)
 				count = (
 					frappe.qb.get_query(
@@ -39,18 +46,13 @@ def get_context(context):
 				)
 				for page in range(1, math.ceil(count / SITEMAP_SIZE) + 1):
 					context.sitemaps.append(
-						get_url(SITEMAP_PATH + "?" + urlencode({"section": name, "page": page}))
+						get_url(f"{SITEMAP_PATH}?{urlencode({'section': name, 'page': page})}")
 					)
 			return context
 		if section not in SECTIONS:
 			frappe.throw("Page not found", frappe.DoesNotExistError)
 		page = page_number(frappe.form_dict.get("page"))
-		doctype = SECTIONS[section]
-		fields = ["name", "modified"]
-		if section == "spaces":
-			fields += ["team"]
-		elif section == "discussions":
-			fields += ["project", "team", "slug", "last_post_at"]
+		doctype, fields, path_for = SECTIONS[section]
 		rows = frappe.get_list(
 			doctype,
 			fields=fields,
@@ -63,23 +65,18 @@ def get_context(context):
 				frappe.throw("Page not found", frappe.DoesNotExistError)
 			return context
 		if section == "discussions":
-			teams = dict(
-				frappe.get_all(
+			teams = {
+				str(name): team
+				for name, team in frappe.get_all(
 					"GP Project",
 					filters={"name": ["in", [row.project for row in rows]]},
 					fields=["name", "team"],
 					as_list=True,
 				)
-			)
-			teams = {str(name): team for name, team in teams.items()}
+			}
 			for row in rows:
 				row.team = teams[str(row.project)]
 		modified = discussion_updates(rows) if section == "discussions" else {}
-		path_for = {
-			"communities": lambda row: community_path(row.name),
-			"spaces": space_path,
-			"discussions": discussion_path,
-		}[section]
 		context.links = [
 			frappe._dict(
 				loc=get_url(path_for(row)),

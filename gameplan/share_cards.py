@@ -24,7 +24,6 @@ def image(discussion: str, v: str = ""):
 		post = read_public_doc("GP Discussion", discussion)
 		space = read_public_doc("GP Project", post.project)
 		community = read_public_doc("GP Team", space.team)
-		# The document is read raw, so its owner is an account id; names go by handle.
 		handle = handles_for([post.owner]).get(post.owner)
 		data = {
 			"title": text_preview(post.title),
@@ -33,10 +32,8 @@ def image(discussion: str, v: str = ""):
 			"author": author_names([handle]).get(handle, "") if handle else "",
 			"replies": post.comments_count or 0,
 		}
-	key = (
-		"gameplan:share-card:v3:"
-		+ hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-	)
+	digest = hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+	key = f"gameplan:share-card:v3:{digest}"
 	content = frappe.cache.get_value(key)
 	if content is None:
 		content = render_card(**data)
@@ -55,8 +52,7 @@ def font(weight, size):
 def supports(face, character):
 	if character.isspace():
 		return True
-	missing = face.getmask(chr(0x10FFFF))
-	glyph = face.getmask(character)
+	missing, glyph = face.getmask(chr(0x10FFFF)), face.getmask(character)
 	return glyph.size != missing.size or bytes(glyph) != bytes(missing)
 
 
@@ -91,11 +87,10 @@ def text_font(text, weight, size):
 
 
 def lines(draw, text, face, width, limit):
-	"""Fit plain text into a bounded number of lines, including long unbroken words."""
 	words = " ".join((text or "").split())[:500].split(" ")
 	result, line = [], ""
 	for word in words:
-		while word and draw.textlength(word, font=face) > width:
+		while word and draw.textlength(word, font=face) > width and len(result) < limit:
 			if line:
 				result.append(line)
 				line = ""
@@ -104,8 +99,6 @@ def lines(draw, text, face, width, limit):
 				cut += 1
 			result.append(word[:cut])
 			word = word[cut:]
-			if len(result) >= limit:
-				break
 		if len(result) >= limit:
 			break
 		candidate = f"{line} {word}".strip()
@@ -134,9 +127,8 @@ def render_card(title, description, place, author, replies):
 	image.paste(logo, (72, 57), logo)
 	draw.text((140, 61), "Gameplan", font=font("SemiBold", 35), fill="#242424")
 	place, place_font = text_font(place, "SemiBold", 22)
-	place_text = lines(draw, place, place_font, 1056, 1)
-	if place_text:
-		draw.text((72, 163), place_text[0], font=place_font, fill="#616161")
+	for text in lines(draw, place, place_font, 1056, 1):
+		draw.text((72, 163), text, font=place_font, fill="#616161")
 	y = 215
 	title, title_font = text_font(title, "SemiBold", 62)
 	for line in lines(draw, title, title_font, 1040, 3):
@@ -147,11 +139,12 @@ def render_card(title, description, place, author, replies):
 		draw.text((74, y + 18), line, font=description_font, fill="#646464")
 		y += 37
 	draw.line((72, 516, 1128, 516), fill="#e6e3dd", width=2)
-	footer = [*([author] if author else []), f"{replies} {'reply' if replies == 1 else 'replies'}"]
-	footer, footer_font = text_font("  ·  ".join(footer), "Medium", 25)
-	footer_text = lines(draw, footer, footer_font, 1056, 1)
-	if footer_text:
-		draw.text((72, 548), footer_text[0], font=footer_font, fill="#616161")
+	footer = "  ·  ".join(
+		[*([author] if author else []), f"{replies} {'reply' if replies == 1 else 'replies'}"]
+	)
+	footer, footer_font = text_font(footer, "Medium", 25)
+	for text in lines(draw, footer, footer_font, 1056, 1):
+		draw.text((72, 548), text, font=footer_font, fill="#616161")
 	output = io.BytesIO()
 	image.save(output, format="PNG", optimize=True)
 	return output.getvalue()

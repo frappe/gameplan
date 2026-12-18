@@ -13,36 +13,19 @@ UNSAFE_SIGNUP_ROLES = ("Gameplan Member", "Gameplan Admin", "System Manager")
 
 
 def public_access_audit() -> dict:
-	"""Everything that decides what people who are not signed in can read, in one place.
-
-	`problems` lists what has to be fixed before public access is switched on, or now, if it
-	already is. The rest is for a person to read and confirm: every community and space with
-	its tier and who set it, and what is public right now.
-	"""
+	"""Return public access configuration, communities/spaces with tiers, drift and problems."""
 	signup_enabled = not cint(frappe.get_website_settings("disable_signup"))
 	signup_role = frappe.db.get_single_value("Portal Settings", "default_role") or ""
+	common_fields = ["name", "title", "visibility", "visibility_set_by", "visibility_set_at", "archived_at"]
 	report = frappe._dict(
 		switch_on=bool(cint(frappe.conf.get(PUBLIC_ACCESS_CONFIG_KEY))),
 		public_access_enabled=public_access_enabled(),
 		signup_enabled=signup_enabled,
 		signup_role=signup_role,
-		communities=frappe.get_all(
-			"GP Team",
-			fields=["name", "title", "visibility", "visibility_set_by", "visibility_set_at", "archived_at"],
-			order_by="title asc",
-		),
+		communities=frappe.get_all("GP Team", fields=common_fields, order_by="title asc"),
 		spaces=frappe.get_all(
 			"GP Project",
-			fields=[
-				"name",
-				"title",
-				"team",
-				"visibility",
-				"is_anonymous_readable",
-				"visibility_set_by",
-				"visibility_set_at",
-				"archived_at",
-			],
+			fields=[*common_fields, "team", "is_anonymous_readable"],
 			order_by="team asc, title asc",
 		),
 		drift=find_anonymous_readable_drift(),
@@ -70,21 +53,15 @@ def public_access_audit() -> dict:
 
 
 def audit_public_access():
-	"""Print the public access audit, and fail if it found a problem.
-
-	Run it before switching public access on, and after any change to who may read what:
-
-		bench --site <site> execute gameplan.public_access_audit.audit_public_access
-
-	If it lists anything public that nobody meant to publish, stop and fix that first.
-	"""
+	"""Print the public access audit, and fail if it found a problem."""
 	report = public_access_audit()
 	state = "ON" if report.public_access_enabled else "off"
 	print(f"Public access: {state} ({PUBLIC_ACCESS_CONFIG_KEY}={int(report.switch_on)})")
-	if report.signup_enabled:
-		print(f"Signup: open, new accounts get {report.signup_role or 'no Gameplan role'}")
-	else:
-		print("Signup: closed")
+	print(
+		f"Signup: open, new accounts get {report.signup_role or 'no Gameplan role'}"
+		if report.signup_enabled
+		else "Signup: closed"
+	)
 
 	for label, rows in (("Communities", report.communities), ("Spaces", report.spaces)):
 		print(f"\n{label}")
@@ -92,7 +69,12 @@ def audit_public_access():
 			archived = "  (archived)" if row.archived_at else ""
 			title = f"{row.team} / {row.title}" if label == "Spaces" else row.title
 			print(f"  {title} [{row.name}]: {visibility_tier(row.visibility)}{archived}")
-			print(f"      set by {set_by(row)}")
+			who = (
+				f"{row.visibility_set_by} on {row.visibility_set_at}"
+				if row.visibility_set_by
+				else "nobody yet (the tier it was created or migrated with)"
+			)
+			print(f"      set by {who}")
 
 	public = [space for space in report.spaces if space.is_anonymous_readable]
 	print(f"\nReadable without signing in{'' if report.public_access_enabled else ' once switched on'}:")
@@ -107,9 +89,3 @@ def audit_public_access():
 			print(f"  - {problem}")
 		frappe.throw(f"Public access audit found {len(report.problems)} problem(s)")
 	print("\nNo problems found. Check the lists above: is everything public meant to be?")
-
-
-def set_by(row) -> str:
-	if not row.visibility_set_by:
-		return "nobody yet (the tier it was created or migrated with)"
-	return f"{row.visibility_set_by} on {row.visibility_set_at}"

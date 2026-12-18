@@ -26,60 +26,52 @@ SPACE_PATH = COMMUNITY_PATH + r"/space/([^/]+)"
 DISCUSSION_ROUTE = re.compile(SPACE_PATH + r"/discussion/([^/]+)(?:/([^/]+))?/?$")
 
 
+def _q(value):
+	return quote(str(value), safe="")
+
+
 def get_public_page():
 	request = getattr(frappe.local, "request", None)
 	if not request:
 		return None
 	path = request.path.rstrip("/")
+	anonymous = frappe.session.user == "Guest"
 	if not public_access_enabled():
-		if frappe.session.user == "Guest" and path.startswith("/g/community/"):
+		if anonymous and path.startswith("/g/community/"):
 			frappe.throw("Page not found", frappe.DoesNotExistError)
 		return None
-	anonymous = frappe.session.user == "Guest"
 	try:
 		with public_viewer():
 			page = page_number(request.args.get("page"))
 			seo = resolve_page(path, page, position_replies=anonymous)
-		if seo:
-			page = seo.get("page", page)
-			seo.page = page
-			seo.path = page_path(seo.path, page)
-			seo.url = get_url(seo.path)
-			# The page's own name for its h1; the site suffix belongs only in <title>.
-			seo.heading = seo.title
-			seo.title = f"{seo.title} — Gameplan" + (f" — Page {page}" if page > 1 else "")
-			seo.description = text_preview(seo.get("description") or seo.title)
-			if seo.discussion:
-				card_values = [
-					seo.title,
-					seo.description,
-					seo.breadcrumbs,
-					seo.discussion.get("comments_count"),
-				]
-				version = hashlib.sha256(frappe.as_json(card_values).encode()).hexdigest()[:16]
-				seo.image_url = get_url(
-					"/api/method/gameplan.share_cards.image?"
-					+ urlencode({"discussion": seo.discussion.name, "v": version})
-				)
-			seo.previous = page_path(seo.base_path, page - 1) if page > 1 else None
-			seo.next = page_path(seo.base_path, page + 1) if seo.has_next else None
-			seo.login = "/login?" + urlencode({"redirect-to": seo.path})
-			moved = path != unquote(seo.base_path)
-			# Only visitors read paginated replies; members' links keep their own parameters.
-			positioned = anonymous and page > 1 and not request.args.get("page")
-			if moved or positioned or (anonymous and request.args.get("page") == "1"):
-				target = seo.path if anonymous else seo.base_path
-				# Keep app parameters such as ?draft=comment; a visitor's page is already in seo.path.
-				params = [
-					(key, value)
-					for key, value in request.args.items(multi=True)
-					if not (anonymous and key == "page")
-				]
-				frappe.flags.redirect_location = target + (
-					("&" if "?" in target else "?") + urlencode(params) if params else ""
-				)
-				# A deleted reply can move a linked reply to another page, so that move is temporary.
-				raise frappe.Redirect(http_status_code=302 if positioned else 301)
+		if not seo:
+			return None
+		page = seo.get("page", page)
+		seo.page = page
+		seo.path = page_path(seo.path, page)
+		seo.url = get_url(seo.path)
+		seo.heading = seo.title
+		seo.title = f"{seo.title} — Gameplan" + (f" — Page {page}" if page > 1 else "")
+		seo.description = text_preview(seo.get("description") or seo.title)
+		if seo.discussion:
+			card_values = [seo.title, seo.description, seo.breadcrumbs, seo.discussion.get("comments_count")]
+			version = hashlib.sha256(frappe.as_json(card_values).encode()).hexdigest()[:16]
+			seo.image_url = get_url(
+				"/api/method/gameplan.share_cards.image?"
+				+ urlencode({"discussion": seo.discussion.name, "v": version})
+			)
+		seo.previous = page_path(seo.base_path, page - 1) if page > 1 else None
+		seo.next = page_path(seo.base_path, page + 1) if seo.has_next else None
+		seo.login = "/login?" + urlencode({"redirect-to": seo.path})
+		moved = path != unquote(seo.base_path)
+		positioned = anonymous and page > 1 and not request.args.get("page")
+		if moved or positioned or (anonymous and request.args.get("page") == "1"):
+			target = seo.path if anonymous else seo.base_path
+			params = [(k, v) for k, v in request.args.items(multi=True) if not (anonymous and k == "page")]
+			frappe.flags.redirect_location = target + (
+				("&" if "?" in target else "?") + urlencode(params) if params else ""
+			)
+			raise frappe.Redirect(http_status_code=302 if positioned else 301)
 		return seo
 	except (frappe.DoesNotExistError, frappe.PermissionError):
 		if anonymous:
@@ -89,7 +81,7 @@ def get_public_page():
 
 @contextmanager
 def public_viewer():
-	# Isolate permission caches without changing the visitor's session or request arguments.
+	"""Isolate permission caches as Guest without altering the request's session."""
 	values = {
 		"session": frappe._dict(user="Guest", sid="Guest", data=frappe._dict()),
 		"cache": {},
@@ -122,27 +114,23 @@ def page_path(path, page):
 
 
 def community_path(name):
-	return f"/g/community/{quote(str(name), safe='')}/discussions"
+	return f"/g/community/{_q(name)}/discussions"
 
 
 def space_path(space):
-	return (
-		f"/g/community/{quote(str(space.team), safe='')}/space/{quote(str(space.name), safe='')}/discussions"
-	)
+	return f"/g/community/{_q(space.team)}/space/{_q(space.name)}/discussions"
 
 
 def discussion_path(discussion):
 	path = (
-		f"/g/community/{quote(str(discussion.team), safe='')}/space/"
-		f"{quote(str(discussion.project), safe='')}/discussion/{quote(str(discussion.name), safe='')}"
+		f"/g/community/{_q(discussion.team)}/space/{_q(discussion.project)}/discussion/{_q(discussion.name)}"
 	)
-	# A title with no ASCII letters or digits has an empty slug; the route works without it.
-	return f"{path}/{quote(discussion.slug, safe='')}" if discussion.slug else path
+	return f"{path}/{_q(discussion.slug)}" if discussion.slug else path
 
 
 def resolve_page(path, page, position_replies=True):
 	if path == "/g":
-		return all_discussions_page(page)
+		return feed_page(None, None, page)
 	if match := re.fullmatch(r"/g/space/[^/]+/discussion/([^/]+)(?:/[^/]+)?", path):
 		return discussion_page(match[1], page, position_replies)
 	if match := re.fullmatch(r"/g/space/([^/]+)/discussions", path):
@@ -176,37 +164,41 @@ def paginated_rows(doctype, fields, filters, order, page, allow_empty=False):
 	return rows[:PAGE_SIZE], len(rows) > PAGE_SIZE
 
 
-def all_discussions_page(page):
-	"""What a person sees at /g: every public discussion, newest activity first."""
-	rows, has_next = paginated_rows(
-		"GP Discussion",
-		["name", "title", "content", "project", "team", "slug"],
-		{},
-		"last_post_at desc, name desc",
-		page,
-	)
-	for row in rows:
-		row.path = discussion_path(row)
-		row.excerpt = text_preview(row.content)
-	seo = page_data("All discussions", "/g", rows, has_next)
-	seo.description = "Public discussions on Gameplan."
-	return seo
-
-
 def feed_page(community_id, space_id, page):
-	space = read_public_doc("GP Project", space_id) if space_id else None
-	community = read_public_doc("GP Team", space.team if space else community_id)
-	filters = {"team": community.name}
-	path = community_path(community.name)
-	breadcrumbs = [frappe._dict(title=community.title, path=path)]
-	title = community.title
-	description = community.readme
-	if space:
-		filters = {"project": space.name}
-		path = space_path(space)
+	if not community_id and not space_id:
+		filters, title, path, description, breadcrumbs, spaces = (
+			{},
+			"All discussions",
+			"/g",
+			"Public discussions on Gameplan.",
+			[],
+			[],
+		)
+	else:
+		space = read_public_doc("GP Project", space_id) if space_id else None
+		community = read_public_doc("GP Team", space.team if space else community_id)
 		breadcrumbs = [frappe._dict(title=community.title, path=community_path(community.name))]
-		title = space.title
-		description = space.description
+		if space:
+			filters, title, path, description = (
+				{"project": space.name},
+				space.title,
+				space_path(space),
+				space.description,
+			)
+			spaces = []
+		else:
+			filters, title, path, description = (
+				{"team": community.name},
+				community.title,
+				community_path(community.name),
+				community.readme,
+			)
+			spaces = public_list(
+				"GP Project", ["name", "title", "team"], {"team": community.name}, "title asc", 0, PAGE_SIZE
+			)
+			for item in spaces:
+				item.path = space_path(item)
+		description = text_preview(description) or f"Discussions in {title}."
 	rows, has_next = paginated_rows(
 		"GP Discussion",
 		["name", "title", "content", "project", "team", "slug"],
@@ -217,19 +209,9 @@ def feed_page(community_id, space_id, page):
 	for row in rows:
 		row.path = discussion_path(row)
 		row.excerpt = text_preview(row.content)
-	seo = page_data(title, path, rows, has_next)
-	seo.description = text_preview(description) or f"Discussions in {title}."
-	seo.breadcrumbs = breadcrumbs
-	seo.spaces = (
-		public_list(
-			"GP Project", ["name", "title", "team"], {"team": community.name}, "title asc", 0, PAGE_SIZE
-		)
-		if not space_id
-		else []
+	return page_data(
+		title, path, rows, has_next, description=description, breadcrumbs=breadcrumbs, spaces=spaces
 	)
-	for space in seo.spaces:
-		space.path = space_path(space)
-	return seo
 
 
 def discussion_page(name, page, position_replies=True):
@@ -249,7 +231,6 @@ def discussion_page(name, page, position_replies=True):
 		allow_empty=True,
 	)
 	poll_fields = ["name", "title", "creation", {"options": ["title", "percentage"]}]
-	# Thread polls are paginated like replies; the opening post's poll belongs to page 1.
 	polls, more_polls = paginated_rows(
 		"GP Poll",
 		poll_fields,
@@ -260,7 +241,6 @@ def discussion_page(name, page, position_replies=True):
 	)
 	if page > 1 and not comments and not polls:
 		frappe.throw("Page not found", frappe.DoesNotExistError)
-	has_next = has_next or more_polls
 	opening_polls = (
 		public_list("GP Poll", poll_fields, {"discussion": doc.name, "opening_post": 1}, None, 0, 1)
 		if page == 1
@@ -274,54 +254,51 @@ def discussion_page(name, page, position_replies=True):
 		0,
 		PAGE_SIZE,
 	)
-	seo = page_data(discussion.title, discussion_path(discussion), [], has_next)
-	seo.page = page
-	seo.polls = opening_polls + polls + embedded_polls
-	seo.discussion = discussion
-	seo.discussion.content = public_html(discussion.content)
-	seo.description = text_preview(discussion.content)
-	seo.comments = comments
+	discussion.content = public_html(discussion.content)
 	for comment in comments:
 		comment.content = public_html(comment.content) if not comment.deleted_at else ""
-	# Owners arrive as profile handles. The page shows the name and date the app shows.
 	names = author_names([discussion.owner, *(comment.owner for comment in comments)])
 	for post in (discussion, *comments):
 		post.author_name = names.get(post.owner) or "Unknown"
-		post.date = readable_date(post.creation)
-	seo.breadcrumbs = [
-		frappe._dict(title=community.title, path=community_path(community.name)),
-		frappe._dict(title=space.title, path=space_path(space)),
-	]
-	return seo
+		post.date = frappe.utils.format_date(post.creation, "d MMMM yyyy") if post.creation else ""
+	return page_data(
+		discussion.title,
+		discussion_path(discussion),
+		[],
+		has_next or more_polls,
+		page=page,
+		polls=opening_polls + polls + embedded_polls,
+		discussion=discussion,
+		description=text_preview(discussion.content),
+		comments=comments,
+		breadcrumbs=[
+			frappe._dict(title=community.title, path=community_path(community.name)),
+			frappe._dict(title=space.title, path=space_path(space)),
+		],
+	)
 
 
 def author_names(handles):
-	"""Full names of public authors, keyed by profile handle."""
 	return {profile["handle"]: profile["full_name"] for profile in public_profiles(handles)}
 
 
-def readable_date(value):
-	return frappe.utils.format_date(value, "d MMMM yyyy") if value else ""
-
-
 def linked_reply_page(discussion, default):
+	comment_filters = {"reference_doctype": "GP Discussion", "reference_name": discussion}
 	for parameter, doctype, filters in (
-		("comment", "GP Comment", {"reference_doctype": "GP Discussion", "reference_name": discussion}),
-		# The opening post's poll is on page 1, with the opening post.
+		("comment", "GP Comment", comment_filters),
 		("poll", "GP Poll", {"discussion": discussion, "opening_post": 0}),
 	):
 		name = frappe.local.request.args.get(parameter)
 		if not name or name == "first_post":
 			continue
-		fields = ["name", "creation"] + (["comment"] if parameter == "poll" else [])
+		fields = ["name", "creation", *(["comment"] if parameter == "poll" else [])]
 		rows = public_list(doctype, fields, {**filters, "name": name}, None, 0, 1)
 		if not rows:
 			continue
 		row = rows[0]
 		if parameter == "poll":
 			if row.comment:
-				doctype = "GP Comment"
-				filters = {"reference_doctype": "GP Discussion", "reference_name": discussion}
+				doctype, filters = "GP Comment", comment_filters
 				rows = public_list(
 					doctype, ["name", "creation"], {**filters, "name": row.comment}, None, 0, 1
 				)
@@ -346,22 +323,24 @@ def linked_reply_page(discussion, default):
 	return default
 
 
-def page_data(title, path, rows, has_next):
+def page_data(title, path, rows, has_next, **extra):
 	return frappe._dict(
-		title=title,
-		path=path,
-		base_path=path,
-		rows=rows,
-		has_next=has_next,
-		breadcrumbs=[],
-		spaces=[],
-		discussion=None,
-		comments=[],
+		{
+			"title": title,
+			"path": path,
+			"base_path": path,
+			"rows": rows,
+			"has_next": has_next,
+			"breadcrumbs": [],
+			"spaces": [],
+			"discussion": None,
+			"comments": [],
+			**extra,
+		}
 	)
 
 
 def text_preview(content, limit=160):
-	"""Plain text of at most `limit` characters, cut at a word boundary with an ellipsis."""
 	text = " ".join(BeautifulSoup(content or "", "html.parser").stripped_strings)
 	if len(text) <= limit:
 		return text
@@ -372,5 +351,4 @@ def text_preview(content, limit=160):
 
 
 def public_html(content):
-	# Standalone HTML must not admit document-level tags such as meta refresh.
 	return nh3.clean(content or "", link_rel="ugc nofollow noopener noreferrer")
