@@ -5,6 +5,8 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 from frappe.model.rename_doc import rename_doc
+from frappe.query_builder.functions import Count
+from frappe.query_builder.terms import SubQuery
 from frappe.utils import cint
 
 import gameplan
@@ -119,13 +121,25 @@ class GPProject(HasVisibility, ManageMembersMixin, Archivable, Document):
 
 	@staticmethod
 	def update_discussions_count(project):
-		total_discussions = frappe.db.count("GP Discussion", filters={"project": str(project)})
-		frappe.db.set_value("GP Project", project, "discussions_count", total_discussions)
+		GPProject.store_count(project, "discussions_count", "GP Discussion")
 
 	@staticmethod
 	def update_tasks_count(project):
-		total_tasks = frappe.db.count("GP Task", filters={"project": str(project)})
-		frappe.db.set_value("GP Project", project, "tasks_count", total_tasks)
+		GPProject.store_count(project, "tasks_count", "GP Task")
+
+	@staticmethod
+	def store_count(project, fieldname, doctype):
+		Project = frappe.qb.DocType("GP Project")
+		Counted = frappe.qb.DocType(doctype)
+		count = SubQuery(frappe.qb.from_(Counted).select(Count("*")).where(Counted.project == str(project)))
+		(
+			frappe.qb.update(Project)
+			.set(Project[fieldname], count)
+			.set(Project.modified, frappe.utils.now())
+			.set(Project.modified_by, frappe.session.user)
+			.where(Project.name == project)
+		).run()
+		frappe.clear_document_cache("GP Project", project)
 
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document

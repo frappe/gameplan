@@ -2,6 +2,7 @@
 # See license.txt
 
 import json
+from unittest.mock import patch
 
 import frappe
 from frappe.utils import get_fullname
@@ -11,6 +12,7 @@ from gameplan.gameplan.doctype.gp_user_profile.gp_user_profile import (
 	get_bento_cards,
 	get_list,
 	get_my_bento_cards,
+	get_session_user_profile,
 	has_permission,
 	reset_my_bento_cards,
 	save_my_bento_cards,
@@ -147,6 +149,17 @@ class TestProfiles(ProfileTestCase):
 			doc.user = self.second_member.name
 			with self.assertRaises(frappe.CannotChangeConstantError):
 				doc.save(ignore_permissions=True)
+
+	def test_first_profile_lookup_creates_the_profile_without_a_not_found_message(self):
+		frappe.db.delete("GP User Profile", {"user": self.member.name})
+		frappe.clear_messages()
+
+		with self.as_user(self.member), patch("frappe.db.commit"):
+			profile = get_session_user_profile()
+
+		self.assertEqual(profile.user, self.member.name)
+		self.assertTrue(frappe.db.exists("GP User Profile", {"user": self.member.name}))
+		self.assertEqual(frappe.get_message_log(), [])
 
 	def test_an_admin_can_still_disable_a_user(self):
 		# Syncing `enabled` to the profile runs as the admin and must not trip the ownership

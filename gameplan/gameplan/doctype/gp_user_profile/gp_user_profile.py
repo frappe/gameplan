@@ -415,12 +415,13 @@ def get_session_user_profile():
 	if frappe.session.user == "Guest":
 		frappe.throw("Login required", frappe.PermissionError)
 
-	name = frappe.db.get_value("GP User Profile", {"user": frappe.session.user})
-	if not name:
-		create_user_profile(frappe.get_doc("User", frappe.session.user))
-		name = frappe.db.get_value("GP User Profile", {"user": frappe.session.user})
+	try:
+		return frappe.get_doc("GP User Profile", {"user": frappe.session.user})
+	except frappe.DoesNotExistError:
+		frappe.clear_last_message()
 
-	return frappe.get_doc("GP User Profile", name)
+	create_user_profile(frappe.get_doc("User", frappe.session.user))
+	return frappe.get_doc("GP User Profile", {"user": frappe.session.user})
 
 
 def get_profile_bento_cards(profile):

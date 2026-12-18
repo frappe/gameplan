@@ -41,6 +41,15 @@ class GPTask(HasMentions, HasActivity, Document):
 		self.notify_mentions()
 		self.log_value_updates()
 		enqueue_comment_reindex_on_move(self)
+		self.update_tasks_count_on_move()
+
+	def update_tasks_count_on_move(self):
+		before = self.get_doc_before_save()
+		if not before or str(before.project or "") == str(self.project or ""):
+			return
+		self.update_tasks_count()
+		if before.project:
+			GPProject.update_tasks_count(before.project)
 
 	def log_value_updates(self):
 		fields = ["title", "description", "status", "priority", "assigned_to", "due_date", "project"]
