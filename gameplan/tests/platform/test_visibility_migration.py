@@ -225,7 +225,7 @@ class TestMissingTierFailsClosed(GameplanTestCase):
 LEGACY_PRIVACY_REFERENCES = {
 	# The migration itself: the backfill, its verification, and the legacy-key guard.
 	"gameplan/patches/backfill_visibility_from_is_private.py": 5,
-	"gameplan/mixins/visibility.py": 3,
+	"gameplan/visibility.py": 3,
 	# Reject legacy fixture permissions before clearing a site, and test that rejection.
 	"gameplan/demo/seeder.py": 3,
 	"gameplan/tests/platform/test_demo_fixture.py": 2,
@@ -247,7 +247,7 @@ LEGACY_PRIVACY_REFERENCES = {
 	"gameplan/mixins/attachments.py": 2,
 	"gameplan/tests/platform/test_attachments.py": 2,
 	"gameplan/tests/features/test_drafts.py": 1,
-	"gameplan/tests/permissions/test_public_file.py": 4,
+	"gameplan/tests/permissions/test_public_read.py": 4,
 	"gameplan/tests/platform/test_profile_image_ownership.py": 4,
 }
 SOURCE_SUFFIXES = {".py", ".ts", ".vue", ".js", ".json", ".jsonl"}
