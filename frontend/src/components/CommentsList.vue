@@ -393,14 +393,19 @@ async function submitComment() {
   if (commentEmpty.value || comments.insert.loading || refuseOffline()) return
   discardError.value = null
 
-  const comment = await comments.insert.submit({
-    reference_doctype: props.doctype,
-    reference_name: props.name,
-    content: draftData.value?.content,
-  })
-  if (comments.insert.error || !comment?.name) return
+  const content = draftData.value?.content
+  const comment = await draft
+    .commit((draftField) =>
+      comments.insert.submit({
+        reference_doctype: props.doctype,
+        reference_name: props.name,
+        content,
+        ...draftField,
+      }),
+    )
+    .catch(() => null)
+  if (!comment?.name) return
 
-  await draft.commit()
   resetCommentState()
 }
 

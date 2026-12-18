@@ -677,15 +677,20 @@ async function submitComment() {
   if (!canSubmit.value || comments.insert.loading || refuseOffline()) return
   discardError.value = null
 
-  const comment = await comments.insert.submit({
-    reference_doctype: props.doctype,
-    reference_name: props.name,
-    content: draftData.value?.content,
-  })
-  if (comments.insert.error || !comment?.name) return
+  const content = draftData.value?.content
+  const comment = await draft
+    .commit((draftField) =>
+      comments.insert.submit({
+        reference_doctype: props.doctype,
+        reference_name: props.name,
+        content,
+        ...draftField,
+      }),
+    )
+    .catch(() => null)
+  if (!comment?.name) return
   if (pollDraft.value) polls.reload()
 
-  await draft.commit()
   resetCommentState()
   tags.reload()
 }

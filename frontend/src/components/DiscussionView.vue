@@ -902,15 +902,11 @@ function savePost() {
   const title = postDraftData.value?.title
   const previousTitle = discussion.doc?.title
   if (discussion.doc && title) discussion.doc.title = title
-  discussion.setValue
-    .submit({
-      title,
-      content: postDraftData.value?.content,
-    })
+  const content = postDraftData.value?.content
+  postDraft
+    .commit((draftField) => discussion.setValue.submit({ title, content, ...draftField }))
     .then(
-      async () => {
-        // Content is saved onto the post; migrate the draft's attachments and delete it.
-        await postDraft.commit()
+      () => {
         tags.reload()
         // No poll reload here: a new poll's block mounts with an id the list lacks, and
         // PollBlockView reloads it then, as it does for a poll in a comment.

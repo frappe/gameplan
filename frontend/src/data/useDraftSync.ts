@@ -48,7 +48,6 @@ import {
 export type { DraftIdentity, DraftPayload } from './draftStore'
 
 const FIND_DRAFT = 'gameplan.gameplan.doctype.gp_draft.gp_draft.find_my_draft'
-const COMMIT_DRAFT = 'gameplan.gameplan.doctype.gp_draft.gp_draft.commit_draft'
 
 /**
  * How long a composer waits for its stored copies before it opens blank.
@@ -720,36 +719,40 @@ export function useDraftSync(options: UseDraftSyncOptions) {
     return true
   }
 
-  /** Finalize an edit/comment draft after its content has been saved onto the target:
-   *  migrate attachments server-side, delete the row, drop the local copy. */
-  async function commit() {
+  /**
+   * Save the draft's text onto its target and delete the draft in that same request.
+   *
+   * `write` saves the post or comment and spreads `draftField` into the fields it sends, as
+   * in `comments.insert.submit({ content, ...draftField })`. That names the draft to the
+   * server, which deletes it in the same transaction (`FinishesDraft`), so a reload right
+   * after the save can never bring the posted text back. If `write` rejects, the draft is
+   * kept as it was.
+   */
+  async function commit<T>(write: (draftField: { draft: string }) => Promise<T>): Promise<T> {
+    // Push pending edits and wait for any save in flight, so none lands after the server
+    // has deleted the draft.
     debouncedPush.cancel?.()
-    if (activePush) await activePush
+    await pushToServer({ allowEmptyBody: true })
     const draftName = name.value
     const onServer = await isOnServer(draftName)
-    const id = toValue(identity)
-    reset()
+    // With the server copy current, drop the local one before the write. A reload while the
+    // write is out then finds the server row if it failed, or nothing if it went through.
+    const handedOver = onServer && !dirty.value
+    if (handedOver) await deleteDraftRecord(draftName)
+    let result: T
+    try {
+      result = await write({ draft: draftName })
+    } catch (error) {
+      if (handedOver && name.value === draftName) await persistLocal()
+      throw error
+    }
+    // The draft is gone, but this composer may have moved on to another one meanwhile.
+    if (name.value === draftName) reset()
     await deleteDraftRecord(draftName)
     broadcastDraftChange(draftName)
-    if (onServer && id.referenceDoctype && id.referenceName) {
-      try {
-        await call(COMMIT_DRAFT, {
-          name: draftName,
-          reference_doctype: id.referenceDoctype,
-          reference_name: id.referenceName,
-        })
-        // commit_draft deletes the row server-side, so drop it from the list here — the
-        // doctype APIs never saw the write.
-        drafts.removeRow(draftName)
-      } catch (error) {
-        console.error('Failed to commit draft', error)
-      }
-    } else if (onServer) {
-      // No target to migrate into (shouldn't happen for singletons) — just delete.
-      await deleteServerDraft(draftName).catch((error) =>
-        console.error('Failed to delete draft', error),
-      )
-    }
+    // The row went with the write, so the doctype APIs never saw it go.
+    if (onServer) drafts.removeRow(draftName)
+    return result
   }
 
   const unregisterReconnect = onReconnect(() => {

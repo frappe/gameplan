@@ -6,7 +6,7 @@
 from unittest.mock import patch
 
 import frappe
-from frappe.api.v2 import create_doc
+from frappe.api.v2 import create_doc, update_doc
 from frappe.utils import add_to_date, get_datetime, now_datetime
 
 from gameplan.gameplan.doctype.gp_draft.gp_draft import (
@@ -353,6 +353,113 @@ class TestDraftCommit(GameplanTestCase):
 				commit_draft(draft.name, "User", self.member.name)
 
 		self.assertEqual(self._attached_to(attachment), ("GP Draft", draft.name))
+		self.assertTrue(frappe.db.exists("GP Draft", draft.name))
+
+
+class TestFinishingADraftWithItsWrite(GameplanTestCase):
+	"""A write that names its draft (`draft` beside the fields it saves) deletes that draft in
+	the same request. With two requests, a reload between them left the draft behind, and the
+	composer reopened with text that was already posted."""
+
+	NAME = "finishdraft000000001"
+
+	def setUp(self):
+		super().setUp()
+		self.community = create_community("Draft Finish Community", members=[self.member])
+		self.space = create_space("Draft Finish Space", self.community)
+		self.discussion = create_discussion("Draft Finish Discussion", self.space, owner=self.member)
+
+	def _reply_draft(self, user=None, name=NAME):
+		with self.as_user(user or self.member):
+			return _insert_draft(
+				name=name,
+				type="Comment",
+				mode="New",
+				reference_doctype="GP Discussion",
+				reference_name=str(self.discussion.name),
+				content="<p>my reply</p>",
+			)
+
+	def _post_reply(self, draft, content="<p>my reply</p>"):
+		fields = frappe._dict(
+			reference_doctype="GP Discussion",
+			reference_name=str(self.discussion.name),
+			content=content,
+			draft=draft,
+		)
+		with self.as_user(self.member), patch.object(frappe.local, "form_dict", fields):
+			return create_doc("GP Comment")
+
+	def test_posting_a_reply_deletes_its_draft(self):
+		draft = self._reply_draft()
+		attachment = frappe.get_doc(
+			doctype="File",
+			file_name="draft-finish-attachment.txt",
+			is_private=1,
+			content=b"attachment",
+			attached_to_doctype="GP Draft",
+			attached_to_name=draft.name,
+		).insert(ignore_permissions=True)
+
+		comment = self._post_reply(draft.name, '<p><img src="/files/pic.png?fid=abc123"></p>')
+
+		self.assertFalse(frappe.db.exists("GP Draft", draft.name))
+		self.assertEqual(
+			frappe.db.get_value("File", attachment.name, ["attached_to_doctype", "attached_to_name"]),
+			("GP Comment", str(comment["name"])),
+		)
+		saved = frappe.db.get_value("GP Comment", comment["name"], ["content", "edited_at"], as_dict=True)
+		self.assertNotIn("fid=", saved.content)
+		self.assertIsNone(saved.edited_at)
+
+	def test_a_draft_that_reaches_the_server_after_the_post_is_refused(self):
+		"""An auto-save still on its way when the reply is posted must not create the draft again."""
+		self._post_reply(self.NAME)
+
+		with self.assertRaises(frappe.DoesNotExistError):
+			self._reply_draft()
+
+	def test_saving_an_edit_deletes_its_edit_draft(self):
+		comment = create_comment(self.discussion, content="<p>before</p>", owner=self.member)
+		with self.as_user(self.member):
+			draft = _insert_draft(
+				name=self.NAME,
+				type="Comment",
+				mode="Edit",
+				reference_doctype="GP Comment",
+				reference_name=str(comment.name),
+				content="<p>after</p>",
+			)
+			fields = frappe._dict(content="<p>after</p>", draft=draft.name)
+			with patch.object(frappe.local, "form_dict", fields):
+				update_doc("GP Comment", str(comment.name))
+
+		self.assertFalse(frappe.db.exists("GP Draft", draft.name))
+		self.assertEqual(frappe.db.get_value("GP Comment", comment.name, "content"), "<p>after</p>")
+
+	def test_a_write_cannot_finish_someone_elses_draft(self):
+		draft = self._reply_draft(user=self.second_member)
+
+		with self.assertRaises(frappe.ValidationError):
+			self._post_reply(draft.name)
+
+		self.assertTrue(frappe.db.exists("GP Draft", draft.name))
+
+	def test_a_write_cannot_finish_a_draft_for_something_else(self):
+		other = create_discussion("Draft Finish Other", self.space, owner=self.member)
+		with self.as_user(self.member):
+			draft = _insert_draft(
+				name=self.NAME,
+				type="Comment",
+				mode="New",
+				reference_doctype="GP Discussion",
+				reference_name=str(other.name),
+				content="<p>a reply somewhere else</p>",
+			)
+
+		with self.assertRaises(frappe.ValidationError):
+			self._post_reply(draft.name)
+
 		self.assertTrue(frappe.db.exists("GP Draft", draft.name))
 
 

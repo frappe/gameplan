@@ -37,10 +37,7 @@ class GPDraft(Document):
 			self.name = name
 
 	def on_trash(self):
-		# Remember the name, so a stale tab or device cannot create this draft again.
-		frappe.get_doc({"doctype": "GP Deleted Draft", "name": self.name}).insert(
-			ignore_permissions=True, ignore_if_duplicate=True
-		)
+		retire_draft_name(self.name)
 
 	def before_save(self):
 		from gameplan.utils.sanitizer import sanitize_content
@@ -128,6 +125,21 @@ class GPDraft(Document):
 
 		self.delete()
 
+	def finish(self, doc):
+		"""Delete this draft now that `doc` holds its text: the post or comment it edited, or
+		the comment it replied with. Called from the request that saved `doc`; see
+		FinishesDraft."""
+		self.require_owner("finish")
+		# An edit draft points at the document it edits; a reply draft at what it replies to.
+		if self.mode == "Edit":
+			target = (doc.doctype, doc.name)
+		else:
+			target = (doc.get("reference_doctype"), doc.get("reference_name"))
+		if (self.reference_doctype, str(self.reference_name)) != (target[0], str(target[1])):
+			frappe.throw(_("This draft is for something else"), frappe.ValidationError)
+		self.move_attachments_to(doc)
+		self.delete()
+
 	def move_attachments_to(self, doc):
 		attachments = frappe.qb.get_query(
 			"File",
@@ -140,6 +152,13 @@ class GPDraft(Document):
 				{"attached_to_doctype": doc.doctype, "attached_to_name": doc.name},
 				update_modified=False,
 			)
+
+
+def retire_draft_name(name: str):
+	"""Remember a draft's name, so a stale tab or device cannot create the draft again."""
+	frappe.get_doc({"doctype": "GP Deleted Draft", "name": name}).insert(
+		ignore_permissions=True, ignore_if_duplicate=True
+	)
 
 
 def _keep_newest_singleton(filters: dict) -> str | None:
@@ -367,7 +386,10 @@ def publish_due_drafts():
 @frappe.whitelist(methods=["POST"])
 def commit_draft(name: str, reference_doctype: str, reference_name: str):
 	"""Finalize an edit/comment draft after its content has been saved onto the target.
-	See GPDraft.commit for the attachment-migration rationale."""
+	See GPDraft.commit for the attachment-migration rationale.
+
+	The app now names the draft in the write itself (FinishesDraft). This stays for tabs
+	still running an older build, and can go once those have reloaded."""
 	draft = frappe.get_doc("GP Draft", name)
 	draft.commit(reference_doctype, reference_name)
 

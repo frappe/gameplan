@@ -13,6 +13,7 @@ from gameplan.gameplan.doctype.gp_unread_record.gp_unread_record import GPUnread
 from gameplan.mixins.activity import HasActivity
 from gameplan.mixins.archivable import check_if_space_is_archived
 from gameplan.mixins.attachments import HasAttachments
+from gameplan.mixins.drafts import FinishesDraft
 from gameplan.mixins.mentions import HasMentions
 from gameplan.mixins.reactions import HasReactions, get_reactions_on
 from gameplan.mixins.tags import HasTags
@@ -35,7 +36,7 @@ from gameplan.utils.document import with_stored_document
 THREAD_POLLS = {"comment": ("is", "not set"), "opening_post": 0}
 
 
-class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTags, Document):
+class GPDiscussion(HasActivity, FinishesDraft, HasAttachments, HasMentions, HasReactions, HasTags, Document):
 	# Class Configuration
 	# GP Activity is removed in on_trash, not here. See remove_all_activities.
 	on_delete_cascade = ["GP Comment", "GP Discussion Visit", "GP Poll"]
@@ -120,6 +121,7 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 		self.sync_unread_records_on_move()
 		enqueue_comment_reindex_on_move(self)
 		self.sync_poll()
+		self.finish_draft()
 
 	def sync_poll(self):
 		"""Create, keep or remove the poll written into the opening post."""

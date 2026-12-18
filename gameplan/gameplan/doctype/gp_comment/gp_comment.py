@@ -10,6 +10,7 @@ from frappe.utils import cstr
 from gameplan.gameplan.doctype.gp_unread_record.gp_unread_record import GPUnreadRecord
 from gameplan.mixins.archivable import check_if_space_is_archived
 from gameplan.mixins.attachments import HasAttachments
+from gameplan.mixins.drafts import FinishesDraft
 from gameplan.mixins.mentions import HasMentions
 from gameplan.mixins.reactions import HasReactions
 from gameplan.mixins.tags import HasTags
@@ -19,7 +20,7 @@ from gameplan.utils import get_document_revisions, remove_empty_trailing_paragra
 from gameplan.utils.document import with_stored_document
 
 
-class GPComment(HasAttachments, HasMentions, HasReactions, HasTags, Document):
+class GPComment(FinishesDraft, HasAttachments, HasMentions, HasReactions, HasTags, Document):
 	on_delete_cascade = ["GP Draft", "GP Poll"]
 	on_delete_set_null = ["GP Notification", "GP Discussion"]
 	mentions_field = "content"
@@ -135,6 +136,7 @@ class GPComment(HasAttachments, HasMentions, HasReactions, HasTags, Document):
 		self.notify_mentions()
 		self.attach_files_in_content()
 		self.sync_poll()
+		self.finish_draft()
 
 	def sync_poll(self):
 		if self.reference_doctype != "GP Discussion" or not self.has_value_changed("content"):

@@ -120,13 +120,7 @@
 import { ref, computed, defineAsyncComponent } from 'vue'
 import { Dropdown, Tooltip } from 'frappe-ui'
 import { useDoctype, useList } from 'frappe-ui'
-import {
-  copyToClipboard,
-  errorText,
-  fullTimestamp,
-  hasPendingUpload,
-  postTimestamp,
-} from '@/utils'
+import { copyToClipboard, errorText, fullTimestamp, hasPendingUpload, postTimestamp } from '@/utils'
 import UserProfileLink from './UserProfileLink.vue'
 import CommentEditor from './editor/CommentEditor.vue'
 import Reactions from './Reactions.vue'
@@ -243,11 +237,13 @@ const saveComment = async (content: string) => {
   updateError.value = null
 
   try {
-    await props.comments.setValue.submit({
-      name: props.comment.name,
-      content,
-    })
-    await draft.commit()
+    await draft.commit((draftField) =>
+      props.comments.setValue.submit({
+        name: props.comment.name,
+        content,
+        ...draftField,
+      }),
+    )
     isEditing.value = false
     tags.reload()
   } catch (error) {
