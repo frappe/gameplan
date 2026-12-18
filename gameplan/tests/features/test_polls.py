@@ -521,6 +521,57 @@ class TestStoppingAPoll(PollTestCase):
 		self.assertIsNone(poll.stopped_at)
 
 
+class TestAnonymousPollEndTime(PollTestCase):
+	"""An anonymous poll always has an end time, so a changed encryption key cannot reopen old votes."""
+
+	def test_an_anonymous_poll_ends_in_a_week_by_default(self):
+		poll = self.poll(anonymous=1)
+
+		week = add_days(now_datetime(), 7)
+		self.assertLess(abs((get_datetime(poll.stopped_at) - week).total_seconds()), 60)
+
+	def test_an_anonymous_poll_keeps_the_end_time_it_was_given(self):
+		poll = frappe.get_doc(
+			doctype="GP Poll",
+			title="Ship on Friday?",
+			discussion=self.discussion.name,
+			anonymous=1,
+			stopped_at="2099-01-01 09:00:00",
+			options=[{"title": "Yes"}, {"title": "No"}],
+		).insert(ignore_permissions=True)
+
+		self.assertEqual(get_datetime(poll.stopped_at), get_datetime("2099-01-01 09:00:00"))
+
+	def test_a_named_poll_gets_no_end_time_by_default(self):
+		self.assertIsNone(self.poll().stopped_at)
+
+	def test_the_end_time_of_an_anonymous_poll_can_move_but_not_go(self):
+		poll = self.poll(anonymous=1)
+		with self.as_user(self.member):
+			poll.schedule_end("2099-01-01 09:00:00")
+			with self.assertRaisesRegex(frappe.ValidationError, "must keep an end time"):
+				poll.unschedule_end()
+		poll.reload()
+		self.assertEqual(get_datetime(poll.stopped_at), get_datetime("2099-01-01 09:00:00"))
+
+	def test_a_plain_save_cannot_clear_the_end_time_of_an_anonymous_poll(self):
+		poll = self.poll(anonymous=1)
+		poll.stopped_at = None
+		with self.assertRaisesRegex(frappe.ValidationError, "must keep an end time"):
+			poll.save(ignore_permissions=True)
+
+	def test_an_anonymous_poll_from_before_end_times_can_stay_open(self):
+		poll = self.poll(anonymous=1)
+		frappe.db.set_value("GP Poll", poll.name, "stopped_at", None, update_modified=False)
+		poll.reload()
+
+		poll.title = "Ship on Monday?"
+		poll.save(ignore_permissions=True)
+
+		poll.reload()
+		self.assertIsNone(poll.stopped_at)
+
+
 class TestPollIntegrity(PollTestCase):
 	def test_vote_methods_discard_tampered_fields(self):
 		"""A vote may carry nothing but the vote.
