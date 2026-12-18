@@ -24,7 +24,7 @@
             @keydown.enter.prevent="next"
           />
         </div>
-        <div v-if="!isCommunityLocked" class="flex gap-2">
+        <div v-if="!lockedCommunityId" class="flex gap-2">
           <div class="size-7 shrink-0"></div>
           <div class="w-full">
             <Combobox
@@ -118,25 +118,24 @@
 <script setup lang="ts">
 import {
   Alert,
+  Combobox,
   Dialog,
   ErrorMessage,
   Radio,
   RadioGroup,
   TextInput,
-  Combobox,
+  useNewDoc,
   type ComboboxOption,
 } from 'frappe-ui'
 import IconPicker from './IconPicker.vue'
 import SpaceIcon from './SpaceIcon.vue'
 import UserAvatar from './UserAvatar.vue'
-import { useNewDoc } from 'frappe-ui'
 import { GPProject, GPTeam } from '@/types/doctypes'
 import { spaces } from '@/data/spaces'
 import { computed, h, ref, watch } from 'vue'
-import { activeCommunities, communities } from '@/data/communities'
+import { activeCommunities, communities, getCommunity } from '@/data/communities'
 import { isGameplanAdmin, useSessionUser, useUser, users } from '@/data/users'
 import { until } from '@vueuse/core'
-import { getCommunity } from '@/data/communities'
 import { publicAccessEnabled } from '@/utils/publicAccess'
 import {
   creatableVisibilityOptions,
@@ -145,10 +144,7 @@ import {
   VISIBILITY_PUBLIC,
 } from '@/utils/visibility'
 
-const props = defineProps<{
-  // When set, the dialog always creates in this community and hides the community picker.
-  lockedCommunityId?: string
-}>()
+const props = defineProps<{ lockedCommunityId?: string }>()
 
 const show = defineModel<boolean>()
 const newSpace = useNewDoc<GPProject>('GP Project', {
@@ -158,14 +154,14 @@ const newSpace = useNewDoc<GPProject>('GP Project', {
   visibility: VISIBILITY_GENERAL,
 })
 const selectedCommunity = ref<string | null>(null)
-// General by default. Gameplan Admins may also create a Public space, but only in a
-// community that is not Members only.
+const step = ref<'details' | 'members'>('details')
+const pickedUsers = ref<string[]>([])
+const userToAdd = ref<string | null>(null)
+const sessionUser = useSessionUser()
+const communityId = computed(() => props.lockedCommunityId || selectedCommunity.value || '')
+
 const visibilityOptions = computed(() =>
-  creatableVisibilityOptions(
-    'GP Project',
-    isGameplanAdmin(),
-    getCommunity(props.lockedCommunityId || selectedCommunity.value || ''),
-  ),
+  creatableVisibilityOptions('GP Project', isGameplanAdmin(), getCommunity(communityId.value)),
 )
 const visibilityBlockedReason = computed(
   () => visibilityOptions.value.find((o) => o.disabledReason)?.disabledReason ?? '',
@@ -176,13 +172,6 @@ watch(visibilityOptions, (options) => {
   }
 })
 
-const isCommunityLocked = computed(() => Boolean(props.lockedCommunityId))
-
-const step = ref<'details' | 'members'>('details')
-const pickedUsers = ref<string[]>([])
-const userToAdd = ref<string | null>(null)
-const sessionUser = useSessionUser()
-const communityId = computed(() => props.lockedCommunityId || selectedCommunity.value || '')
 const needsMembers = computed(() => newSpace.doc.visibility === VISIBILITY_MEMBER_ACCESS)
 const canContinue = computed(() => Boolean((newSpace.doc.title ?? '').trim() && communityId.value))
 const primaryLabel = computed(() => {
@@ -191,14 +180,19 @@ const primaryLabel = computed(() => {
   return 'Create Space'
 })
 
-// The same people the Space access dialog offers: the Community's members, not guests.
 const addableUsers = computed(() => {
   const communityMembers = new Set(
     (getCommunity(communityId.value)?.members || []).map((member) => member.user),
   )
   return (users.data || [])
-    .filter((user) => user.enabled && user.isNotGuest && communityMembers.has(user.name))
-    .filter((user) => user.name !== sessionUser.name && !pickedUsers.value.includes(user.name))
+    .filter(
+      (user) =>
+        user.enabled &&
+        user.isNotGuest &&
+        communityMembers.has(user.name) &&
+        user.name !== sessionUser.name &&
+        !pickedUsers.value.includes(user.name),
+    )
     .map((user) => ({ value: user.name, label: user.full_name }))
 })
 
@@ -218,15 +212,11 @@ function next() {
 }
 
 watch(show, (value: boolean) => {
-  if (value) {
-    step.value = 'details'
-    pickedUsers.value = []
-    if (props.lockedCommunityId) {
-      selectCommunity(props.lockedCommunityId)
-    } else {
-      selectedCommunity.value = null
-    }
-  }
+  if (!value) return
+  step.value = 'details'
+  pickedUsers.value = []
+  if (props.lockedCommunityId) selectCommunity(props.lockedCommunityId)
+  else selectedCommunity.value = null
 })
 
 const communityOptions = computed((): ComboboxOption[] => {
@@ -274,17 +264,13 @@ function selectCommunity(communityId: string) {
 }
 
 function submit() {
-  const community = props.lockedCommunityId || selectedCommunity.value
-  if (community) {
-    newSpace.doc.team = community
-  }
+  if (communityId.value) newSpace.doc.team = communityId.value
   newSpace.doc.members = needsMembers.value
     ? pickedUsers.value.map((user) => ({ user }) as GPProject['members'][number])
     : []
   newSpace
     .submit()
     .then(() => {
-      // TODO: useNewDoc should automatically reload related resources
       spaces.reload()
       show.value = false
     })

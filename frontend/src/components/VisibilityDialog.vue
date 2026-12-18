@@ -1,7 +1,4 @@
 <template>
-  <!-- Top-aligned so the preview below the options grows downward and the options stay put.
-       The gap above shrinks on short screens so the buttons stay in view (the dialog is
-       about 44rem tall at its longest). -->
   <Dialog
     :title="`Visibility of ${title}`"
     v-model:open="show"
@@ -113,13 +110,23 @@ const props = defineProps<{
   name: string
   title: string
   visibility?: string | null
-  /** For a space: its community, which decides whether it may be Public and who General means. */
   community?: CommunityContext
 }>()
 const emit = defineEmits<{ (event: 'changed', visibility: Visibility): void }>()
 const show = defineModel<boolean>()
 
-const isCommunity = computed(() => props.doctype === 'GP Team')
+const documents = useDoctype(props.doctype)
+const canChange = computed(() => isGameplanAdmin())
+const current = computed(() => visibilityTier(props.visibility))
+const selected = ref<Visibility>(current.value)
+const changing = computed(() => selected.value !== current.value)
+const impact = ref<Impact | null>(null)
+const previewedTier = ref<Visibility | null>(null)
+const impactLoading = ref(false)
+const error = ref('')
+const impactError = ref('')
+let previewVersion = 0
+
 const tiers = computed(() =>
   tiersFor(props.doctype).map((value) => ({
     value,
@@ -130,23 +137,11 @@ const tiers = computed(() =>
     description: visibilityDescription(props.doctype, value, props.community),
   })),
 )
-// Said below the options, not in the disabled one's description: that is dimmed too far to read.
 const blockedReason = computed(() =>
   tiers.value.some((tier) => tier.disabled) ? publicBlockedReason(props.community) : '',
 )
-
-const documents = useDoctype(props.doctype)
-const canChange = computed(() => isGameplanAdmin())
-const current = computed(() => visibilityTier(props.visibility))
-const selected = ref<Visibility>(current.value)
-const changing = computed(() => selected.value !== current.value)
-const impact = ref<Impact | null>(null)
-const previewedTier = ref<Visibility | null>(null)
-let previewVersion = 0
-const impactLoading = ref(false)
 const saving = computed(() => documents.runDocMethod.isLoading(props.name, 'set_visibility'))
-const error = ref('')
-const impactError = ref('')
+const blockedBy = computed(() => impact.value?.blocked_by ?? [])
 const canSave = computed(
   () =>
     canChange.value &&
@@ -155,7 +150,6 @@ const canSave = computed(
     previewedTier.value === selected.value &&
     !blockedBy.value.length,
 )
-const blockedBy = computed(() => impact.value?.blocked_by ?? [])
 const actions = computed(() => [
   { label: 'Cancel' },
   {
@@ -166,25 +160,22 @@ const actions = computed(() => [
   },
 ])
 
-watch([show, () => props.name], () => {
+function resetPreview(tier: Visibility) {
   previewVersion++
-  selected.value = current.value
-  impact.value = null
-  previewedTier.value = null
-  impactLoading.value = false
-  error.value = ''
-  impactError.value = ''
-})
-
-async function choose(tier: Visibility) {
-  if (!canChange.value || saving.value) return
-  const version = ++previewVersion
   selected.value = tier
   impact.value = null
   previewedTier.value = null
   impactLoading.value = false
   error.value = ''
   impactError.value = ''
+  return previewVersion
+}
+
+watch([show, () => props.name], () => resetPreview(current.value))
+
+async function choose(tier: Visibility) {
+  if (!canChange.value || saving.value) return
+  const version = resetPreview(tier)
   if (!changing.value) return
   impactLoading.value = true
   try {
@@ -198,35 +189,29 @@ async function choose(tier: Visibility) {
     impact.value = result
     previewedTier.value = tier
   } catch (e) {
-    if (version !== previewVersion) return
-    impactError.value = errorText(e, 'Could not work out what this changes')
+    if (version === previewVersion) {
+      impactError.value = errorText(e, 'Could not work out what this changes')
+    }
   } finally {
     if (version === previewVersion) impactLoading.value = false
   }
 }
 
-const becomingPublic = computed(
-  () =>
-    selected.value === VISIBILITY_PUBLIC &&
-    current.value !== VISIBILITY_PUBLIC &&
-    publicAccessEnabled(),
-)
+const plural = (n: number, one: string, many = `${one}s`) => (n === 1 ? one : many)
+const countLabel = (n: number, one: string, many = `${one}s`) => `${n} ${plural(n, one, many)}`
 
 const impactLines = computed(() => {
   const i = impact.value
   if (!i) return []
-  if (becomingPublic.value) {
-    // Once anyone can read it, a count of signed-in people gaining access understates
-    // who can see it, so say who can and how much is exposed.
+  const publicOn = publicAccessEnabled()
+  if (publicOn && selected.value === VISIBILITY_PUBLIC && current.value !== VISIBILITY_PUBLIC) {
     const lines = [
       'Anyone on the internet can read it without logging in, and search engines can list it.',
       'Anyone can sign up and reply, with limits on new accounts.',
     ]
     if (i.discussions_made_public) {
       lines.push(
-        `${countLabel(i.discussions_made_public, 'discussion')} and ${
-          i.discussions_made_public === 1 ? 'its' : 'their'
-        } replies ${verb(i.discussions_made_public, 'becomes', 'become')} Public.`,
+        `${countLabel(i.discussions_made_public, 'discussion')} and ${plural(i.discussions_made_public, 'its', 'their')} replies ${plural(i.discussions_made_public, 'becomes', 'become')} Public.`,
       )
     }
     return lines
@@ -236,33 +221,21 @@ const impactLines = computed(() => {
       `${countLabel(i.users_gaining_access, 'person', 'people')} will be able to read it.`,
     i.discussions_revealed &&
       `They can read ${countLabel(i.discussions_revealed, 'more discussion', 'more discussions')}, with all their replies.`,
-    // Readable without logging in only matters while the site lets visitors in.
-    publicAccessEnabled() &&
+    publicOn &&
       i.discussions_made_public &&
-      `${countLabel(i.discussions_made_public, 'discussion')} ${verb(
-        i.discussions_made_public,
-        'becomes',
-        'become',
-      )} readable by anyone on the internet, without logging in.`,
+      `${countLabel(i.discussions_made_public, 'discussion')} ${plural(i.discussions_made_public, 'becomes', 'become')} readable by anyone on the internet, without logging in.`,
     i.users_losing_access && losingAccessLine(i),
     i.readers_after !== null &&
       selected.value === VISIBILITY_MEMBER_ACCESS &&
       `Only ${countLabel(i.readers_after, 'person', 'people')} will be able to read it: its members, invited guests and Gameplan Admins.`,
-    publicAccessEnabled() &&
+    publicOn &&
       i.discussions_no_longer_public &&
-      `${countLabel(i.discussions_no_longer_public, 'discussion')} ${verb(
-        i.discussions_no_longer_public,
-        'stops',
-        'stop',
-      )} being readable without logging in.`,
-  ].filter((line): line is string => typeof line === 'string')
-  if (i.leaving_public && publicAccessEnabled()) {
-    lines.push(
+      `${countLabel(i.discussions_no_longer_public, 'discussion')} ${plural(i.discussions_no_longer_public, 'stops', 'stop')} being readable without logging in.`,
+    publicOn &&
+      i.leaving_public &&
       'Anything that was Public may already have been read, copied or indexed elsewhere. Changing it back does not undo that.',
-    )
-  }
-  if (!lines.length) lines.push('Nobody gains or loses access.')
-  return lines
+  ].filter((line): line is string => typeof line === 'string')
+  return lines.length ? lines : ['Nobody gains or loses access.']
 })
 
 async function save() {
@@ -292,17 +265,10 @@ function losingAccessLine(i: Impact) {
     : countLabel(i.users_losing_access, 'person', 'people')
   const many = i.users_losing_access !== 1
   if (i.losing_access_are_guests) {
-    // Leaving Public: these joined from the public site, or are guests of other spaces.
     return `${who}, who ${many ? 'are' : 'is'} not ${many ? 'Gameplan members' : 'a Gameplan member'}, will no longer be able to read or reply here. Their existing posts stay.`
   }
-  const where = isCommunity.value ? ` to ${countLabel(i.spaces_losing_readers, 'Space')}` : ''
+  const where =
+    props.doctype === 'GP Team' ? ` to ${countLabel(i.spaces_losing_readers, 'Space')}` : ''
   return `${who} will lose access${where}, and their follows and unread markers there.`
-}
-
-function verb(n: number, one: string, many: string) {
-  return n === 1 ? one : many
-}
-function countLabel(n: number, one: string, many = `${one}s`) {
-  return `${n} ${n === 1 ? one : many}`
 }
 </script>

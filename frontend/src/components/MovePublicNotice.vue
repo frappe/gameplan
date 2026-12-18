@@ -14,19 +14,13 @@ import { canMoveContentToSpace, isAnonymousEligibleSpace } from '@/utils/permiss
 import { publicAccessEnabled } from '@/utils/publicAccess'
 
 const props = withDefaults(
-  defineProps<{
-    from: string | undefined
-    to: string | null | undefined
-    count?: number
-  }>(),
+  defineProps<{ from: string | undefined; to: string | null | undefined; count?: number }>(),
   { count: 1 },
 )
 
 const source = useSpace(() => props.from)
 const target = useSpace(() => props.to ?? undefined)
 
-// The move pickers leave out the Public Spaces this person may not move into. Say why when
-// the source Community has one, so its absence does not read as a bug.
 const publicSpacesHidden = computed(() =>
   (spaces.data || []).some(
     (space) =>
@@ -36,8 +30,6 @@ const publicSpacesHidden = computed(() =>
   ),
 )
 
-// Moving out of a public space, or between two public ones, changes nothing for readers
-// who are not signed in, so only the move into public view gets a warning.
 const becomesPublic = computed(
   () =>
     publicAccessEnabled() &&

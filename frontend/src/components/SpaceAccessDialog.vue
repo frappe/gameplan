@@ -216,17 +216,17 @@ let guestsAndInvites = computed(() => {
   return [...(guests.data || []), ...(pending.data || [])]
 })
 
-const accessLabel = computed(() => tierLabel(visibilityTier(space.value?.visibility)))
+const spaceTier = computed(() => visibilityTier(space.value?.visibility))
+const isPublicSpace = computed(() => spaceTier.value === VISIBILITY_PUBLIC)
+const accessLabel = computed(() => tierLabel(spaceTier.value))
 const accessDescription = computed(() => {
   const description = visibilityDescription(
     'GP Project',
-    visibilityTier(space.value?.visibility),
+    spaceTier.value,
     getCommunity(space.value?.team || ''),
   )
-  // Guests reach a General or Member Access space only through an invite below.
   return isPublicSpace.value ? description : `${description} Guests see it only when invited.`
 })
-const isPublicSpace = computed(() => visibilityTier(space.value?.visibility) === VISIBILITY_PUBLIC)
 
 let addableUsers = computed(() => {
   let communityMembers = getCommunity(space.value?.team || '')?.members || []
