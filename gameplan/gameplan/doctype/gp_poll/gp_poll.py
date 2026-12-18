@@ -444,8 +444,8 @@ class GPPoll(HasReactions, Document, GPPollAttributes):
 
 def _voter_tag(poll, user):
 	# Keyed on the site's encryption key. If that key changes, tags made before the change no
-	# longer match: those voters lose their tick, cannot retract, and can vote again. Anonymous
-	# polls always have an end time, so this only affects polls still open at the change.
+	# longer match: those voters lose their tick, cannot retract, and can vote again. New anonymous
+	# polls always get an end time, so this only affects polls still open at the change.
 	message = f"gp-poll-vote:{poll}:{user}".encode()
 	return hmac.new(get_encryption_key().encode(), message, hashlib.sha256).hexdigest()
 

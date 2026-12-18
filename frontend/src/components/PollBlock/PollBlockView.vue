@@ -114,9 +114,14 @@ function update(patch: Partial<PollDraft>) {
   props.updateAttributes({ draft: { ...draft.value, ...patch } })
 }
 
+const ANONYMOUS_POLL_DAYS = 7
+
 function setAnonymous(anonymous: boolean) {
   if (!anonymous || draft.value?.stopped_at) return update({ anonymous })
-  const inAWeek = dayjsLocal().add(7, 'day').startOf('hour').format('YYYY-MM-DD HH:mm:ss')
+  const inAWeek = dayjsLocal()
+    .add(ANONYMOUS_POLL_DAYS, 'day')
+    .startOf('hour')
+    .format('YYYY-MM-DD HH:mm:ss')
   update({ anonymous, stopped_at: toSiteTime(inAWeek) })
 }
 
