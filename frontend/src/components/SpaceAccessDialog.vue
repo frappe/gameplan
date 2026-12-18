@@ -154,8 +154,8 @@ import EmptyStateBox from '@/components/EmptyStateBox.vue'
 import VisibilityDialog from '@/components/VisibilityDialog.vue'
 import UserAvatar from '@/components/UserAvatar.vue'
 import { getCommunity } from '@/data/communities'
-import { spaces as spaceList, useSpace } from '@/data/spaces'
-import { isGameplanAdmin, useSessionUser, useUser, users } from '@/data/users'
+import { addableSpaceUsers, spaces as spaceList, useSpace } from '@/data/spaces'
+import { isGameplanAdmin, useSessionUser, useUser } from '@/data/users'
 import { errorText } from '@/utils'
 import { canInviteGuests, canManageSpace } from '@/utils/permissions'
 import { GPGuestAccess, GPInvitation, GPProject } from '@/types/doctypes'
@@ -228,15 +228,12 @@ const accessDescription = computed(() => {
   return isPublicSpace.value ? description : `${description} Guests see it only when invited.`
 })
 
-let addableUsers = computed(() => {
-  let communityMembers = getCommunity(space.value?.team || '')?.members || []
-  let communityMemberNames = new Set(communityMembers.map((member) => member.user))
-
-  return (users.data || [])
-    .filter((user) => user.enabled && !space.value?.members.find((m) => m.user === user.name))
-    .filter((user) => user.isNotGuest && communityMemberNames.has(user.name))
-    .map((user) => ({ value: user.name, label: user.full_name }))
-})
+let addableUsers = computed(() =>
+  addableSpaceUsers(
+    space.value?.team || '',
+    (space.value?.members || []).map((m) => m.user),
+  ),
+)
 
 let selectedUser = ref<string | null>(null)
 let guestEmail = ref('')

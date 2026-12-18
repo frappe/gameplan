@@ -131,10 +131,10 @@ import IconPicker from './IconPicker.vue'
 import SpaceIcon from './SpaceIcon.vue'
 import UserAvatar from './UserAvatar.vue'
 import { GPProject, GPTeam } from '@/types/doctypes'
-import { spaces } from '@/data/spaces'
+import { addableSpaceUsers, spaces } from '@/data/spaces'
 import { computed, h, ref, watch } from 'vue'
 import { activeCommunities, communities, getCommunity } from '@/data/communities'
-import { isGameplanAdmin, useSessionUser, useUser, users } from '@/data/users'
+import { isGameplanAdmin, useSessionUser, useUser } from '@/data/users'
 import { until } from '@vueuse/core'
 import { publicAccessEnabled } from '@/utils/publicAccess'
 import {
@@ -180,21 +180,9 @@ const primaryLabel = computed(() => {
   return 'Create Space'
 })
 
-const addableUsers = computed(() => {
-  const communityMembers = new Set(
-    (getCommunity(communityId.value)?.members || []).map((member) => member.user),
-  )
-  return (users.data || [])
-    .filter(
-      (user) =>
-        user.enabled &&
-        user.isNotGuest &&
-        communityMembers.has(user.name) &&
-        user.name !== sessionUser.name &&
-        !pickedUsers.value.includes(user.name),
-    )
-    .map((user) => ({ value: user.name, label: user.full_name }))
-})
+const addableUsers = computed(() =>
+  addableSpaceUsers(communityId.value, [sessionUser.name, ...pickedUsers.value]),
+)
 
 watch(userToAdd, (user) => {
   if (!user) return

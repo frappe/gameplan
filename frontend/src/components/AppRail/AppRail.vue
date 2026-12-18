@@ -98,21 +98,10 @@
           :class="open ? '' : 'hover:opacity-90'"
           :aria-label="hasUnseenEntries ? 'Account menu, new updates to see' : 'Account menu'"
         >
-          <UserAvatar
-            v-if="sessionUser.name && !isAnonymousVisitor()"
-            :user="sessionUser.name"
-            size="md"
-            class="size-7"
-          />
-          <div
-            v-else
-            class="flex size-7 items-center justify-center rounded-full bg-surface-gray-2 text-ink-gray-6 transition hover:bg-surface-gray-3 hover:text-ink-gray-8"
-          >
-            <span class="lucide-user size-4" />
-          </div>
+          <UserAvatar v-if="sessionUser.name" :user="sessionUser.name" size="md" class="size-7" />
           <!-- The rail-coloured padding cuts the dot out of the avatar. -->
           <span
-            v-if="hasUnseenEntries && !isAnonymousVisitor()"
+            v-if="hasUnseenEntries"
             class="absolute -right-1 -top-1 rounded-full bg-surface-sidebar p-0.5"
           >
             <UnseenDot />

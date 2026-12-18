@@ -28,15 +28,23 @@
         />
       </LoadError>
       <EmptyStateBox
-        v-else-if="anonymous"
+        v-else
         icon="lucide-link-2-off"
         :title="shownTitle"
-        description="The link may be wrong, or you may need to log in to see this page."
+        :description="
+          anonymous
+            ? 'The link may be wrong, or you may need to log in to see this page.'
+            : description
+        "
       >
-        <Button class="mt-4" variant="subtle" label="Log in" :href="loginHref" target="_self" />
-      </EmptyStateBox>
-      <EmptyStateBox v-else icon="lucide-link-2-off" :title="title" :description="description">
-        <Button class="mt-4" variant="subtle" label="Go to Home" :route="homeRoute" />
+        <Button
+          class="mt-4"
+          variant="subtle"
+          :label="anonymous ? 'Log in' : 'Go to Home'"
+          :href="anonymous ? loginHref : undefined"
+          :target="anonymous ? '_self' : undefined"
+          :route="anonymous ? undefined : homeRoute"
+        />
       </EmptyStateBox>
     </div>
   </div>

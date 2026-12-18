@@ -186,8 +186,7 @@ export function useUser(...args: [] | [user: string | null | undefined]): UserIn
   return usersByName[user]
 }
 
-const requestedHandles = new Set<string>()
-const pendingHandles = new Set<string>()
+const [requestedHandles, pendingHandles] = [new Set<string>(), new Set<string>()]
 let publicProfileTimer: number | null = null
 
 function requestPublicProfile(handle: string) {
@@ -197,21 +196,21 @@ function requestPublicProfile(handle: string) {
   publicProfileTimer ??= window.setTimeout(fetchPublicProfiles, 0)
 }
 
-interface PublicProfile {
-  handle: string
-  full_name: string
-  image: string | null
-  image_background_color: string | null
-  is_image_background_removed: number
-}
-
 async function fetchPublicProfiles() {
   publicProfileTimer = null
   const handles = [...pendingHandles].slice(0, 100)
-  handles.forEach((handle) => pendingHandles.delete(handle))
+  handles.forEach((h) => pendingHandles.delete(h))
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const profiles = await call<PublicProfile[]>('gameplan.api.get_public_user_info', { handles })
+      const profiles = await call<
+        {
+          handle: string
+          full_name: string
+          image: string | null
+          image_background_color: string | null
+          is_image_background_removed: number
+        }[]
+      >('gameplan.api.get_public_user_info', { handles })
       for (const p of profiles) {
         Object.assign(usersByName[p.handle] ?? useUser(p.handle), {
           full_name: p.full_name,
@@ -224,11 +223,11 @@ async function fetchPublicProfiles() {
       }
       break
     } catch (error) {
-      if (attempt === 2) {
-        handles.forEach((handle) => requestedHandles.delete(handle))
-        console.error('Could not load public profiles', error)
+      if (attempt < 2) {
+        await new Promise((r) => window.setTimeout(r, 1000 * (attempt + 1)))
       } else {
-        await new Promise((resolve) => window.setTimeout(resolve, 1000 * (attempt + 1)))
+        handles.forEach((h) => requestedHandles.delete(h))
+        console.error('Could not load public profiles', error)
       }
     }
   }

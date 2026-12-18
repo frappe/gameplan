@@ -9,7 +9,6 @@
       <p v-if="!canChange" class="rounded bg-surface-gray-2 px-3 py-2 text-p-sm text-ink-gray-6">
         Only Gameplan Admins can change this.
       </p>
-
       <div>
         <RadioGroup
           :model-value="selected"
@@ -32,7 +31,6 @@
           {{ blockedReason }}
         </p>
       </div>
-
       <Alert
         v-if="blockedBy.length"
         :title="`${title} has Public Spaces`"
@@ -58,7 +56,6 @@
           <li v-for="line in impactLines" :key="line">{{ line }}</li>
         </ul>
       </div>
-
       <ErrorMessage :message="error" />
     </div>
   </Dialog>
@@ -123,8 +120,7 @@ const changing = computed(() => selected.value !== current.value)
 const impact = ref<Impact | null>(null)
 const previewedTier = ref<Visibility | null>(null)
 const impactLoading = ref(false)
-const error = ref('')
-const impactError = ref('')
+const [error, impactError] = [ref(''), ref('')]
 let previewVersion = 0
 
 const tiers = computed(() =>
@@ -138,7 +134,7 @@ const tiers = computed(() =>
   })),
 )
 const blockedReason = computed(() =>
-  tiers.value.some((tier) => tier.disabled) ? publicBlockedReason(props.community) : '',
+  tiers.value.some((t) => t.disabled) ? publicBlockedReason(props.community) : '',
 )
 const saving = computed(() => documents.runDocMethod.isLoading(props.name, 'set_visibility'))
 const blockedBy = computed(() => impact.value?.blocked_by ?? [])
@@ -163,11 +159,9 @@ const actions = computed(() => [
 function resetPreview(tier: Visibility) {
   previewVersion++
   selected.value = tier
-  impact.value = null
-  previewedTier.value = null
+  impact.value = previewedTier.value = null
   impactLoading.value = false
-  error.value = ''
-  impactError.value = ''
+  error.value = impactError.value = ''
   return previewVersion
 }
 
@@ -198,40 +192,39 @@ async function choose(tier: Visibility) {
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => (n === 1 ? one : many)
-const countLabel = (n: number, one: string, many = `${one}s`) => `${n} ${plural(n, one, many)}`
+const count = (n: number, one: string, many = `${one}s`) => `${n} ${plural(n, one, many)}`
 
 const impactLines = computed(() => {
   const i = impact.value
   if (!i) return []
-  const publicOn = publicAccessEnabled()
-  if (publicOn && selected.value === VISIBILITY_PUBLIC && current.value !== VISIBILITY_PUBLIC) {
-    const lines = [
+  const pub = publicAccessEnabled()
+  if (pub && selected.value === VISIBILITY_PUBLIC && current.value !== VISIBILITY_PUBLIC) {
+    return [
       'Anyone on the internet can read it without logging in, and search engines can list it.',
       'Anyone can sign up and reply, with limits on new accounts.',
+      ...(i.discussions_made_public
+        ? [
+            `${count(i.discussions_made_public, 'discussion')} and ${plural(i.discussions_made_public, 'its', 'their')} replies ${plural(i.discussions_made_public, 'becomes', 'become')} Public.`,
+          ]
+        : []),
     ]
-    if (i.discussions_made_public) {
-      lines.push(
-        `${countLabel(i.discussions_made_public, 'discussion')} and ${plural(i.discussions_made_public, 'its', 'their')} replies ${plural(i.discussions_made_public, 'becomes', 'become')} Public.`,
-      )
-    }
-    return lines
   }
   const lines = [
     i.users_gaining_access &&
-      `${countLabel(i.users_gaining_access, 'person', 'people')} will be able to read it.`,
+      `${count(i.users_gaining_access, 'person', 'people')} will be able to read it.`,
     i.discussions_revealed &&
-      `They can read ${countLabel(i.discussions_revealed, 'more discussion', 'more discussions')}, with all their replies.`,
-    publicOn &&
+      `They can read ${count(i.discussions_revealed, 'more discussion', 'more discussions')}, with all their replies.`,
+    pub &&
       i.discussions_made_public &&
-      `${countLabel(i.discussions_made_public, 'discussion')} ${plural(i.discussions_made_public, 'becomes', 'become')} readable by anyone on the internet, without logging in.`,
+      `${count(i.discussions_made_public, 'discussion')} ${plural(i.discussions_made_public, 'becomes', 'become')} readable by anyone on the internet, without logging in.`,
     i.users_losing_access && losingAccessLine(i),
     i.readers_after !== null &&
       selected.value === VISIBILITY_MEMBER_ACCESS &&
-      `Only ${countLabel(i.readers_after, 'person', 'people')} will be able to read it: its members, invited guests and Gameplan Admins.`,
-    publicOn &&
+      `Only ${count(i.readers_after, 'person', 'people')} will be able to read it: its members, invited guests and Gameplan Admins.`,
+    pub &&
       i.discussions_no_longer_public &&
-      `${countLabel(i.discussions_no_longer_public, 'discussion')} ${plural(i.discussions_no_longer_public, 'stops', 'stop')} being readable without logging in.`,
-    publicOn &&
+      `${count(i.discussions_no_longer_public, 'discussion')} ${plural(i.discussions_no_longer_public, 'stops', 'stop')} being readable without logging in.`,
+    pub &&
       i.leaving_public &&
       'Anything that was Public may already have been read, copied or indexed elsewhere. Changing it back does not undo that.',
   ].filter((line): line is string => typeof line === 'string')
@@ -262,13 +255,12 @@ function losingAccessLine(i: Impact) {
     ? names.length === 1
       ? names[0]
       : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
-    : countLabel(i.users_losing_access, 'person', 'people')
+    : count(i.users_losing_access, 'person', 'people')
   const many = i.users_losing_access !== 1
   if (i.losing_access_are_guests) {
     return `${who}, who ${many ? 'are' : 'is'} not ${many ? 'Gameplan members' : 'a Gameplan member'}, will no longer be able to read or reply here. Their existing posts stay.`
   }
-  const where =
-    props.doctype === 'GP Team' ? ` to ${countLabel(i.spaces_losing_readers, 'Space')}` : ''
+  const where = props.doctype === 'GP Team' ? ` to ${count(i.spaces_losing_readers, 'Space')}` : ''
   return `${who} will lose access${where}, and their follows and unread markers there.`
 }
 </script>

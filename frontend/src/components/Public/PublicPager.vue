@@ -18,18 +18,14 @@
     />
   </nav>
 </template>
-
 <script setup lang="ts">
 import { Button } from 'frappe-ui'
 import { useRoute, useRouter } from 'vue-router'
 import { publicPageStart, PUBLIC_PAGE_SIZE } from '@/utils/publicAccess'
 
 defineProps<{ previous: boolean; next: boolean }>()
-
-const route = useRoute()
-const router = useRouter()
-
-function pageLink(direction: -1 | 1): string {
+const [route, router] = [useRoute(), useRouter()]
+function pageLink(direction: -1 | 1) {
   const page = publicPageStart(route.query.page) / PUBLIC_PAGE_SIZE + 1 + direction
   return router.resolve({ path: route.path, query: page > 1 ? { page: String(page) } : {} }).href
 }

@@ -3,7 +3,12 @@
     Only Gameplan Admins can move {{ count === 1 ? 'a discussion' : 'discussions' }} into a Public
     Space.
   </p>
-  <Alert v-if="becomesPublic" class="mt-3" title="This will be Public" :description="description" />
+  <Alert
+    v-if="becomesPublic"
+    class="mt-3"
+    title="This will be Public"
+    :description="`${target?.title} is Public. Anyone on the internet can read ${count === 1 ? 'this discussion and its replies' : `these ${count} discussions and their replies`} without logging in, and search engines can list them.`"
+  />
 </template>
 <script setup lang="ts">
 import { computed } from 'vue'
@@ -17,31 +22,20 @@ const props = withDefaults(
   defineProps<{ from: string | undefined; to: string | null | undefined; count?: number }>(),
   { count: 1 },
 )
-
 const source = useSpace(() => props.from)
 const target = useSpace(() => props.to ?? undefined)
-
 const publicSpacesHidden = computed(() =>
   (spaces.data || []).some(
-    (space) =>
-      !space.archived_at &&
-      space.team === source.value?.team &&
-      !canMoveContentToSpace(source.value, space, useSessionUser()),
+    (s) =>
+      !s.archived_at &&
+      s.team === source.value?.team &&
+      !canMoveContentToSpace(source.value, s, useSessionUser()),
   ),
 )
-
 const becomesPublic = computed(
   () =>
     publicAccessEnabled() &&
     isAnonymousEligibleSpace(target.value) &&
     !isAnonymousEligibleSpace(source.value),
 )
-
-const description = computed(() => {
-  const what =
-    props.count === 1
-      ? 'this discussion and its replies'
-      : `these ${props.count} discussions and their replies`
-  return `${target.value?.title} is Public. Anyone on the internet can read ${what} without logging in, and search engines can list them.`
-})
 </script>

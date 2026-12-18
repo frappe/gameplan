@@ -1,10 +1,10 @@
 import { computed, MaybeRefOrGetter, ref, toValue } from 'vue'
 import { dialog, toast, useCall, useDoctype, useList } from 'frappe-ui'
 import { GPProject, GPMember } from '@/types/doctypes'
-import { communities } from './communities'
+import { communities, getCommunity } from './communities'
 import { reloadDiscussionLists } from './discussions'
 import { getProjectUnreadCount, markSpacesAsRead } from './unreadCount'
-import { useSessionUser } from './users'
+import { useSessionUser, users } from './users'
 import { canManageSpace, canMoveContentToSpace, isGuest } from '@/utils/permissions'
 import { readOnlyMode } from './readOnlyMode'
 import { isMemberAccess } from '@/utils/visibility'
@@ -296,4 +296,12 @@ export function isDocMethodLoading(docname: string, method: string) {
 
 export function isMethodLoading(method: string) {
   return spaceDoctype.runMethod.isLoading(method)
+}
+
+export function addableSpaceUsers(communityId: string, exclude: Iterable<string | undefined>) {
+  const members = new Set((getCommunity(communityId)?.members || []).map((m) => m.user))
+  const excluded = new Set(exclude)
+  return (users.data || [])
+    .filter((u) => u.enabled && u.isNotGuest && members.has(u.name) && !excluded.has(u.name))
+    .map((u) => ({ value: u.name, label: u.full_name }))
 }

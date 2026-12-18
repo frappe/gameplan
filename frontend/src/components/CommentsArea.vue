@@ -83,7 +83,9 @@
       :next="Boolean(comments.hasNextPage || polls.hasNextPage)"
     />
     <div v-if="readOnlyMode && isAnonymousVisitor()" class="mb-20">
-      <PublicJoinPrompt />
+      <Alert title="Log in to participate" :icon="false">
+        <template #actions><PublicLoginButtons /></template>
+      </Alert>
     </div>
 
     <!-- In an installed PWA the collapsed button clears the home indicator: the 1rem
@@ -259,7 +261,7 @@ import Comment from './Comment.vue'
 import Activity from './Activity.vue'
 import Poll from './Poll.vue'
 import UserAvatar from './UserAvatar.vue'
-import { shellScrollContainer } from 'frappe-ui'
+import { Alert, shellScrollContainer } from 'frappe-ui'
 import { onDocEvent, subscribeToDoc } from '@/socket'
 import { GPActivity, GPBookmark, GPComment, GPPoll } from '@/types/doctypes'
 import type { Editor } from '@tiptap/vue-3'
@@ -290,7 +292,7 @@ import {
   publicPageStart,
   PUBLIC_PAGE_SIZE,
 } from '@/utils/publicAccess'
-import PublicJoinPrompt from '@/components/Public/PublicJoinPrompt.vue'
+import PublicLoginButtons from '@/components/Public/PublicLoginButtons.vue'
 import PublicPager from '@/components/Public/PublicPager.vue'
 import { notableAudience, VISIBILITY_PUBLIC } from '@/utils/visibility'
 

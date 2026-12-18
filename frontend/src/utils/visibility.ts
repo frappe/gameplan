@@ -5,66 +5,56 @@ import { isAnonymousVisitor, publicAccessEnabled } from '@/utils/publicAccess'
 export const VISIBILITY_PUBLIC = 'Public'
 export const VISIBILITY_GENERAL = 'General'
 export const VISIBILITY_MEMBER_ACCESS = 'Member Access'
-
 export type Visibility =
   | typeof VISIBILITY_PUBLIC
   | typeof VISIBILITY_GENERAL
   | typeof VISIBILITY_MEMBER_ACCESS
-
 export type CommunityVisibility = typeof VISIBILITY_GENERAL | typeof VISIBILITY_MEMBER_ACCESS
 export type VisibilityDoctype = 'GP Team' | 'GP Project'
 export type VisibilityFilter = 'All' | Visibility | 'Archived'
-type VisibleRecord = { visibility?: string | null; archived_at?: string | null }
-
 export type CommunityContext =
   | { title?: string | null; visibility?: string | null }
   | null
   | undefined
+type VisibleRecord = { visibility?: string | null; archived_at?: string | null }
 
 export const VISIBILITY_TIERS: readonly Visibility[] = [
   VISIBILITY_PUBLIC,
   VISIBILITY_GENERAL,
   VISIBILITY_MEMBER_ACCESS,
 ]
-
-export function tiersFor(doctype: VisibilityDoctype): readonly Visibility[] {
-  return doctype === 'GP Team' ? [VISIBILITY_GENERAL, VISIBILITY_MEMBER_ACCESS] : VISIBILITY_TIERS
-}
-
-export function visibilityTier(value?: string | null): Visibility {
-  return value && VISIBILITY_TIERS.includes(value as Visibility)
-    ? (value as Visibility)
-    : VISIBILITY_MEMBER_ACCESS
-}
-
-export function tierLabel(tier?: string | null): string {
-  const resolved = visibilityTier(tier)
-  return resolved === VISIBILITY_MEMBER_ACCESS ? 'Members only' : resolved
-}
-
-export function isMemberAccess(value?: string | null): boolean {
-  return visibilityTier(value) === VISIBILITY_MEMBER_ACCESS
-}
-
 const VISIBILITY_ICONS: Record<Visibility, string> = {
   [VISIBILITY_PUBLIC]: 'lucide-earth',
   [VISIBILITY_GENERAL]: 'lucide-users',
   [VISIBILITY_MEMBER_ACCESS]: 'lucide-lock',
 }
 
-export function visibilityIcon(value?: string | null) {
-  return VISIBILITY_ICONS[visibilityTier(value)]
+export const tiersFor = (doctype: VisibilityDoctype): readonly Visibility[] =>
+  doctype === 'GP Team' ? [VISIBILITY_GENERAL, VISIBILITY_MEMBER_ACCESS] : VISIBILITY_TIERS
+
+export const visibilityTier = (value?: string | null): Visibility =>
+  value && VISIBILITY_TIERS.includes(value as Visibility)
+    ? (value as Visibility)
+    : VISIBILITY_MEMBER_ACCESS
+
+export const tierLabel = (tier?: string | null): string => {
+  const resolved = visibilityTier(tier)
+  return resolved === VISIBILITY_MEMBER_ACCESS ? 'Members only' : resolved
 }
+
+export const isMemberAccess = (value?: string | null): boolean =>
+  visibilityTier(value) === VISIBILITY_MEMBER_ACCESS
+
+export const visibilityIcon = (value?: string | null) => VISIBILITY_ICONS[visibilityTier(value)]
 
 export function notableAudience(
   value?: string | null,
 ): typeof VISIBILITY_PUBLIC | typeof VISIBILITY_MEMBER_ACCESS | null {
   const tier = visibilityTier(value)
   if (tier === VISIBILITY_MEMBER_ACCESS) return VISIBILITY_MEMBER_ACCESS
-  if (tier === VISIBILITY_PUBLIC && publicAccessEnabled() && !isAnonymousVisitor()) {
-    return VISIBILITY_PUBLIC
-  }
-  return null
+  return tier === VISIBILITY_PUBLIC && publicAccessEnabled() && !isAnonymousVisitor()
+    ? VISIBILITY_PUBLIC
+    : null
 }
 
 export function groupSpacesByAudience<T extends { visibility?: string | null }>(
@@ -74,10 +64,8 @@ export function groupSpacesByAudience<T extends { visibility?: string | null }>(
     (label) => ({ label, spaces: [] as T[] }),
   )
   for (const space of spaces) {
-    const audience = notableAudience(space.visibility)
-    groups[
-      audience === VISIBILITY_PUBLIC ? 1 : audience === VISIBILITY_MEMBER_ACCESS ? 2 : 0
-    ].spaces.push(space)
+    const a = notableAudience(space.visibility)
+    groups[a === VISIBILITY_PUBLIC ? 1 : a === VISIBILITY_MEMBER_ACCESS ? 2 : 0].spaces.push(space)
   }
   return groups.filter((group) => group.spaces.length)
 }
@@ -98,10 +86,10 @@ export function visibilityDescription(
     : everyone
 }
 
-export function publicBlockedReason(community?: CommunityContext): string {
-  if (!community || !isMemberAccess(community.visibility)) return ''
-  return `${community.title || 'This Community'} is Members only, so its Spaces cannot be Public.`
-}
+export const publicBlockedReason = (community?: CommunityContext): string =>
+  community && isMemberAccess(community.visibility)
+    ? `${community.title || 'This Community'} is Members only, so its Spaces cannot be Public.`
+    : ''
 
 export function creatableVisibilityOptions(
   doctype: VisibilityDoctype,
@@ -122,18 +110,18 @@ export function creatableVisibilityOptions(
     })
 }
 
-export function matchesVisibility(record: VisibleRecord, filter: VisibilityFilter) {
-  if (filter === 'Archived') return Boolean(record.archived_at)
-  return !record.archived_at && (filter === 'All' || visibilityTier(record.visibility) === filter)
-}
+export const matchesVisibility = (record: VisibleRecord, filter: VisibilityFilter) =>
+  filter === 'Archived'
+    ? Boolean(record.archived_at)
+    : !record.archived_at && (filter === 'All' || visibilityTier(record.visibility) === filter)
 
 export function visibilityFilterOptions(doctype: VisibilityDoctype, records: VisibleRecord[]) {
-  const active = records.filter((record) => !record.archived_at)
+  const active = records.filter((r) => !r.archived_at)
   const archived = records.length - active.length
   return [
     { label: `All (${active.length})`, value: 'All' },
     ...tiersFor(doctype).map((tier) => ({
-      label: `${tierLabel(tier)} (${active.filter((record) => visibilityTier(record.visibility) === tier).length})`,
+      label: `${tierLabel(tier)} (${active.filter((r) => visibilityTier(r.visibility) === tier).length})`,
       value: tier,
     })),
     ...(archived ? [{ label: `Archived (${archived})`, value: 'Archived' }] : []),
