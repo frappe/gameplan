@@ -1,7 +1,7 @@
 <template>
   <nav>
     <MobileListRow
-      v-for="(feed, index) in feeds"
+      v-for="(feed, index) in visibleFeeds"
       :key="feed.feedType"
       :border="index > 0"
       :active="!activeSpaceId && activeFeedType === feed.feedType"
@@ -22,35 +22,37 @@
   <div class="mt-5 px-4 text-md text-ink-gray-5">Spaces</div>
 
   <nav class="mt-1">
-    <MobileListRow
-      v-for="(space, index) in communitySpaceList"
-      :key="space.name"
-      :border="index > 0"
-      :active="activeSpaceId === space.name"
-      @click="
-        select({
-          name: 'Space',
-          params: { communityId, spaceId: space.name },
-        })
-      "
-    >
-      <template #icon>
-        <SpaceIcon :icon="space.icon" class="size-5 text-ink-gray-6" />
-      </template>
-      {{ space.title }}
-      <template #trailing>
-        <span class="flex w-12 shrink-0 items-center justify-end gap-2">
-          <span v-if="getSpaceUnreadCount(space.name) > 0" class="text-md text-ink-gray-5">
+    <template v-for="(group, groupIndex) in spaceGroups" :key="group.label">
+      <div
+        v-if="group.label"
+        class="mb-1 px-4 text-md text-ink-gray-5"
+        :class="groupIndex > 0 && 'mt-5'"
+      >
+        {{ group.label }}
+      </div>
+      <MobileListRow
+        v-for="(space, index) in group.spaces"
+        :key="space.name"
+        :border="index > 0"
+        :active="activeSpaceId === space.name"
+        @click="
+          select({
+            name: 'Space',
+            params: { communityId, spaceId: space.name },
+          })
+        "
+      >
+        <template #icon>
+          <SpaceIcon :icon="space.icon" class="size-5 text-ink-gray-6" />
+        </template>
+        {{ space.title }}
+        <template #trailing>
+          <span v-if="getSpaceUnreadCount(space.name) > 0" class="shrink-0 text-md text-ink-gray-5">
             {{ getSpaceUnreadCount(space.name) }}
           </span>
-          <span
-            v-if="space.is_private"
-            class="size-4 text-ink-gray-4 lucide-lock"
-            aria-hidden="true"
-          />
-        </span>
-      </template>
-    </MobileListRow>
+        </template>
+      </MobileListRow>
+    </template>
 
     <div
       v-if="communitySpaceList.length === 0"
@@ -69,6 +71,8 @@ import SpaceIcon from '@/components/SpaceIcon.vue'
 import type { FeedType } from '@/data/discussionFeeds'
 import { getSpaceUnreadCount, spaces } from '@/data/spaces'
 import { fetchParticipatingUnreadCount, getParticipatingUnreadCount } from '@/data/unreadCount'
+import { groupSpacesByAudience } from '@/utils/visibility'
+import { isAnonymousVisitor } from '@/utils/publicAccess'
 
 interface Props {
   communityId: string
@@ -119,11 +123,17 @@ const feeds = computed<FeedRow[]>(() => [
   },
 ])
 
+const visibleFeeds = computed(() =>
+  feeds.value.filter((feed) => !isAnonymousVisitor() || feed.feedType === 'recent'),
+)
+
 const communitySpaceList = computed(() => {
   return (spaces.data || []).filter((space) => {
     return !space.archived_at && space.team === props.communityId
   })
 })
+
+const spaceGroups = computed(() => groupSpacesByAudience(communitySpaceList.value))
 
 // Total unread for the community equals the sum of its spaces' unread counts,
 // which matches what the "Unread" feed lists.
@@ -143,7 +153,7 @@ function feedUnreadCount(feedType: FeedType): number {
 watch(
   () => props.communityId,
   (communityId) => {
-    if (communityId) fetchParticipatingUnreadCount(communityId)
+    if (communityId && !isAnonymousVisitor()) fetchParticipatingUnreadCount(communityId)
   },
   { immediate: true },
 )

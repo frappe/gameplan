@@ -1,7 +1,7 @@
 <template>
   <!-- Phones draw a second line of details under the name, so the row grows to fit;
        desktop keeps its one-line 40px. -->
-  <ListRow class="max-md:h-auto max-md:py-3 md:h-10">
+  <ListRow class="max-lg:h-auto max-lg:py-3 lg:h-10">
     <ListCell>
       <IconPicker :modelValue="space.icon || ''" @update:modelValue="updateIcon">
         <template #default="{ togglePopover }">
@@ -30,29 +30,30 @@
             @blur="saveTitle"
             @keydown.enter.prevent="saveTitle"
           />
-          <span v-if="space.is_private" class="lucide-lock size-3.5 shrink-0 text-ink-gray-5" />
         </div>
-        <div class="mt-0.5 truncate text-sm text-ink-gray-5 md:hidden">
-          {{
-            [visibilityLabel(space.is_private), contentLabel, guestsLabel]
-              .filter(Boolean)
-              .join(' · ')
-          }}
+        <div class="mt-0.5 truncate text-sm text-ink-gray-5 lg:hidden">
+          {{ [tierLabel(space.visibility), contentLabel, guestsLabel].filter(Boolean).join(' · ') }}
         </div>
       </div>
     </ListCell>
 
-    <ListCell class="max-md:hidden">
+    <ListCell class="max-lg:hidden">
+      <div class="flex min-w-0 items-center gap-1.5 text-sm text-ink-gray-5">
+        <span :class="[visibilityIcon(space.visibility), 'size-3.5 shrink-0']" aria-hidden="true" />
+        <span class="truncate">{{ tierLabel(space.visibility) }}</span>
+      </div>
+    </ListCell>
+    <ListCell class="max-lg:hidden">
       <div class="w-full truncate text-sm text-ink-gray-5">{{ contentLabel }}</div>
     </ListCell>
 
-    <ListCell v-if="showGuests" class="max-md:hidden">
+    <ListCell v-if="showGuests" class="max-lg:hidden">
       <div class="w-full truncate text-sm text-ink-gray-5">{{ guestsLabel }}</div>
     </ListCell>
 
     <ListCell class="justify-end gap-1">
       <Button
-        v-if="space.archived_at && canManageSpaceSettings"
+        v-if="space.archived_at && canRestoreSpace"
         variant="ghost"
         icon="lucide-archive-restore"
         tooltip="Unarchive space"
@@ -75,8 +76,8 @@ import { isDocMethodLoading, spaces, type Space, unarchiveSpace } from '@/data/s
 import { readOnlyMode } from '@/data/readOnlyMode'
 import { useSessionUser } from '@/data/users'
 import type { GPProject } from '@/types/doctypes'
-import { canManageSpace } from '@/utils/permissions'
-import { visibilityLabel } from '@/utils/visibility'
+import { canManageSpace, canMoveContentToSpace } from '@/utils/permissions'
+import { tierLabel, visibilityIcon } from '@/utils/visibility'
 
 const props = defineProps<{
   space: Space
@@ -96,6 +97,11 @@ const canManageSpaceSettings = computed(
   () => !readOnlyMode && canManageSpace(props.space, sessionUser),
 )
 const canEditSpace = computed(() => canManageSpaceSettings.value && !props.space.archived_at)
+const canRestoreSpace = computed(
+  () =>
+    canManageSpaceSettings.value &&
+    canMoveContentToSpace(null, { ...props.space, archived_at: undefined }, sessionUser),
+)
 const contentLabel = computed(() => {
   const counts = [
     formatNonZeroCount(props.space.discussions_count ?? 0, 'post'),

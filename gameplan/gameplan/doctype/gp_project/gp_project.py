@@ -21,7 +21,14 @@ from gameplan.permissions import (
 	require_can_invite_guest,
 	require_can_manage_space_members,
 )
+from gameplan.public_payload import for_viewer
 from gameplan.utils.document import with_stored_document
+from gameplan.visibility import (
+	HasVisibility,
+	check_public_space_placement,
+	is_anonymous_eligible_space,
+	require_admin_to_publish,
+)
 
 DEFAULT_SPACE_ICON = "lucide-hash"
 PROJECT_TEAM_DOCTYPES = [
@@ -37,7 +44,7 @@ PROJECT_TEAM_DOCTYPES = [
 ]
 
 
-class GPProject(ManageMembersMixin, Archivable, Document):
+class GPProject(HasVisibility, ManageMembersMixin, Archivable, Document):
 	on_delete_cascade = [
 		"GP Task",
 		"GP Discussion",
@@ -48,6 +55,9 @@ class GPProject(ManageMembersMixin, Archivable, Document):
 	]
 	on_delete_set_null = ["GP Notification"]
 
+	def as_dict(self, *args, **kwargs):
+		return for_viewer(self.doctype, super().as_dict(*args, **kwargs))
+
 	@staticmethod
 	def get_list_query(query):
 		return apply_project_query_filter(query)
@@ -57,18 +67,50 @@ class GPProject(ManageMembersMixin, Archivable, Document):
 			self.icon = DEFAULT_SPACE_ICON
 
 	def before_insert(self):
+		self.set_default_visibility()
+		# The creator is always a member. Anyone else picked in the New Space dialog joins
+		# too, but only from the Space's Community, as the dialog offers, and never as admin.
+		community = (
+			set(frappe.get_all("GP Member", {"parenttype": "GP Team", "parent": self.team}, pluck="user"))
+			if self.team
+			else set()
+		)
+		requested = [row.user for row in self.members if row.user in community]
 		self.set("members", [])
-		self.append("members", {"user": frappe.session.user})
+		for user in dict.fromkeys([frappe.session.user, *requested]):
+			self.append("members", {"user": user})
 
 	def validate(self):
-		if self.flags.ignore_permissions or not self.team:
-			return
+		self.check_visibility_change_allowed()
+		check_public_space_placement(self)
 		# Covers both a new Space and a move. Creating a Space checks only the role, and
 		# any member of a private Space may manage it, so the Community needs its own check.
-		if self.has_value_changed("team") and not can_view_community(frappe.session.user, self.team):
+		if (
+			not self.flags.ignore_permissions
+			and self.team
+			and self.has_value_changed("team")
+			and not can_view_community(frappe.session.user, self.team)
+		):
 			frappe.throw(_("You do not have access to this community"), frappe.PermissionError)
 
+		before = self.get_doc_before_save()
+		if before and any(self.has_value_changed(field) for field in ("team", "archived_at")):
+			require_admin_to_publish(is_anonymous_eligible_space(before), is_anonymous_eligible_space(self))
+
+	def get_affected_space_names(self):
+		return [self.name]
+
+	def before_rename(self, old, new, merge=False):
+		frappe.throw(_("Use Merge to combine Spaces."), frappe.PermissionError)
+
+	def before_save(self):
+		self.record_visibility_change()
+
 	def on_update(self):
+		self.refresh_anonymous_readable_flags()
+		# Ignore client-supplied values of this derived field on every save.
+		self.is_anonymous_readable = frappe.db.get_value("GP Project", self.name, "is_anonymous_readable")
+		self.reconcile_access_after_visibility_change()
 		if not self.flags.in_insert and self.has_value_changed("team"):
 			self.update_project_team_references()
 
@@ -114,6 +156,7 @@ class GPProject(ManageMembersMixin, Archivable, Document):
 		self.require_can_manage_merge(target)
 		if not frappe.db.exists("GP Project", target):
 			frappe.throw(f'Invalid Project "{project}"')
+		require_admin_to_publish(is_anonymous_eligible_space(self), is_anonymous_eligible_space(target))
 		# Validation stays off: this doctype autoincrements, and validate_rename runs
 		# the new name through validate_name, which for an autoincrement doctype rewinds the
 		# table's sequence to the merge target's id — every subsequent insert would then

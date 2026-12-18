@@ -4,7 +4,21 @@
     <slot />
 
     <template #nav>
-      <MobileNav v-if="!hideMobileNav">
+      <MobileNav v-if="publicVisitor && !routeHidesMobileNav">
+        <MobileNavItem
+          label="Discussions"
+          icon="lucide-message-square-text"
+          :route="{ name: 'AllDiscussions' }"
+          :active="activeRoute.name !== 'Search'"
+        />
+        <MobileNavItem
+          label="Search"
+          icon="lucide-search"
+          :route="{ name: 'Search' }"
+          :active="activeRoute.name === 'Search'"
+        />
+      </MobileNav>
+      <MobileNav v-else-if="!hideMobileNav">
         <MobileNavItem
           label="Home"
           icon="lucide-home"
@@ -79,6 +93,7 @@ import UserAvatar from './UserAvatar.vue'
 import UnseenDot from './Changelog/UnseenDot.vue'
 import { hasUnseenEntries } from '@/data/changelog'
 import { readOnlyMode } from '@/data/readOnlyMode'
+import { isPublicVisitor } from '@/utils/publicAccess'
 import { isOnline } from '@/data/online'
 import { useActiveNavRoute } from '@/utils/navigationTarget'
 
@@ -91,10 +106,12 @@ const activeRoute = useActiveNavRoute()
 // The app mounts before the first navigation settles, so on a reload `route` is still
 // the empty start location and its meta says nothing. Read the meta off the URL being
 // loaded until then, or the nav shows for a moment on a page that hides it.
-const hideMobileNav = computed(() => {
+const routeHidesMobileNav = computed(() => {
   const current = route.matched.length ? route : router.resolve(router.options.history.location)
   return Boolean(current.meta.hideMobileNav)
 })
+const publicVisitor = computed(() => isPublicVisitor())
+const hideMobileNav = computed(() => publicVisitor.value || routeHidesMobileNav.value)
 
 const onCommunityRoute = computed(() =>
   activeRoute.value.matched.some((record) => record.meta?.communityScope),

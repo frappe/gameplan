@@ -11,6 +11,8 @@ from frappe.utils import get_system_timezone
 from frappe.utils.telemetry import capture
 
 from gameplan import __version__, is_new_site
+from gameplan.public_access import public_access_enabled
+from gameplan.public_seo import get_public_page, is_crawler
 from gameplan.roles import has_app_access
 
 no_cache = 1
@@ -19,10 +21,20 @@ no_cache = 1
 def get_context():
 	login_as_demo_user_if_enabled()
 	require_app_access()
+	frappe.local.no_cache = True
+	frappe.local.response_headers["Cache-Control"] = "private, no-store"
+	frappe.local.response_headers["Vary"] = "User-Agent"
+	not_found = False
+	try:
+		seo = get_public_page()
+	except frappe.DoesNotExistError:
+		seo, not_found = None, True
 	csrf_token = frappe.sessions.get_csrf_token()
 	# A GET request is not committed, and the new CSRF token must outlive it.
 	frappe.db.commit()  # nosemgrep: frappe-manual-commit
-	context = frappe._dict()
+	context = frappe._dict(seo=seo, render_public_body=bool(seo) and is_crawler())
+	if not_found:
+		context.http_status_code = 404
 	context.boot = get_boot()
 	context.boot.csrf_token = csrf_token
 	if frappe.session.user != "Guest":
@@ -49,6 +61,7 @@ def get_boot():
 			"max_file_size": get_max_file_size(),
 			"app_version": get_app_version(),
 			"system_timezone": get_system_timezone(),
+			"public_access_enabled": public_access_enabled(),
 			"enable_tasks_and_pages": bool(
 				frappe.db.get_single_value("GP Settings", "enable_tasks_and_pages")
 			),
@@ -72,7 +85,7 @@ def require_app_access():
 		return
 
 	frappe.throw(
-		_("You do not have access to Gameplan. Ask an admin to invite you."),
+		_("You do not have access to Gameplan. Ask a Gameplan Admin to invite you."),
 		frappe.PermissionError,
 	)
 

@@ -10,10 +10,12 @@
     <List
       :columns="{
         base: ['1.5rem', 'minmax(0,1fr)', '2rem'],
-        md: ['1.25rem', 'minmax(12rem,1fr)', 'minmax(12rem,1fr)', '8rem', '3rem'],
+        lg: ['1.25rem', 'minmax(12rem,1fr)', 'minmax(12rem,1fr)', '8rem', '3rem'],
       }"
     >
-      <ListHeader class="max-md:hidden">
+      <!-- `!` because frappe-ui's list CSS sets the header's display: grid and loads after
+           ours, so a plain max-lg:hidden loses at equal specificity. -->
+      <ListHeader class="max-lg:!hidden">
         <ListHeaderCell class="col-span-2">Guest</ListHeaderCell>
         <ListHeaderCell>Email</ListHeaderCell>
         <ListHeaderCell>Spaces</ListHeaderCell>
@@ -22,7 +24,7 @@
       <ListRow
         v-for="guest in communityGuests"
         :key="guest.key"
-        class="max-md:h-auto max-md:py-3 md:h-10"
+        class="max-lg:h-auto max-lg:py-3 lg:h-10"
       >
         <ListCell>
           <UserAvatar :user="guest.user" size="sm" class="shrink-0" />
@@ -33,16 +35,16 @@
             <div class="truncate text-base-medium text-ink-gray-7">
               {{ guest.fullName }}
             </div>
-            <div class="mt-0.5 truncate text-sm text-ink-gray-5 md:hidden">
+            <div class="mt-0.5 truncate text-sm text-ink-gray-5 lg:hidden">
               {{ [guest.email, guest.spacesLabel].filter(Boolean).join(' · ') }}
             </div>
           </div>
         </ListCell>
 
-        <ListCell class="max-md:hidden">
+        <ListCell class="max-lg:hidden">
           <div class="w-full truncate text-base text-ink-gray-5">{{ guest.email }}</div>
         </ListCell>
-        <ListCell class="max-md:hidden">
+        <ListCell class="max-lg:hidden">
           <div class="w-full truncate text-base text-ink-gray-5">{{ guest.spacesLabel }}</div>
         </ListCell>
         <ListCell class="justify-end">

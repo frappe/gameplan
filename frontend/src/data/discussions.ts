@@ -2,6 +2,7 @@ import { type MaybeRefOrGetter, ref, watch } from 'vue'
 import { revalidateOnReconnect } from '@/data/offline/resources'
 import { type CacheKey, UseListOptions, useDoc, useList } from 'frappe-ui'
 import { useDocumentVisibility } from '@vueuse/core'
+import { isAnonymousVisitor } from '@/utils/publicAccess'
 import { GPDiscussion } from '@/types/doctypes'
 import type { FeedType } from './discussionFeeds'
 import { createSharedDoc } from './sharedDoc'
@@ -86,7 +87,7 @@ export function feedScope(key: unknown): Omit<DiscussionFeed, 'key'> | null {
 
 export type UseDiscussionOptions = Pick<
   UseListOptions<Discussion>,
-  'cacheKey' | 'filters' | 'limit' | 'orderBy' | 'immediate'
+  'cacheKey' | 'filters' | 'limit' | 'start' | 'orderBy' | 'immediate'
 >
 
 export function useDiscussions(options: UseDiscussionOptions) {
@@ -96,9 +97,11 @@ export function useDiscussions(options: UseDiscussionOptions) {
   const discussions = useList<Discussion>({
     url: '/api/v2/method/gameplan.gameplan.doctype.gp_discussion.api.get_discussions',
     doctype: 'GP Discussion',
-    cacheKey: options.cacheKey ? discussionFeedKey(options.cacheKey) : undefined,
+    cacheKey:
+      !isAnonymousVisitor() && options.cacheKey ? discussionFeedKey(options.cacheKey) : undefined,
     filters: options.filters,
     limit: options.limit || FEED_LIMIT,
+    start: options.start,
     orderBy: options.orderBy,
     immediate: options.immediate ?? true,
     onSuccess() {
@@ -106,9 +109,13 @@ export function useDiscussions(options: UseDiscussionOptions) {
     },
   })
 
+  // useList appends whatever it fetches past the first row to the rows it holds, so a
+  // reload of a later page would show that page twice. Visitors reload it by address.
+  const refreshable = !options.start
+
   const visibility = useDocumentVisibility()
   watch(visibility, (state) => {
-    if (state !== 'visible') return
+    if (state !== 'visible' || !refreshable) return
     // Skip if it never loaded, is mid-fetch, or was refreshed recently.
     if (discussions.loading || !discussions.data) return
     if (Date.now() - lastLoadedAt < STALE_RELOAD_THRESHOLD) return
@@ -117,7 +124,7 @@ export function useDiscussions(options: UseDiscussionOptions) {
 
   // Only feeds that have already loaded need a refresh; an untouched one fetches on demand.
   watch(reloadSignal, () => {
-    if (!discussions.data) return
+    if (!discussions.data || !refreshable) return
     discussions.reload()
   })
 

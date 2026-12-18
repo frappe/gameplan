@@ -65,4 +65,4 @@ class TestAppAccess(GameplanTestCase):
 			response = get_response("/g")
 
 		self.assertEqual(response.status_code, 403)
-		self.assertIn("Ask an admin to invite you", response.get_data(as_text=True))
+		self.assertIn("Ask a Gameplan Admin to invite you", response.get_data(as_text=True))

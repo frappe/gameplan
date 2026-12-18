@@ -14,6 +14,7 @@
       <template #prefix>
         <PageHeaderUpButton :to="spaceRoute" />
       </template>
+      <template v-if="isAnonymousVisitor()" #suffix><PublicLoginButtons /></template>
     </PageHeaderMobile>
     <PageHeader class="hidden sm:flex">
       <SpaceBreadcrumbs
@@ -24,6 +25,7 @@
       <span class="hidden text-md-medium text-ink-gray-8 print:inline">
         {{ [communityTitle, space?.title].filter(Boolean).join(' / ') }}
       </span>
+      <PublicLoginButtons v-if="isAnonymousVisitor()" class="print:hidden" />
     </PageHeader>
     <div class="discussion-container">
       <!-- Only when nothing is cached: a refresh keeps the current copy on screen. -->
@@ -276,6 +278,7 @@
             autofocus
             open-on-click
           />
+          <MovePublicNotice :from="currentSpaceId" :to="discussionMoveDialog.project" />
           <ErrorMessage
             class="mt-2"
             :message="
@@ -429,6 +432,7 @@ import UserProfileLink from './UserProfileLink.vue'
 // Lazy: htmldiff-js + motion-v only load when a viewer opens edit history.
 const RevisionsDialog = defineAsyncComponent(() => import('./RevisionsDialog.vue'))
 import SpaceBreadcrumbs from './SpaceBreadcrumbs.vue'
+import MovePublicNotice from '@/components/MovePublicNotice.vue'
 import LoadError from './LoadError.vue'
 import OfflineContentFallback from './OfflineContentFallback.vue'
 import StickyRowFade from './StickyRowFade.vue'
@@ -463,6 +467,7 @@ import {
   canEditContent,
   canHighlightComment,
   canMoveOrPinContent,
+  canMoveContentToSpace,
 } from '@/utils/permissions'
 import { captureError } from '@/utils/errorReporting'
 import type { GPPoll } from '@/types/doctypes'
@@ -477,6 +482,8 @@ import {
 import { openingPollCacheKey } from '@/data/discussionTimeline'
 import { useCommandPaletteCommands } from './CommandPalette/registry'
 import { useOwnedRouteWrites } from '@/composables/useOwnedRouteWrites'
+import PublicLoginButtons from '@/components/Public/PublicLoginButtons.vue'
+import { isAnonymousVisitor, publicListUrl } from '@/utils/publicAccess'
 
 const props = defineProps<{
   postId: string
@@ -607,7 +614,8 @@ const showRevisionsDialog = ref(false)
 // one renders inside the post, so the post's own editor needs it provided here.
 const openingPolls = useList<GPPoll>({
   doctype: 'GP Poll',
-  cacheKey: openingPollCacheKey(props.postId),
+  url: publicListUrl('GP Poll'),
+  cacheKey: isAnonymousVisitor() ? undefined : openingPollCacheKey(props.postId),
   fields: POLL_FIELDS,
   filters: { discussion: props.postId, opening_post: 1 },
   limit: 1,
@@ -717,6 +725,7 @@ async function scrollToUnread() {
 
   let doc = discussion.doc
   if (
+    !isAnonymousVisitor() &&
     route.name === 'Discussion' &&
     !route.query.comment &&
     !route.query.poll &&
@@ -738,7 +747,12 @@ async function scrollToUnread() {
     }
   }
 
-  if (route.name === 'Discussion' && route.params.postId === doc?.name) {
+  if (
+    !props.readOnlyMode &&
+    !isAnonymousVisitor() &&
+    route.name === 'Discussion' &&
+    route.params.postId === doc?.name
+  ) {
     whenOnline(() =>
       discussion.trackVisit
         .submit()
@@ -915,7 +929,7 @@ function savePost() {
         // The save failed: put the old title back, unless something newer replaced it.
         const doc = discussion.doc
         if (doc && doc.title === title && previousTitle !== undefined) doc.title = previousTitle
-        toast.error('Could not save the discussion')
+        toast.error(errorText(discussion.setValue.error, 'Could not save the post'))
       },
     )
   editingPost.value = false
@@ -981,7 +995,10 @@ const currentSpaceId = computed(() => {
 })
 
 const spaceOptions = useGroupedSpaceOptions({
-  filterFn: (space) => !space.archived_at && space.name !== discussion.doc?.project,
+  filterFn: (target) =>
+    !target.archived_at &&
+    target.name !== discussion.doc?.project &&
+    canMoveContentToSpace(space.value, target, useSessionUser()),
 })
 
 // Edit and close/re-open change the post itself, so they follow the same business

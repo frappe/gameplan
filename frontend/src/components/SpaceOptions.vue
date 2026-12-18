@@ -48,8 +48,8 @@ const showSpaceAccessDialog = ref(false)
 
 const options = computed(() => [
   {
-    label: 'Manage access',
-    icon: 'lucide-users',
+    label: 'Manage access…',
+    icon: 'lucide-eye',
     onClick: () => (showSpaceAccessDialog.value = true),
     condition: () => canManageAccess.value,
   },
@@ -97,22 +97,26 @@ const permittedOptions = computed(() =>
 
 useCommandPaletteCommands(
   computed(() =>
-    options.value.map((option) => ({
-      title: `${option.label} space`,
-      name: `space-${option.label.toLowerCase().replace(/\W+/g, '-')}`,
-      group: 'Space',
-      icon: option.icon,
-      aliases: spaceActionAliases(option.label),
-      onClick: option.onClick,
-      condition: option.condition,
-      defaultScore: option.label === 'Delete' ? 1 : 2,
-    })),
+    options.value.map((option) => {
+      // A palette command runs at once, so it drops the menu's "opens a dialog" ellipsis.
+      const label = option.label.replace(/…$/, '')
+      return {
+        title: `${label} space`,
+        name: `space-${label.toLowerCase().replace(/\W+/g, '-')}`,
+        group: 'Space',
+        icon: option.icon,
+        aliases: spaceActionAliases(label),
+        onClick: option.onClick,
+        condition: option.condition,
+        defaultScore: label === 'Delete' ? 1 : 2,
+      }
+    }),
   ),
 )
 
 function spaceActionAliases(label: string) {
   const aliases: Record<string, string[]> = {
-    'Manage access': ['space access', 'guests', 'members'],
+    'Manage access': ['visibility', 'who can read', 'space access', 'guests', 'members'],
     'Change Community': ['move space', 'change category'],
     Merge: ['merge space'],
     Archive: ['archive space', 'read only'],

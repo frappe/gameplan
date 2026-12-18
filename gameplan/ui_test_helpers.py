@@ -18,6 +18,12 @@ import frappe
 from frappe.tests.utils import whitelist_for_tests
 from frappe.utils import cint, get_user_by_email
 
+from gameplan.visibility import (
+	VISIBILITY_GENERAL,
+	VISIBILITY_MEMBER_ACCESS,
+	VISIBILITY_PUBLIC,
+)
+
 # Roles this seed API may mint an invitation for. `gameplan.api.accept_invitation` is
 # `allow_guest`, GET-reachable, and hands the invitation's role straight to
 # `user.append_roles`, so an unrestricted `role` here would be a privilege-escalation
@@ -126,9 +132,10 @@ def _reset_personas():
 		user.new_password = "admin"
 		# Personas use a shared trivial password; the site's password policy would reject it.
 		user.flags.ignore_password_policy = True
+		# A previous spec may change roles. Each persona must regain only its test role.
+		user.set("roles", [])
+		user.append_roles(role)
 		user.save(ignore_permissions=True)
-		if role not in frappe.get_roles(user.name):
-			user.add_roles(role)
 
 
 # -- scenario builders -------------------------------------------------------
@@ -158,9 +165,9 @@ def _as_user(user):
 		frappe.session.data = original_data
 
 
-def _create_community(title):
+def _create_community(title, *, visibility=VISIBILITY_GENERAL):
 	"""Community that always includes member + member2 so their sidebars resolve."""
-	community = frappe.get_doc(doctype="GP Team", title=title)
+	community = frappe.get_doc(doctype="GP Team", title=title, visibility=visibility)
 	for email in (MEMBER, SECOND_MEMBER):
 		community.append("members", {"user": get_user_by_email(email)})
 	community.insert(ignore_permissions=True)
@@ -171,8 +178,8 @@ def _general_space(community):
 	return frappe.db.get_value("GP Project", {"team": community.name, "title": "General"}, "name")
 
 
-def _create_space(title, community, *, is_private=0, members=()):
-	space = frappe.get_doc(doctype="GP Project", title=title, team=community.name, is_private=is_private)
+def _create_space(title, community, *, visibility=VISIBILITY_GENERAL, members=()):
+	space = frappe.get_doc(doctype="GP Project", title=title, team=community.name, visibility=visibility)
 	space.insert(ignore_permissions=True)
 	for email in members:
 		space.append("members", {"user": get_user_by_email(email)})
@@ -217,7 +224,9 @@ def _space_with_discussion():
 def _private_space_with_guest():
 	community = _create_community("Acme")
 	general = _general_space(community)
-	private_space = _create_space("Secret Plans", community, is_private=1, members=[MEMBER])
+	private_space = _create_space(
+		"Secret Plans", community, visibility=VISIBILITY_MEMBER_ACCESS, members=[MEMBER]
+	)
 	frappe.get_doc(
 		doctype="GP Guest Access", user=get_user_by_email(GUEST), project=private_space.name
 	).insert(ignore_permissions=True)
@@ -314,6 +323,57 @@ def _search_page():
 	}
 
 
+def _public_space():
+	"""General community with one Public space (Announcements) plus General and Member Access spaces."""
+	member, second_member = get_user_by_email(MEMBER), get_user_by_email(SECOND_MEMBER)
+	community = frappe.get_doc(
+		doctype="GP Team",
+		title="Open Source",
+		visibility=VISIBILITY_GENERAL,
+		members=[{"user": member, "is_admin": 1}, {"user": second_member}],
+	).insert(ignore_permissions=True)
+	general = _general_space(community)
+	public_space = _create_space("Announcements", community, visibility=VISIBILITY_PUBLIC)
+	private_space = _create_space(
+		"Core Team", community, visibility=VISIBILITY_MEMBER_ACCESS, members=[MEMBER]
+	)
+	mention = (
+		f'<span data-type="mention" data-id="{second_member}" data-label="Second Member">'
+		"@Second Member</span>"
+	)
+	discussion = _create_discussion(
+		"Welcome to Open Source", public_space.name, content=f"<p>Welcome! Ask {mention} anything.</p>"
+	)
+	with _as_user(second_member):
+		comment = frappe.get_doc(
+			doctype="GP Comment",
+			reference_doctype="GP Discussion",
+			reference_name=discussion.name,
+			content="<p>Glad to be here.</p>",
+		).insert(ignore_permissions=True)
+	with _as_user(member):
+		comment.react(operations=[{"emoji": "🎉", "operation": "add"}])
+		poll = frappe.get_doc(
+			doctype="GP Poll",
+			title="Ship it this week?",
+			discussion=discussion.name,
+			options=[{"title": "Yes"}, {"title": "Not yet"}],
+		).insert(ignore_permissions=True)
+	with _as_user(second_member):
+		frappe.get_doc("GP Poll", poll.name).submit_vote("Yes")
+	hidden_discussion = _create_discussion("Members-only thread", general)
+	_create_discussion("Core team thread", private_space.name)
+	return {
+		"community": community.name,
+		"space": public_space.name,
+		"general_space": general,
+		"private_space": private_space.name,
+		"discussion": discussion.name,
+		"discussion_slug": discussion.slug,
+		"hidden_discussion": hidden_discussion.name,
+	}
+
+
 SCENARIOS = {
 	"onboarded": _onboarded,
 	"space_with_discussion": _space_with_discussion,
@@ -321,6 +381,7 @@ SCENARIOS = {
 	"search_page": _search_page,
 	"two_communities": _two_communities,
 	"unread_discussion": _unread_discussion,
+	"public_space": _public_space,
 }
 
 

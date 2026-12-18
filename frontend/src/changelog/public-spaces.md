@@ -1,0 +1,7 @@
+---
+title: Choose who can read a Space
+version: unreleased
+media: public-spaces.mp4
+---
+
+Choose who can read each Space: **Public**, **General** or **Members only**. Open the Space menu, pick **Manage access**, then **Change**. Anyone can read a Public Space without an account, and log in to reply.
