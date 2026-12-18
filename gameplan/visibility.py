@@ -14,9 +14,8 @@ from gameplan.utils.document import with_stored_document
 VISIBILITY_PUBLIC = "Public"
 VISIBILITY_GENERAL = "General"
 VISIBILITY_MEMBER_ACCESS = "Member Access"
-SPACE_TIERS = (VISIBILITY_PUBLIC, VISIBILITY_GENERAL, VISIBILITY_MEMBER_ACCESS)
+SPACE_TIERS = VISIBILITY_TIERS = (VISIBILITY_PUBLIC, VISIBILITY_GENERAL, VISIBILITY_MEMBER_ACCESS)
 COMMUNITY_TIERS = (VISIBILITY_GENERAL, VISIBILITY_MEMBER_ACCESS)
-VISIBILITY_TIERS = SPACE_TIERS
 SIGNED_IN_TIERS = (VISIBILITY_GENERAL, VISIBILITY_PUBLIC)
 SPACE_STATE_DOCTYPES = ("GP Unread Record", "GP Pinned Project", "GP Followed Project")
 
@@ -45,11 +44,8 @@ def is_anonymous_eligible_space(space):
 
 def is_anonymous_eligible_community(community):
 	name = community if isinstance(community, str) else community.get("name")
-	return can_host_public_spaces(community) and bool(
-		frappe.db.exists(
-			"GP Project", {"team": name, "visibility": VISIBILITY_PUBLIC, "archived_at": ["is", "not set"]}
-		)
-	)
+	filters = {"team": name, "visibility": VISIBILITY_PUBLIC, "archived_at": ["is", "not set"]}
+	return can_host_public_spaces(community) and bool(frappe.db.exists("GP Project", filters))
 
 
 def is_anonymous_eligible_discussion(discussion):
@@ -114,13 +110,12 @@ def check_public_space_placement(space):
 
 
 def check_community_can_close(community):
-	if community.visibility != VISIBILITY_MEMBER_ACCESS or not community.has_value_changed("visibility"):
-		return
-	if public := public_spaces_blocking_close(community.name):
-		frappe.throw(
-			_("Make these Spaces General or Members only first: {0}").format(", ".join(public)),
-			title=_("This Community has Public Spaces"),
-		)
+	if community.visibility == VISIBILITY_MEMBER_ACCESS and community.has_value_changed("visibility"):
+		if public := public_spaces_blocking_close(community.name):
+			frappe.throw(
+				_("Make these Spaces General or Members only first: {0}").format(", ".join(public)),
+				title=_("This Community has Public Spaces"),
+			)
 
 
 def public_spaces_blocking_close(community):
@@ -148,7 +143,7 @@ def demote_archived_public_spaces(community):
 
 
 def refresh_anonymous_readable(spaces):
-	if not (spaces := [str(space) for space in spaces]):
+	if not (spaces := [str(s) for s in spaces]):
 		return
 	Project = frappe.qb.DocType("GP Project")
 	frappe.qb.update(Project).set(Project.is_anonymous_readable, 0).where(Project.name.isin(spaces)).run()
@@ -192,8 +187,7 @@ class HasVisibility:
 
 	def record_visibility_change(self):
 		if self.has_value_changed("visibility"):
-			self.visibility_set_by = frappe.session.user
-			self.visibility_set_at = frappe.utils.now()
+			self.visibility_set_by, self.visibility_set_at = frappe.session.user, frappe.utils.now()
 
 	def refresh_anonymous_readable_flags(self):
 		refresh_anonymous_readable(self.get_affected_space_names())
@@ -208,9 +202,9 @@ class HasVisibility:
 		lost_access = set()
 		for space in self.get_affected_space_names():
 			holders = {
-				user
+				u
 				for dt in SPACE_STATE_DOCTYPES
-				for user in frappe.get_all(dt, filters={"project": str(space)}, pluck="user", distinct=True)
+				for u in frappe.get_all(dt, filters={"project": str(space)}, pluck="user", distinct=True)
 			}
 			if lost := holders - set(users_who_can_view_space(holders, space)):
 				for dt in SPACE_STATE_DOCTYPES:
@@ -244,10 +238,18 @@ class HasVisibility:
 		role_sets = get_audience_roles(users)
 
 		def snapshot():
-			return (
-				{s: set(users_who_can_view_space(users, s, role_sets=role_sets)) for s in spaces},
-				anonymous_readable_spaces(spaces),
+			pub = (
+				set(
+					frappe.get_all(
+						"GP Project",
+						filters={"name": ["in", [str(s) for s in spaces]], "is_anonymous_readable": 1},
+						pluck="name",
+					)
+				)
+				if spaces
+				else set()
 			)
+			return {s: set(users_who_can_view_space(users, s, role_sets=role_sets)) for s in spaces}, pub
 
 		readers_before, public_before = snapshot()
 		frappe.db.savepoint("visibility_impact")
@@ -270,6 +272,10 @@ class HasVisibility:
 			if len(losing) <= 5
 			else []
 		)
+
+		def count(ss):
+			return frappe.db.count("GP Discussion", {"project": ["in", [str(s) for s in ss]]}) if ss else 0
+
 		return {
 			"blocked_by": self.get_visibility_blockers(visibility),
 			"users_gaining_access": len(set().union(*gained.values())),
@@ -277,10 +283,10 @@ class HasVisibility:
 			"users_losing_access_names": losing_names,
 			"losing_access_are_guests": bool(losing) and losing <= role_sets[1],
 			"readers_after": len(readers_after[spaces[0]]) if self.doctype == "GP Project" else None,
-			"discussions_revealed": count_discussions([s for s in spaces if gained[s]]),
+			"discussions_revealed": count([s for s in spaces if gained[s]]),
 			"spaces_losing_readers": sum(bool(lost[s]) for s in spaces),
-			"discussions_made_public": count_discussions(public_after - public_before),
-			"discussions_no_longer_public": count_discussions(public_before - public_after),
+			"discussions_made_public": count(public_after - public_before),
+			"discussions_no_longer_public": count(public_before - public_after),
 			"leaving_public": bool(public_before - public_after),
 		}
 
@@ -298,19 +304,3 @@ def gameplan_users():
 	return frappe.get_all(
 		"User", filters={"enabled": 1, "roles.role": ["in", GAMEPLAN_ROLES]}, pluck="name", distinct=True
 	)
-
-
-def anonymous_readable_spaces(spaces):
-	if not spaces:
-		return set()
-	return set(
-		frappe.get_all(
-			"GP Project",
-			filters={"name": ["in", [str(s) for s in spaces]], "is_anonymous_readable": 1},
-			pluck="name",
-		)
-	)
-
-
-def count_discussions(spaces):
-	return frappe.db.count("GP Discussion", {"project": ["in", [str(s) for s in spaces]]}) if spaces else 0

@@ -9,6 +9,10 @@ from gameplan.extends.client import get_list
 from gameplan.public_access import MAX_ROWS as MAX_ROWS
 from gameplan.public_access import public_pagination
 
+Fields = list | str | None
+Filters = dict | list | str | None
+Num = int | str
+
 
 def public_list(doctype, fields, filters, order_by, start, limit):
 	start, limit = public_pagination(start, limit)
@@ -26,11 +30,11 @@ def public_list(doctype, fields, filters, order_by, start, limit):
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 def communities(
-	fields: list | str | None = None,
-	filters: dict | list | str | None = None,
+	fields: Fields = None,
+	filters: Filters = None,
 	order_by: str | None = None,
-	start: int | str = 0,
-	limit: int | str = 20,
+	start: Num = 0,
+	limit: Num = 20,
 ):
 	"""Communities a logged-out visitor may read, cleaned for public view."""
 	return public_list("GP Team", fields, filters, order_by, start, limit)
@@ -38,11 +42,11 @@ def communities(
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 def spaces(
-	fields: list | str | None = None,
-	filters: dict | list | str | None = None,
+	fields: Fields = None,
+	filters: Filters = None,
 	order_by: str | None = None,
-	start: int | str = 0,
-	limit: int | str = 20,
+	start: Num = 0,
+	limit: Num = 20,
 ):
 	"""Spaces a logged-out visitor may read, cleaned for public view."""
 	return public_list("GP Project", fields, filters, order_by, start, limit)
@@ -50,11 +54,11 @@ def spaces(
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 def comments(
-	fields: list | str | None = None,
-	filters: dict | list | str | None = None,
+	fields: Fields = None,
+	filters: Filters = None,
 	order_by: str | None = None,
-	start: int | str = 0,
-	limit: int | str = 20,
+	start: Num = 0,
+	limit: Num = 20,
 ):
 	"""Replies a logged-out visitor may read, cleaned for public view."""
 	return public_list("GP Comment", fields, filters, order_by, start, limit)
@@ -62,11 +66,11 @@ def comments(
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 def polls(
-	fields: list | str | None = None,
-	filters: dict | list | str | None = None,
+	fields: Fields = None,
+	filters: Filters = None,
 	order_by: str | None = None,
-	start: int | str = 0,
-	limit: int | str = 20,
+	start: Num = 0,
+	limit: Num = 20,
 ):
 	"""Polls a logged-out visitor may read, cleaned for public view."""
 	return public_list("GP Poll", fields, filters, order_by, start, limit)
