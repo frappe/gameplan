@@ -185,7 +185,7 @@ def public_list_fields(doctype, fields) -> list:
 		return ["name"]
 	selected, allowed_cols = (
 		[],
-		(STANDARD_PUBLIC_FIELDS - {"doctype"}) | PUBLIC_FIELDS[doctype] | AUTHOR_FIELDS[doctype],
+		STANDARD_PUBLIC_FIELDS | PUBLIC_FIELDS[doctype] | AUTHOR_FIELDS[doctype],
 	)
 	for field in fields if isinstance(fields, list) else [fields]:
 		if field == "*":

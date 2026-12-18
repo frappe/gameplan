@@ -103,7 +103,7 @@ const canChange = computed(() => isGameplanAdmin())
 const current = computed(() => visibilityTier(props.visibility))
 const selected = ref<Visibility>(current.value)
 const changing = computed(() => selected.value !== current.value)
-const impact = ref<Record<string, any> | null>(null)
+const impact = ref<Impact | null>(null)
 const previewedTier = ref<Visibility | null>(null)
 const impactLoading = ref(false)
 const [error, impactError] = [ref(''), ref('')]
@@ -163,7 +163,7 @@ async function choose(tier: Visibility) {
       name: props.name,
       method: 'get_visibility_change_impact',
       params: { visibility: tier },
-    })) as unknown as Record<string, any>
+    })) as unknown as Impact
     if (version !== previewVersion || !show.value) return
     if (!result) throw new Error('Could not work out what this changes')
     impact.value = result
@@ -175,6 +175,20 @@ async function choose(tier: Visibility) {
   } finally {
     if (version === previewVersion) impactLoading.value = false
   }
+}
+
+interface Impact {
+  blocked_by: string[]
+  users_gaining_access: number
+  users_losing_access: number
+  users_losing_access_names: string[]
+  losing_access_are_guests: boolean
+  readers_after: number | null
+  discussions_revealed: number
+  discussions_made_public: number
+  discussions_no_longer_public: number
+  spaces_losing_readers: number
+  leaving_public: boolean
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => (n === 1 ? one : many)
@@ -235,7 +249,7 @@ async function save() {
   }
 }
 
-function losingAccessLine(i: Record<string, any>) {
+function losingAccessLine(i: Impact) {
   const names = i.users_losing_access_names
   const who = names.length
     ? names.length === 1

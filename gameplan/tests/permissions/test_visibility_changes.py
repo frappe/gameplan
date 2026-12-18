@@ -169,6 +169,8 @@ class TestVisibilityChanges(GameplanTestCase):
 				frappe.get_doc(dt, name).rename(target, merge=True, force=True)
 			self.assertIn(msg, str(raised.exception))
 			self.assertTrue(frappe.db.exists(dt, name))
+		self.assertEqual(db_val(gen_d, "project"), str(gen.name))
+		self.assertEqual(db_val(disc, "project"), str(self.private_space.name))
 
 		for sp in (self.private_space, gen):
 			with self.as_user(self.second_member), self.assertRaises(frappe.PermissionError):
