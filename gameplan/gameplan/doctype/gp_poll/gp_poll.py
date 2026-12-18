@@ -102,7 +102,7 @@ class GPPoll(HasReactions, Document, GPPollAttributes):
 			frappe.throw(_("A poll can only be attached to a comment in the same discussion"))
 		if comment.owner != frappe.session.user:
 			frappe.throw(_("You can only attach a poll to your own comment"), frappe.PermissionError)
-		if frappe.db.exists("GP Poll", {"comment": self.comment}):
+		if frappe.db.exists("GP Poll", {"comment": str(self.comment)}):
 			frappe.throw(_("A comment can only have one poll"))
 
 	def check_opening_post(self):
@@ -112,7 +112,7 @@ class GPPoll(HasReactions, Document, GPPollAttributes):
 			frappe.throw(_("A poll is either in a comment or in the opening post"))
 		if frappe.db.get_value("GP Discussion", self.discussion, "owner") != frappe.session.user:
 			frappe.throw(_("You can only add a poll to your own discussion"), frappe.PermissionError)
-		if frappe.db.exists("GP Poll", {"discussion": self.discussion, "opening_post": 1}):
+		if frappe.db.exists("GP Poll", {"discussion": str(self.discussion), "opening_post": 1}):
 			frappe.throw(_("A discussion's opening post can only have one poll"))
 
 	def validate(self):
