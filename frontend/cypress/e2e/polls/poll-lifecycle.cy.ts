@@ -115,14 +115,16 @@ describe('Poll lifecycle', () => {
     cy.visit(`/g/community/${community}/space/${space}/discussion/${discussion}`)
     cy.contains('Ship on Friday?').should('be.visible')
     pollAnswer('Yes').should('be.enabled')
-    cy.selectDropdownOption('Poll options', 'End poll')
+    cy.get('button[aria-label="Poll options"]').should('not.exist')
+    cy.selectDropdownOption('Comment options', 'End poll')
     cy.dialog('button:contains("End poll")').click()
     cy.wait('@stopPoll')
 
     cy.contains('Ended').should('exist')
-    // Nothing is left in a stopped multiple-answer poll's menu, so the button is hidden.
-    cy.get('button[aria-label="Poll options"]').should('not.exist')
     pollAnswer('Yes').should('be.disabled')
+    cy.iconButton('Comment options').click()
+    cy.get('[role="menuitem"]:visible').should('not.contain.text', 'End poll')
+    cy.get('body').type('{esc}')
   })
 
   it('keeps a poll-only comment draft across a reload', () => {
@@ -185,11 +187,54 @@ describe('Poll lifecycle', () => {
     assertShare('Yes', '0%')
     assertShare('No', '100%')
 
-    // A radio cannot clear itself, so leaving the poll unanswered goes through the menu.
-    cy.selectDropdownOption('Poll options', 'Retract vote')
+    // A radio cannot clear itself, so leaving the poll unanswered goes through the
+    // Retract vote button under the options.
+    cy.contains('button', 'Retract vote').click()
     cy.dialog('button:contains("Retract vote")').click()
     cy.wait('@retractVote')
     pollChoice('No').should('have.attr', 'aria-checked', 'false')
+    cy.contains('0 votes').should('exist')
+  })
+
+  it('changes and retracts an anonymous vote, and keeps the choice across a reload', () => {
+    cy.request({
+      method: 'POST',
+      url: '/api/v2/document/GP%20Poll',
+      body: {
+        title: 'Pick a launch day',
+        discussion,
+        anonymous: 1,
+        options: [{ title: 'Monday' }, { title: 'Friday' }],
+      },
+    })
+
+    cy.intercept('POST', '/api/v2/document/GP%20Poll/*/method/submit_vote').as('submitVote')
+    cy.intercept('POST', '/api/v2/document/GP%20Poll/*/method/retract_vote').as('retractVote')
+    cy.visit(`/g/community/${community}/space/${space}/discussion/${discussion}`)
+    cy.contains('Pick a launch day').should('be.visible')
+    cy.contains('Anonymous').should('exist')
+
+    pollChoice('Monday').click()
+    cy.wait('@submitVote').its('request.body.option').should('equal', 'Monday')
+    cy.get('[role="dialog"]').should('not.exist')
+    pollChoice('Monday').should('have.attr', 'aria-checked', 'true')
+    cy.contains('1 vote').should('exist')
+
+    pollChoice('Friday').click()
+    cy.wait('@submitVote').its('request.body.option').should('equal', 'Friday')
+    pollChoice('Monday').should('have.attr', 'aria-checked', 'false')
+    pollChoice('Friday').should('have.attr', 'aria-checked', 'true')
+    cy.contains('1 vote').should('exist')
+
+    cy.reload()
+    cy.contains('Pick a launch day').should('be.visible')
+    pollChoice('Friday').should('have.attr', 'aria-checked', 'true')
+    pollChoice('Monday').should('have.attr', 'aria-checked', 'false')
+
+    cy.contains('button', 'Retract vote').click()
+    cy.dialog('button:contains("Retract vote")').click()
+    cy.wait('@retractVote')
+    pollChoice('Friday').should('have.attr', 'aria-checked', 'false')
     cy.contains('0 votes').should('exist')
   })
 
@@ -289,6 +334,7 @@ describe('Poll lifecycle', () => {
     cy.visit(`/g/community/${community}/space/${space}/discussion/${discussion}`)
     cy.contains('Archived poll').should('be.visible')
     cy.contains('button', 'End poll').should('not.exist')
+    cy.contains('button', 'Retract vote').should('not.exist')
     pollChoice('Yes').should('be.disabled')
 
     cy.contains('button', 'Results').click()
@@ -297,7 +343,6 @@ describe('Poll lifecycle', () => {
 
     cy.iconButton('Poll options').click()
     cy.get('[role="menuitem"]:visible').contains('Copy link').should('be.visible')
-    cy.get('[role="menuitem"]:visible').should('not.contain.text', 'Retract vote')
     cy.get('[role="menuitem"]:visible').should('not.contain.text', 'Delete')
     cy.get('body').type('{esc}')
 

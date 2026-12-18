@@ -2,7 +2,7 @@
   <NodeViewWrapper class="not-prose my-3" contenteditable="false">
     <div
       v-if="node.attrs.poll"
-      class="min-w-[50%] max-w-fit rounded-6 border border-outline-gray-2 px-4 py-3"
+      class="rounded-6 border border-outline-gray-2 px-4 pt-4 sm:min-w-[50%] sm:max-w-fit"
     >
       <Poll
         v-if="poll"
@@ -48,7 +48,7 @@
           label="Anonymous"
           :model-value="draft.anonymous"
           :disabled="draft.multiple_answers"
-          @update:model-value="update({ anonymous: Boolean($event) })"
+          @update:model-value="setAnonymous(Boolean($event))"
         />
         <FormControl
           type="checkbox"
@@ -65,6 +65,7 @@
       <PollEndDialog
         v-model="showEndTime"
         :initial="draft.stopped_at"
+        :required="draft.anonymous"
         @schedule="setEndTime"
         @clear="setEndTime(null)"
       />
@@ -74,10 +75,10 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onMounted, ref, useTemplateRef } from 'vue'
 import { NodeViewWrapper, nodeViewProps } from '@tiptap/vue-3'
-import { Button, FormControl, TextInput } from 'frappe-ui'
+import { Button, FormControl, TextInput, dayjsLocal } from 'frappe-ui'
 import Poll from '../Poll.vue'
 import PollEndDialog from '../PollEndDialog.vue'
-import { endTimeLabel } from '@/utils'
+import { endTimeLabel, toSiteTime } from '@/utils'
 import { threadPollsKey, type PollDraft } from './poll-draft'
 
 type InputRef = { focus: () => void } | null
@@ -109,6 +110,17 @@ onMounted(() => {
 function update(patch: Partial<PollDraft>) {
   if (!draft.value) return
   props.updateAttributes({ draft: { ...draft.value, ...patch } })
+}
+
+const ANONYMOUS_POLL_DAYS = 7
+
+function setAnonymous(anonymous: boolean) {
+  if (!anonymous || draft.value?.stopped_at) return update({ anonymous })
+  const inAWeek = dayjsLocal()
+    .add(ANONYMOUS_POLL_DAYS, 'day')
+    .startOf('hour')
+    .format('YYYY-MM-DD HH:mm:ss')
+  update({ anonymous, stopped_at: toSiteTime(inAWeek) })
 }
 
 function setEndTime(siteTime: string | null) {
