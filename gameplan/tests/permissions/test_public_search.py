@@ -94,10 +94,15 @@ class TestPublicSearch(IsolatedSearchIndex, GameplanTestCase):
 		self.assertEqual(response["summary"]["applied_filters"]["owner"], [handle])
 
 		grant_guest_access(self.guest, self.public_space)
+		granted = (
+			public
+			| never_public
+			| {f"GP Discussion:{self.discussions[(VISIBILITY_MEMBER_ACCESS, VISIBILITY_MEMBER_ACCESS)].name}"}
+		)
 		with self.as_user(self.guest):
-			self.assertLessEqual(public | never_public, self.result_ids(search_sqlite("forumneedle")))
+			self.assertEqual(self.result_ids(search_sqlite("forumneedle")), granted)
 		with patch.dict(frappe.conf, gameplan_public_access_enabled=0), self.as_user(self.guest):
-			self.assertLessEqual(public | never_public, self.result_ids(search_sqlite("forumneedle")))
+			self.assertEqual(self.result_ids(search_sqlite("forumneedle")), granted)
 
 	def test_guest_search_rechecks_live_moves_edits_and_deletions_without_reindexing(self):
 		private = self.spaces[(VISIBILITY_MEMBER_ACCESS, VISIBILITY_MEMBER_ACCESS)]
@@ -108,6 +113,11 @@ class TestPublicSearch(IsolatedSearchIndex, GameplanTestCase):
 			ids = self.result_ids(search_sqlite("forumneedle"))
 			self.assertNotIn(f"GP Discussion:{self.public_discussion.name}", ids)
 			self.assertNotIn(f"GP Comment:{self.comment.name}", ids)
+		frappe.db.set_value(
+			"GP Discussion",
+			self.public_discussion.name,
+			{"project": self.public_space.name, "team": self.public_space.team},
+		)
 
 		for doctype, name, values in (
 			("GP Discussion", self.public_discussion.name, {"content": "New text", "title": "New title"}),
@@ -234,6 +244,7 @@ class TestPublicSearch(IsolatedSearchIndex, GameplanTestCase):
 		self.assertEqual(
 			self.result_ids(self.anonymous_search()), {f"GP Discussion:{self.public_discussion.name}"}
 		)
+		frappe.db.set_value("GP Comment", self.comment.name, "deleted_at", None)
 		self.public_space.reload()
 		self.public_space.archive()
 		self.assertEqual(self.anonymous_search()["results"], [])
