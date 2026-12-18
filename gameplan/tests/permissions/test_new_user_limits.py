@@ -35,7 +35,7 @@ MENTION = '<span data-type="mention" data-id="m{n}@example.com" data-label="M{n}
 EVERYONE = '<span data-type="mention" data-id="_everyone_" data-label="everyone">@everyone</span>'
 
 
-class NewUserLimitsTestCase(GameplanTestCase):
+class TestNewUserLimits(GameplanTestCase):
 	def setUp(self):
 		super().setUp()
 		self.enterContext(patch.dict(frappe.conf, {PUBLIC_ACCESS_CONFIG_KEY: 1}))
@@ -47,12 +47,18 @@ class NewUserLimitsTestCase(GameplanTestCase):
 		self.account_age(hours=1)
 
 	def account_age(self, hours):
-		created = now_datetime() - timedelta(hours=hours)
-		frappe.db.set_value("User", self.guest.name, "creation", created, update_modified=False)
+		frappe.db.set_value(
+			"User",
+			self.guest.name,
+			"creation",
+			now_datetime() - timedelta(hours=hours),
+			update_modified=False,
+		)
 
 	def age_doc(self, doc, hours):
-		created = now_datetime() - timedelta(hours=hours)
-		frappe.db.set_value(doc.doctype, doc.name, "creation", created, update_modified=False)
+		frappe.db.set_value(
+			doc.doctype, doc.name, "creation", now_datetime() - timedelta(hours=hours), update_modified=False
+		)
 		return frappe.get_doc(doc.doctype, doc.name)
 
 	def post(self, content="<p>Hello</p>", *, space=None, user=None):
@@ -82,11 +88,12 @@ class NewUserLimitsTestCase(GameplanTestCase):
 				options=[{"title": "Yes"}, {"title": "No"}],
 			).insert()
 
-
-class TestFirstDay(NewUserLimitsTestCase):
-	def test_counters_cannot_be_reset_and_backfill_preserves_high_water_mark(self):
+	def test_first_day_caps_counters_backfill_and_24h_lift(self):
 		from gameplan.gameplan.doctype.gp_user_profile.patches.backfill_first_day_post_counts import execute
 
+		# Refused post does not spend allowance; guest cannot reset or delete profile counters.
+		with self.assertRaises(NewUserLimitError):
+			self.post(IMAGE * 2)
 		first = self.post()
 		profile = frappe.get_doc("GP User Profile", {"user": self.guest.name})
 		with self.as_user(self.guest.name):
@@ -97,9 +104,9 @@ class TestFirstDay(NewUserLimitsTestCase):
 				profile.save()
 		self.assertEqual(frappe.db.get_value("GP User Profile", profile.name, "first_day_discussions"), 1)
 
-		self.post()
-		self.reply()
-		self.poll()
+		# Backfill recomputes counts and preserves high-water mark after deletion.
+		second = self.post()
+		r1, p1 = self.reply(), self.poll()
 		frappe.db.set_value(
 			"GP User Profile", profile.name, {"first_day_discussions": 0, "first_day_replies": 0}
 		)
@@ -107,38 +114,40 @@ class TestFirstDay(NewUserLimitsTestCase):
 		with self.as_user(self.guest.name):
 			frappe.delete_doc(first.doctype, first.name)
 		execute()
-		counts = frappe.db.get_value(
-			"GP User Profile", profile.name, ["first_day_discussions", "first_day_replies"]
+		self.assertEqual(
+			tuple(
+				frappe.db.get_value(
+					"GP User Profile", profile.name, ["first_day_discussions", "first_day_replies"]
+				)
+			),
+			(2, 2),
 		)
-		self.assertEqual(tuple(counts), (2, 2))
 
-	def test_first_day_caps_survive_deletions_ignore_refused_posts_and_lift_after_24h(self):
-		# Refused post does not spend allowance; deletions do not reset discussion or reply/poll caps.
-		with self.assertRaises(NewUserLimitError):
-			self.post(IMAGE * 2)
-		for _ in range(MAX_DISCUSSIONS_IN_FIRST_DAY):
+		# Remaining discussion/reply/poll caps survive deletions and lift after 24h.
+		with self.as_user(self.guest.name):
+			frappe.delete_doc(second.doctype, second.name)
+			for item in (r1, p1):
+				frappe.delete_doc(item.doctype, item.name)
+		for _ in range(MAX_DISCUSSIONS_IN_FIRST_DAY - 2):
 			post = self.post()
 			with self.as_user(self.guest.name):
 				frappe.delete_doc(post.doctype, post.name)
 		with self.assertRaises(NewUserLimitError):
 			self.post()
-
-		for index in range(MAX_REPLIES_IN_FIRST_DAY):
-			item = self.reply() if index % 2 else self.poll()
+		for i in range(MAX_REPLIES_IN_FIRST_DAY - 2):
+			item = self.reply() if i % 2 else self.poll()
 			with self.as_user(self.guest.name):
 				frappe.delete_doc(item.doctype, item.name)
-		with self.assertRaises(NewUserLimitError):
-			self.reply()
-		with self.assertRaises(NewUserLimitError):
-			self.poll()
+		for fn in (self.reply, self.poll):
+			with self.assertRaises(NewUserLimitError):
+				fn()
 
 		self.account_age(hours=25)
 		for _ in range(MAX_DISCUSSIONS_IN_FIRST_DAY + 1):
 			self.post()
 
-
-class TestPerPostAndEditWindow(NewUserLimitsTestCase):
-	def test_per_post_limits_on_images_links_attachments_mentions_discussions_and_edits(self):
+	def test_per_post_limits_edit_window_exemptions_and_hooks(self):
+		# Allowed boundary payloads, blocked per-post payloads, and edit checks.
 		self.reply(IMAGE + EMOJI + EMOJI)
 		self.reply(LINK.format(n=1) + LINK.format(n=2))
 		self.reply(MENTION.format(n=1) + MENTION.format(n=2))
@@ -155,20 +164,18 @@ class TestPerPostAndEditWindow(NewUserLimitsTestCase):
 				self.reply(bad)
 		with self.assertRaises(NewUserLimitError):
 			self.post(IMAGE * 2)
-		comment = self.reply()
-		with self.as_user(self.guest.name), self.assertRaises(NewUserLimitError):
-			comment.content = IMAGE * 2
-			comment.save()
-
-	def test_edit_window_blocks_late_edits_and_tampering_while_keeping_votes_reactions_and_members(self):
-		# Own reply editable within 24h, blocked after 24h, and creation cannot be tampered with.
 		comment = self.age_doc(self.reply(), hours=23)
 		with self.as_user(self.guest.name):
+			with self.assertRaises(NewUserLimitError):
+				comment.content = IMAGE * 2
+				comment.save()
+			comment.reload()
 			comment.content = "<p>Fixed a typo</p>"
 			comment.save()
+
+		# Past 24h: late edits and creation tampering are blocked; reactions, member edits, poll votes work.
 		comment = self.age_doc(comment, hours=25)
-		stored_creation = comment.creation
-		fresh = str(now_datetime())
+		stored_creation, fresh = comment.creation, str(now_datetime())
 		for changes in (
 			{"content": "<p>Too late</p>"},
 			{"creation": fresh, "content": "<p>Too late</p>"},
@@ -179,11 +186,10 @@ class TestPerPostAndEditWindow(NewUserLimitsTestCase):
 		stored = frappe.db.get_value("GP Comment", comment.name, ("creation", "content"), as_dict=True)
 		self.assertEqual(stored.creation, stored_creation)
 		self.assertNotIn("Too late", stored.content)
-
-		# Reacting, member edits, and poll voting remain allowed past 24h; poll option edits are blocked.
 		with self.as_user(self.guest.name):
-			reactions = comment.react(operations=[{"emoji": "👍", "operation": "add"}])
-		self.assertEqual([r.emoji for r in reactions], ["👍"])
+			self.assertEqual(
+				[r.emoji for r in comment.react(operations=[{"emoji": "👍", "operation": "add"}])], ["👍"]
+			)
 		with self.as_user(self.member.name):
 			comment.reload()
 			comment.content = "<p>Edited by a member</p>" + IMAGE * 3
@@ -198,13 +204,14 @@ class TestPerPostAndEditWindow(NewUserLimitsTestCase):
 			poll.submit_vote("No")
 			poll.retract_vote()
 
-	def test_exemptions_and_hook_coverage(self):
+		# Invited spaces, members, and system fixtures are exempt; hook covers every creatable doctype.
 		for _ in range(MAX_DISCUSSIONS_IN_FIRST_DAY + 1):
 			self.post(IMAGE * 3, space=self.invited_space)
 			self.post(IMAGE * 3 + EVERYONE, user=self.member.name)
 		self.assertTrue(create_comment(self.thread, content=IMAGE * 3, owner=self.guest).name)
-
 		self.assertEqual(set(POST_FIELDS), GUEST_CREATABLE_DOCTYPES)
 		for doctype in GUEST_CREATABLE_DOCTYPES:
-			hooks = frappe.get_hooks("doc_events").get(doctype, {}).get("validate", [])
-			self.assertIn("gameplan.new_user_limits.check_new_user_limits", hooks)
+			self.assertIn(
+				"gameplan.new_user_limits.check_new_user_limits",
+				frappe.get_hooks("doc_events").get(doctype, {}).get("validate", []),
+			)
