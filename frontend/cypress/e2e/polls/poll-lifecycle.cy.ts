@@ -196,6 +196,48 @@ describe('Poll lifecycle', () => {
     cy.contains('0 votes').should('exist')
   })
 
+  it('changes and retracts an anonymous vote, and keeps the choice across a reload', () => {
+    cy.request({
+      method: 'POST',
+      url: '/api/v2/document/GP%20Poll',
+      body: {
+        title: 'Pick a launch day',
+        discussion,
+        anonymous: 1,
+        options: [{ title: 'Monday' }, { title: 'Friday' }],
+      },
+    })
+
+    cy.intercept('POST', '/api/v2/document/GP%20Poll/*/method/submit_vote').as('submitVote')
+    cy.intercept('POST', '/api/v2/document/GP%20Poll/*/method/retract_vote').as('retractVote')
+    cy.visit(`/g/community/${community}/space/${space}/discussion/${discussion}`)
+    cy.contains('Pick a launch day').should('be.visible')
+    cy.contains('Anonymous').should('exist')
+
+    pollChoice('Monday').click()
+    cy.wait('@submitVote').its('request.body.option').should('equal', 'Monday')
+    cy.get('[role="dialog"]').should('not.exist')
+    pollChoice('Monday').should('have.attr', 'aria-checked', 'true')
+    cy.contains('1 vote').should('exist')
+
+    pollChoice('Friday').click()
+    cy.wait('@submitVote').its('request.body.option').should('equal', 'Friday')
+    pollChoice('Monday').should('have.attr', 'aria-checked', 'false')
+    pollChoice('Friday').should('have.attr', 'aria-checked', 'true')
+    cy.contains('1 vote').should('exist')
+
+    cy.reload()
+    cy.contains('Pick a launch day').should('be.visible')
+    pollChoice('Friday').should('have.attr', 'aria-checked', 'true')
+    pollChoice('Monday').should('have.attr', 'aria-checked', 'false')
+
+    cy.contains('button', 'Retract vote').click()
+    cy.dialog('button:contains("Retract vote")').click()
+    cy.wait('@retractVote')
+    pollChoice('Friday').should('have.attr', 'aria-checked', 'false')
+    cy.contains('0 votes').should('exist')
+  })
+
   // A poll is a post like any other, so it carries reactions too. Reacting to it used
   // to blow up: GP Poll rendered the Reactions widget without mixing in HasReactions,
   // so the `react` doc-method the widget posts to did not exist.
