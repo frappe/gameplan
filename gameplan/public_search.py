@@ -51,20 +51,15 @@ class PublicGameplanSearch(GameplanSearch):
 			if not self._has_filters(filters) and not self._parse_sort_by(sort_by)[0]:
 				return self._empty_search_result(title_only, filters)
 			query = ""
-		effective = {
-			**filters,
-			"doctype": [d for d in filters.get("doctype", self.SEARCH_DOCTYPES) if d in self.SEARCH_DOCTYPES],
-		}
-		response = super().search(query, title_only, effective, sort_by=sort_by)
-		results = self._public_results(response["results"])[: self.RESULT_LIMIT]
-		response["results"] = results
-		response["summary"].update(
-			applied_filters=filters,
-			total_matches=len(results),
-			returned_matches=len(results),
-			filtered_matches=len(results),
+		dts = [d for d in filters.get("doctype", self.SEARCH_DOCTYPES) if d in self.SEARCH_DOCTYPES]
+		resp = super().search(query, title_only, {**filters, "doctype": dts}, sort_by=sort_by)
+		results = self._public_results(resp["results"])[: self.RESULT_LIMIT]
+		resp["results"] = results
+		n = len(results)
+		resp["summary"].update(
+			applied_filters=filters, total_matches=n, returned_matches=n, filtered_matches=n
 		)
-		return response
+		return resp
 
 	def _expand_query_with_corrections(self, query):
 		# Shared vocabulary includes private posts; never use it for suggestions.
@@ -72,55 +67,49 @@ class PublicGameplanSearch(GameplanSearch):
 
 	def get_filter_options(self):
 		self.require_access()
-		options = {"authors": {}, "projects": {}, "teams": {}, "doctypes": {}, "tags": {}}
+		options = {k: {} for k in ("authors", "projects", "teams", "doctypes", "tags")}
 		if not self.is_search_enabled() or not self.index_exists():
 			return options
-		Project = frappe.qb.DocType("GP Project")
-		spaces = (
-			frappe.qb.from_(Project)
-			.select(Project.name, Project.team)
-			.where(self.space_criterion(Project))
-			.run(as_dict=True)
-		)
+		P = frappe.qb.DocType("GP Project")
+		spaces = frappe.qb.from_(P).select(P.name, P.team).where(self.space_criterion(P)).run(as_dict=True)
 		options["projects"] = {str(s.name): 0 for s in spaces}
 		options["teams"] = {s.team: 0 for s in spaces}
 		options["doctypes"] = {dt: 0 for dt in self.SEARCH_DOCTYPES}
 		return options
 
 	def _public_results(self, results):
-		live_rows = self._live_rows(results)
-		authors = handles_for({row.owner for row in live_rows.values()})
+		live = self._live_rows(results)
+		authors = handles_for({row.owner for row in live.values()})
 		if gameplan.is_guest():
 			authors[frappe.session.user] = frappe.session.user
-		public_results = []
+		copy_keys = (
+			"id",
+			"doctype",
+			"name",
+			"title",
+			"content",
+			"modified",
+			"reference_doctype",
+			"reference_name",
+		)
+		out = []
 		for r in results:
-			row = live_rows.get(r["id"])
+			row = live.get(r["id"])
 			if not row or str(r["project"]) != str(row.project) or r["team"] != row.team:
 				continue
-			if r.get("content_hash") != content_fingerprint(
+			fp = content_fingerprint(
 				self._process_content(row.get("title")), self._process_content(row.content)
-			):
+			)
+			if r.get("content_hash") != fp:
 				continue
 			if r["doctype"] == "GP Comment" and (
 				r["reference_doctype"] != row.reference_doctype
 				or str(r["reference_name"]) != str(row.reference_name)
 			):
 				continue
-			public_results.append(
+			out.append(
 				{
-					**{
-						k: r.get(k)
-						for k in (
-							"id",
-							"doctype",
-							"name",
-							"title",
-							"content",
-							"modified",
-							"reference_doctype",
-							"reference_name",
-						)
-					},
+					**{k: r.get(k) for k in copy_keys},
 					"project": str(row.project),
 					"team": row.team,
 					"comments_count": row.get("comments_count") or 0,
@@ -128,52 +117,40 @@ class PublicGameplanSearch(GameplanSearch):
 					"reference_title": row.get("reference_title"),
 				}
 			)
-		return public_results
+		return out
 
 	def _live_rows(self, results):
 		rows = {}
-		for doctype in self.SEARCH_DOCTYPES:
-			if not (names := [r["name"] for r in results if r["doctype"] == doctype]):
+		for dt in self.SEARCH_DOCTYPES:
+			if not (names := [r["name"] for r in results if r["doctype"] == dt]):
 				continue
-			for query, Content, Project, Parent in self.live_queries(doctype):
-				content = Content.description if doctype == "GP Task" else Content.content
-				fields = [
-					Content.name,
-					Content.owner,
-					content.as_("content"),
-					Project.name.as_("project"),
-					Project.team,
-				]
+			for query, C, P, Parent in self.live_queries(dt):
+				content = C.description if dt == "GP Task" else C.content
+				fields = [C.name, C.owner, content.as_("content"), P.name.as_("project"), P.team]
 				fields += (
-					[Content.reference_name, Content.reference_doctype, Parent.title.as_("reference_title")]
-					if doctype == "GP Comment"
-					else [Content.title, *([Content.comments_count] if doctype == "GP Discussion" else [])]
+					[C.reference_name, C.reference_doctype, Parent.title.as_("reference_title")]
+					if dt == "GP Comment"
+					else [C.title, *([C.comments_count] if dt == "GP Discussion" else [])]
 				)
-				rows.update(
-					{
-						f"{doctype}:{row.name}": row
-						for row in query.select(*fields).where(Content.name.isin(names)).run(as_dict=True)
-					}
-				)
+				for row in query.select(*fields).where(C.name.isin(names)).run(as_dict=True):
+					rows[f"{dt}:{row.name}"] = row
 		return rows
 
 	def live_queries(self, doctype):
-		Content, Project = frappe.qb.DocType(doctype), frappe.qb.DocType("GP Project")
-		for parent_doctype in self.COMMENT_PARENTS if doctype == "GP Comment" else (doctype,):
-			Parent = frappe.qb.DocType(parent_doctype)
-			query = frappe.qb.from_(Content)
+		C, P = frappe.qb.DocType(doctype), frappe.qb.DocType("GP Project")
+		for parent_dt in self.COMMENT_PARENTS if doctype == "GP Comment" else (doctype,):
+			Parent = frappe.qb.DocType(parent_dt)
+			q = frappe.qb.from_(C)
 			if doctype == "GP Comment":
-				query = (
-					query.join(Parent)
-					.on(Content.reference_name == Parent.name)
-					.where((Content.reference_doctype == parent_doctype) & Content.deleted_at.isnull())
+				q = (
+					q.join(Parent)
+					.on(C.reference_name == Parent.name)
+					.where((C.reference_doctype == parent_dt) & C.deleted_at.isnull())
 				)
 			yield (
-				query.join(Project)
-				.on(Parent.project == Project.name)
-				.where(self.space_criterion(Project, parent_doctype)),
-				Content,
-				Project,
+				q.join(P).on(Parent.project == P.name).where(self.space_criterion(P, parent_dt)),
+				C,
+				P,
 				Parent,
 			)
 
@@ -197,10 +174,9 @@ class GuestGameplanSearch(PublicGameplanSearch):
 
 	def validate_filters(self, filters):
 		filters = validate_search_filters(filters, bounded=True)
-		owners = filters.get("owner", [])
-		if any(looks_like_user_id(o) and o != frappe.session.user for o in owners):
-			frappe.throw("Use profile handles to filter authors.", frappe.PermissionError)
-		if owners:
+		if owners := filters.get("owner", []):
+			if any(looks_like_user_id(o) and o != frappe.session.user for o in owners):
+				frappe.throw("Use profile handles to filter authors.", frappe.PermissionError)
 			users = users_for_handles(owners)
 			filters["owner"] = [users.get(o, o) for o in owners]
 		return filters
@@ -213,50 +189,35 @@ class GuestGameplanSearch(PublicGameplanSearch):
 		if not self.is_search_enabled() or not self.index_exists():
 			return options
 		Tag = frappe.qb.DocType("GP Tag Link")
-		for doctype in self.SEARCH_DOCTYPES:
-			for query, Content, Project, _Parent in self.live_queries(doctype):
-				for row in (
-					query.select(
-						Content.owner,
-						Project.name.as_("project"),
-						Project.team,
-						Count(Content.name).as_("count"),
-					)
-					.groupby(Content.owner, Project.name, Project.team)
-					.run(as_dict=True)
-				):
-					for facet, value in (
-						("authors", row.owner),
-						("projects", str(row.project)),
-						("teams", row.team),
-						("doctypes", doctype),
+		for dt in self.SEARCH_DOCTYPES:
+			for q, C, P, _ in self.live_queries(dt):
+				sel = q.select(C.owner, P.name.as_("project"), P.team, Count(C.name).as_("n"))
+				for r in sel.groupby(C.owner, P.name, P.team).run(as_dict=True):
+					for f, v in (
+						("authors", r.owner),
+						("projects", str(r.project)),
+						("teams", r.team),
+						("doctypes", dt),
 					):
-						options[facet][value] = options[facet].get(value, 0) + row.count
-				if doctype in ("GP Discussion", "GP Comment"):
-					for tag in (
-						query.join(Tag)
-						.on(
-							(Tag.parenttype == doctype)
-							& (Tag.parent == Content.name)
-							& (Tag.parentfield == "tags")
-						)
-						.select(Tag.label, Count(Tag.name).as_("count"))
+						options[f][v] = options[f].get(v, 0) + r.n
+				if dt in PUBLIC_SEARCH_DOCTYPES:
+					on = (Tag.parenttype == dt) & (Tag.parent == C.name) & (Tag.parentfield == "tags")
+					for t in (
+						q.join(Tag)
+						.on(on)
+						.select(Tag.label, Count(Tag.name).as_("n"))
 						.groupby(Tag.label)
 						.run(as_dict=True)
 					):
-						if tag.label:
-							options["tags"][tag.label] = options["tags"].get(tag.label, 0) + tag.count
+						if t.label:
+							options["tags"][t.label] = options["tags"].get(t.label, 0) + t.n
 		return for_guest(options)
 
 
 def search_for_viewer():
-	return (
-		PublicGameplanSearch()
-		if gameplan.is_anonymous()
-		else GuestGameplanSearch()
-		if gameplan.is_guest()
-		else GameplanSearch()
-	)
+	if gameplan.is_anonymous():
+		return PublicGameplanSearch()
+	return GuestGameplanSearch() if gameplan.is_guest() else GameplanSearch()
 
 
 def validate_search_filters(filters, *, anonymous=False, bounded=False):
