@@ -893,6 +893,27 @@ class TestFeedLastPostPreview(DiscussionFeedTestCase):
 
 		self.assertEqual(row.last_comment_content, "The latest reply")
 
+	def test_a_reply_that_opens_with_a_quote_previews_its_own_words(self):
+		discussion = self.post(self.member, "Thread")
+		self.comment(
+			discussion,
+			self.second_member,
+			'<blockquote data-rich-quote-id="q1"><p>What happened last time?</p></blockquote>'
+			"<p>It shipped late</p>",
+		)
+
+		[row] = self.feed(self.member)
+
+		self.assertEqual(row.last_comment_content, "It shipped late")
+
+	def test_a_reply_that_is_only_a_quote_still_previews_the_quote(self):
+		discussion = self.post(self.member, "Thread")
+		self.comment(discussion, self.second_member, "<blockquote><p>Agreed</p></blockquote>")
+
+		[row] = self.feed(self.member)
+
+		self.assertEqual(row.last_comment_content, "Agreed")
+
 	def test_it_names_the_last_poll(self):
 		discussion = self.post(self.member, "Thread")
 		with self.as_user(self.second_member):
