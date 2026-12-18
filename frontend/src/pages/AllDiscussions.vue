@@ -31,8 +31,6 @@
       <DiscussionFeedBar v-model="currentFeed" :counts="{ unread: unreadCount }" />
     </template>
 
-    <!-- The feed is filtered by the Community list and its rows link through the Space
-         list, so without them it would read as empty or fail to draw. -->
     <LoadError
       v-if="communityDataError"
       :message="errorText(communityDataError, 'Could not load discussions.')"

@@ -4,8 +4,6 @@
     <slot />
 
     <template #nav>
-      <!-- Someone reading the public site gets what they can use without an account. Log in
-           sits in each page's header, so the bar does not offer it a second time. -->
       <MobileNav v-if="publicVisitor && !routeHidesMobileNav">
         <MobileNavItem
           label="Discussions"

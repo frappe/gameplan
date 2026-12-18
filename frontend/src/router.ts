@@ -7,7 +7,6 @@ import {
   type RouteRecordRaw,
 } from 'vue-router'
 import { until } from '@vueuse/core'
-import { call } from 'frappe-ui'
 import { session } from './data/session'
 import { users, usersReady } from './data/users'
 import { communities, getCommunity } from './data/communities'
@@ -19,6 +18,7 @@ import { currentShowAllDiscussions } from './data/sidebarPreferences'
 import { tasksAndPagesEnabled } from './data/tasksAndPages'
 import { settingsBackgroundPath } from './components/Settings'
 import {
+  fetchDoc,
   isAnonymousVisitor,
   isPublicVisitor,
   loginUrl,
@@ -177,9 +177,6 @@ const routes: RouteRecordRaw[] = [
     path: '/community/:communityId/discussions',
     component: () => import('@/pages/Discussions.vue'),
     props: true,
-    // Signed-out visitors get a read-only community forum here. The resolver still
-    // requires the community to be in the public list, and its feed is restricted to
-    // Public spaces by the server.
     meta: { communityScope: true, public: true, prefetch: true },
   },
   {
@@ -313,8 +310,6 @@ const routes: RouteRecordRaw[] = [
     path: '/404',
     name: 'NotFound',
     component: () => import('@/pages/NotFound.vue'),
-    // Public so a visitor can be told a page failed to load; the guard still sends a
-    // visitor whose page was not found to log in.
     meta: { communitySidebar: true, public: true },
   },
   {
@@ -868,19 +863,10 @@ router.beforeEach(async (to, from) => {
   loadRouteLocation(to).catch(() => {})
   saveAndRestoreScrollPosition(to, from)
 
-  // `meta.public` marks a page anonymous visitors may read, which still needs the guards
-  // below. Only the invitation error page stands outside the app and skips them.
   if (to.name === 'InvitationInvalid') return true
+  if (to.name === 'Login' && session.isLoggedIn) return { name: 'Home' }
+  if (to.name !== 'Login' && !session.isLoggedIn && !isPublicRoute(to)) return sendToLogin(to)
 
-  if (to.name === 'Login' && session.isLoggedIn) {
-    return { name: 'Home' }
-  }
-
-  if (to.name !== 'Login' && !session.isLoggedIn && !isPublicRoute(to)) {
-    return sendToLogin(to)
-  }
-
-  // The server resolves a linked reply's page before the public thread loads.
   if (
     !session.isLoggedIn &&
     from.matched.length &&
@@ -893,15 +879,10 @@ router.beforeEach(async (to, from) => {
   }
 
   if (!session.isLoggedIn && to.name !== 'Login') {
-    // Reading a public space without signing in. Whatever this visitor cannot see, they
-    // are asked to log in for, the way Discourse does it: the page may well exist for
-    // someone signed in, and "not found" would be the wrong answer.
     const result = await resolveRoute(to, from)
     if (!(result && typeof result === 'object' && 'name' in result && result.name === 'NotFound')) {
       return result
     }
-    // Unless the Community or Space list failed to load: then nothing was looked up, and
-    // the not-found page says so with a Retry that comes back here.
     if (communityDataError.value) return { name: 'NotFound', query: { redirect: to.fullPath } }
     return sendToLogin(to)
   }
@@ -909,11 +890,6 @@ router.beforeEach(async (to, from) => {
   return resolveRoute(to, from)
 })
 
-/**
- * A route someone who is not signed in may open: every record it matches says so with
- * `meta.public`, and the site has public access switched on. An allowlist on purpose; a
- * route nobody marked stays behind the login.
- */
 function isPublicRoute(to: RouteLocationNormalized) {
   return (
     publicAccessEnabled() &&
@@ -923,7 +899,6 @@ function isPublicRoute(to: RouteLocationNormalized) {
 }
 
 function sendToLogin(to: RouteLocationNormalized) {
-  // `href` carries the router base (/g), so login returns the visitor to this page.
   window.location.href = loginUrl(router.resolve(to.fullPath).href)
   return { name: 'Login' }
 }
@@ -1014,36 +989,31 @@ async function resolveRoute(
   communityState.scope(communityId)
 }
 
-// Keep the settings background until navigation commits, including cancelled transitions.
-router.afterEach((to, _from, failure) => {
+router.afterEach((to, from, failure) => {
   if (!failure && !to.matched.some((record) => record.meta?.settingsOverlay)) {
     settingsBackgroundPath.value = null
   }
-})
-
-// Discard metadata from the previous server-rendered page during app navigation.
-router.afterEach((to, from) => {
   if (!from.matched.length) return
   document.querySelectorAll('[data-public-seo]').forEach((element) => element.remove())
   const indexable =
-    isAnonymousVisitor() &&
+    isPublicVisitor() &&
     (to.path === '/' || ['Discussions', 'SpaceDiscussions', 'Discussion'].includes(String(to.name)))
-  const robots = document.createElement('meta')
-  robots.name = 'robots'
-  robots.content = indexable && publicAccessEnabled() ? 'index, follow' : 'noindex, follow'
-  robots.setAttribute('data-public-seo', '')
-  document.head.append(robots)
-  if (indexable && publicAccessEnabled()) {
-    const canonical = document.createElement('link')
-    canonical.rel = 'canonical'
+  const appendHead = <K extends 'meta' | 'link'>(
+    tag: K,
+    props: Partial<HTMLElementTagNameMap[K]>,
+  ) => {
+    const el = Object.assign(document.createElement(tag), props)
+    el.setAttribute('data-public-seo', '')
+    document.head.append(el)
+  }
+  appendHead('meta', { name: 'robots', content: indexable ? 'index, follow' : 'noindex, follow' })
+  if (indexable) {
     const path = router.resolve({
       ...to,
       query: to.query.page ? { page: to.query.page } : {},
       hash: '',
     }).href
-    canonical.href = new URL(path, window.location.origin).href
-    canonical.setAttribute('data-public-seo', '')
-    document.head.append(canonical)
+    appendHead('link', { rel: 'canonical', href: new URL(path, window.location.origin).href })
   }
 })
 
@@ -1298,15 +1268,7 @@ async function getProjectContentDoc(doctype: ContentRouteDescriptor['doctype'], 
 
 async function fetchProjectContentDoc(doctype: ContentRouteDescriptor['doctype'], name: string) {
   try {
-    if (isAnonymousVisitor()) {
-      // frappe.client.get needs a signed-in user. The document route is open to
-      // anonymous visitors for what they may read, cleaned on the way out.
-      const response = await fetch(
-        `/api/v2/document/${encodeURIComponent(doctype)}/${encodeURIComponent(name)}`,
-      )
-      return response.ok ? ((await response.json()).data as ProjectContentDoc) : null
-    }
-    return await call<ProjectContentDoc>('frappe.client.get', { doctype, name })
+    return await fetchDoc<ProjectContentDoc>(doctype, name)
   } catch (error) {
     if (isNetworkError(error)) return undefined
     return null
@@ -1331,7 +1293,5 @@ function isCurrentContentRoute(
 
 async function findSpace(spaceId: string): Promise<Space | null> {
   await ensureCommunityDataLoaded()
-  const local = getSpace(spaceId)
-  if (local) return local
-  return await fetchSpace(spaceId)
+  return getSpace(spaceId) ?? (await fetchSpace(spaceId))
 }

@@ -76,7 +76,6 @@
       </template>
     </div>
 
-    <!-- Held back until the replies arrive, so it never sits under the loading skeleton. -->
     <PublicPager
       v-if="isAnonymousVisitor() && comments.data != null"
       class="mb-6"
@@ -345,7 +344,6 @@ const props = withDefaults(defineProps<Props>(), {
   hideNewComment: false,
 })
 
-// Replies here are readable by anyone on the internet, so the composer says so.
 const inPublicSpace = computed(() => notableAudience(props.space?.visibility) === VISIBILITY_PUBLIC)
 
 const emit = defineEmits<{
@@ -358,7 +356,6 @@ const emit = defineEmits<{
 
 const router = useRouter()
 const route = useRoute()
-// A visitor's page of replies, from `?page`. The pager reloads the page, so it stays fixed.
 const replyPageStart = publicPageStart(route.query.page)
 let unsubscribeFromDoc: (() => void) | null = null
 let stopActivityUpdates: (() => void) | null = null
@@ -407,7 +404,6 @@ const composerStorageKey = computed(() => {
 const comments = useList<GPComment>({
   doctype: 'GP Comment',
   url: publicListUrl('GP Comment'),
-  // Logged-out readers page through the thread; only signed-in readers keep it for offline.
   cacheKey: isAnonymousVisitor() ? undefined : commentsCacheKey(props.doctype, props.name),
   fields: COMMENT_FIELDS,
   transform(data) {

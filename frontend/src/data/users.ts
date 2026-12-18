@@ -123,11 +123,6 @@ const firstFetchSettled = ref(false)
  */
 export const usersReady = readonly(firstFetchSettled)
 
-/**
- * Start the app without the user list, for someone who is not signed in. `get_user_info`
- * is closed to them; the authors on a public page are looked up one by one instead (see
- * `requestPublicProfile`).
- */
 export function settleUsersWithoutFetching() {
   firstFetchSettled.value = true
 }
@@ -191,10 +186,6 @@ export function useUser(...args: [] | [user: string | null | undefined]): UserIn
   return usersByName[user]
 }
 
-// For someone who is not signed in, a user id is a profile handle (the server never sends
-// them an email address). Each handle seen is looked up once, batched per tick, and the
-// name and avatar merged into its placeholder. A handle the server will not describe (its
-// owner wrote nothing public) keeps the placeholder.
 const requestedHandles = new Set<string>()
 const pendingHandles = new Set<string>()
 let publicProfileTimer: number | null = null
@@ -216,28 +207,22 @@ interface PublicProfile {
 
 async function fetchPublicProfiles() {
   publicProfileTimer = null
-  // Match the server's 100-profile cap without dropping the rest of a long thread.
   const handles = [...pendingHandles].slice(0, 100)
   handles.forEach((handle) => pendingHandles.delete(handle))
-  await fetchPublicProfileBatch(handles)
-  if (pendingHandles.size) publicProfileTimer ??= window.setTimeout(fetchPublicProfiles, 0)
-}
-
-async function fetchPublicProfileBatch(handles: string[]) {
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const profiles = await call<PublicProfile[]>('gameplan.api.get_public_user_info', { handles })
-      for (const profile of profiles) {
-        Object.assign(usersByName[profile.handle] ?? useUser(profile.handle), {
-          full_name: profile.full_name,
-          user_image: profile.image || '',
-          image_background_color: profile.image_background_color || '',
-          is_image_background_removed: profile.is_image_background_removed || 0,
-          user_profile: profile.handle,
+      for (const p of profiles) {
+        Object.assign(usersByName[p.handle] ?? useUser(p.handle), {
+          full_name: p.full_name,
+          user_image: p.image || '',
+          image_background_color: p.image_background_color || '',
+          is_image_background_removed: p.is_image_background_removed || 0,
+          user_profile: p.handle,
           isPlaceholder: false,
         })
       }
-      return
+      break
     } catch (error) {
       if (attempt === 2) {
         handles.forEach((handle) => requestedHandles.delete(handle))
@@ -247,6 +232,7 @@ async function fetchPublicProfileBatch(handles: string[]) {
       }
     }
   }
+  if (pendingHandles.size) publicProfileTimer ??= window.setTimeout(fetchPublicProfiles, 0)
 }
 
 function getPlaceholderUser(user: string) {

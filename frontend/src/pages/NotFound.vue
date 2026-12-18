@@ -14,8 +14,6 @@
       </slot>
     </PageHeader>
     <div class="body-container py-8">
-      <!-- The guard sends a visitor here when the Community or Space list failed to load,
-           with the page they asked for kept in `redirect` for Retry. -->
       <LoadError
         v-if="loadFailedFor"
         :message="errorText(communityDataError, 'Could not load this page.')"
@@ -29,8 +27,6 @@
           target="_self"
         />
       </LoadError>
-      <!-- Not signed in: the page may well exist for a member whose session ran out, so
-           say so without confirming it, and offer the way back in. -->
       <EmptyStateBox
         v-else-if="anonymous"
         icon="lucide-link-2-off"
@@ -85,9 +81,6 @@ const homeRoute = computed(() => getHomeRoute())
 
 const route = useRoute()
 const router = useRouter()
-// The in-app address of the page that could not load. Only a path, so Retry stays in the app.
-// Only the router's own not-found page with a failed load counts: this component also sits
-// inside other pages, whose address may carry an unrelated `redirect`.
 const loadFailedFor = computed(() => {
   if (route.name !== 'NotFound' || !communityDataError.value) return null
   const redirect = route.query.redirect
@@ -95,24 +88,19 @@ const loadFailedFor = computed(() => {
     ? redirect
     : null
 })
-
-// After login, open the page that failed, not this one: signed in, this address shows a
-// plain not-found once the failure is gone.
 const loginToDestination = computed(() =>
   loginUrl(loadFailedFor.value ? router.resolve(loadFailedFor.value).href : undefined),
 )
 
 async function retry() {
-  // Read it first: a successful reload clears the error, and with it loadFailedFor.
   const destination = loadFailedFor.value
   await reloadCommunityData()
   if (!communityDataError.value && destination) await router.replace(destination)
 }
 
-const shownTitle = computed(() => {
-  if (loadFailedFor.value) return 'Could not load page'
-  return anonymous ? 'Page unavailable' : props.title
-})
+const shownTitle = computed(() =>
+  loadFailedFor.value ? 'Could not load page' : anonymous ? 'Page unavailable' : props.title,
+)
 
 usePageMeta(() => ({ title: shownTitle.value }))
 </script>

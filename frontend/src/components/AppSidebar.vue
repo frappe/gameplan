@@ -41,8 +41,6 @@
           </div>
 
           <nav class="mt-0.5 flex flex-col gap-0.5">
-            <!-- With no General Spaces, the first group's heading sits right under
-                 "Spaces" rather than after a gap that reads like an empty group. -->
             <template v-for="(group, index) in spaceGroups" :key="group.label">
               <SidebarLabel
                 v-if="group.label"
@@ -108,9 +106,6 @@
               </SidebarItem>
             </template>
 
-            <!-- The page's LoadError box is too tall for this column, so the sidebar
-                 says the same thing in its empty-message style. A visitor has no cached
-                 list, so any row here came from the page's own lookup: say it failed. -->
             <div
               v-if="spacesStatus === 'failed' || (publicView && spaces.error)"
               class="mt-1 px-2 text-xs leading-relaxed text-ink-gray-5"

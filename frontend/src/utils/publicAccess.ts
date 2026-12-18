@@ -1,83 +1,47 @@
-/**
- * People who are not signed in, reading a public space.
- *
- * The server decides what they may read and cleans what it sends them
- * (gameplan/public_payload.py): authors arrive as profile handles, never emails, and there
- * are no member lists, voters or reactors. This module only decides what the app shows them.
- */
-
-import { computed, type ComputedRef } from 'vue'
+import { computed, watch, type ComputedRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { call } from 'frappe-ui'
+import { sessionUserFromCookie } from '@/utils/sessionCookie'
 
-/** Whether nobody is signed in. Read from the cookie so data modules can ask at import time. */
+export const PUBLIC_PAGE_SIZE = 50
+
 export function isAnonymousVisitor(): boolean {
-  return !getSessionUserFromCookie()
+  return !sessionUserFromCookie()
 }
 
-export function getSessionUserFromCookie(): string | null {
-  const cookies = new URLSearchParams(document.cookie.split('; ').join('&'))
-  const user = cookies.get('user_id')
-  return user === 'Guest' ? null : user
-}
-
-/** Whether this site lets people who are not signed in read Public spaces. */
 export function publicAccessEnabled(): boolean {
   return Boolean(window.public_access_enabled)
 }
 
-/** Whether the current visitor is reading the public view of the app. */
 export function isPublicVisitor(): boolean {
   return isAnonymousVisitor() && publicAccessEnabled()
 }
 
-function currentPath(path?: string) {
-  if (path) return path
-  const { pathname, search, hash } = window.location
-  return pathname + search + hash
-}
-
-/** Frappe's login page, returning to `path` (or the current page) afterwards. */
 export function loginUrl(path?: string): string {
-  return '/login?redirect-to=' + encodeURIComponent(currentPath(path))
+  const target = path || window.location.pathname + window.location.search + window.location.hash
+  return '/login?redirect-to=' + encodeURIComponent(target)
 }
 
-/**
- * `loginUrl()` for the page on screen, kept current as the visitor navigates. Use it in
- * templates: `loginUrl()` reads the address once, so a link rendered before an in-app
- * navigation would return the visitor to the page they left.
- */
 export function useLoginUrl(): ComputedRef<string> {
   const route = useRoute()
   const router = useRouter()
-  // `href` carries the router base (/g), the query and the hash.
   return computed(() => loginUrl(router.resolve(route.fullPath).href))
 }
 
-/**
- * The list endpoint the public view reads `doctype` from, or '' for frappe-ui's default.
- * frappe's own list route refuses anonymous visitors for Gameplan doctypes; these clean
- * every row (gameplan/public_lists.py).
- */
+const PUBLIC_LIST_ENDPOINTS = {
+  'GP Team': 'communities',
+  'GP Project': 'spaces',
+  'GP Comment': 'comments',
+  'GP Poll': 'polls',
+} as const
+
 export function publicListUrl(
-  doctype: 'GP Team' | 'GP Project' | 'GP Comment' | 'GP Poll',
+  doctype: keyof typeof PUBLIC_LIST_ENDPOINTS,
 ): `/${string}` | undefined {
-  // No URL keeps useList on its default document endpoint.
   if (!isAnonymousVisitor()) return undefined
-  const endpoint = {
-    'GP Team': 'communities',
-    'GP Project': 'spaces',
-    'GP Comment': 'comments',
-    'GP Poll': 'polls',
-  }[doctype]
-  return `/api/v2/method/gameplan.public_lists.${endpoint}`
+  return `/api/v2/method/gameplan.public_lists.${PUBLIC_LIST_ENDPOINTS[doctype]}`
 }
 
-export const PUBLIC_PAGE_SIZE = 50
-
-/**
- * The first row of the public page a visitor is on, from `?page=`. Pass the route's
- * `query.page` to follow in-app navigation; without it, the address bar is read once.
- */
 export function publicPageStart(
   pageParam: unknown = new URLSearchParams(window.location.search).get('page'),
 ): number {
@@ -85,4 +49,30 @@ export function publicPageStart(
   const value = typeof pageParam === 'string' && pageParam ? pageParam : '1'
   const page = /^\d{1,6}$/.test(value) ? Number(value) : 1
   return Math.max(0, page - 1) * PUBLIC_PAGE_SIZE
+}
+
+export function loadAllPublicPages(list: {
+  isFinished: boolean
+  hasNextPage: boolean
+  loading: boolean
+  error: unknown
+  next: () => unknown
+}) {
+  if (!isAnonymousVisitor()) return
+  watch(
+    () => [list.isFinished, list.hasNextPage] as const,
+    ([isFinished, hasNextPage]) => {
+      if (isFinished && hasNextPage && !list.loading && !list.error) list.next()
+    },
+  )
+}
+
+export async function fetchDoc<T>(doctype: string, name: string): Promise<T | null> {
+  if (isAnonymousVisitor()) {
+    const response = await fetch(
+      `/api/v2/document/${encodeURIComponent(doctype)}/${encodeURIComponent(name)}`,
+    )
+    return response.ok ? ((await response.json()).data as T) : null
+  }
+  return await call<T>('frappe.client.get', { doctype, name })
 }

@@ -43,7 +43,6 @@
         :message="errorText(discussions.error, 'Could not load discussions.')"
         @retry="retryLoad"
       />
-      <!-- A page past the end of the feed: the feed has discussions, just not this many. -->
       <EmptyStateBox
         class="mx-3"
         v-else-if="pageStart > 0 && !discussions.loading && discussions.data && isEmpty"
@@ -136,10 +135,7 @@ const listClass = 'max-sm:list-gap-3 sm:list-gap-4 max-sm:list-row-px-4'
 const anonymous = isAnonymousVisitor()
 const route = useRoute()
 const router = useRouter()
-// Fixed for this list's life: parents key the list by `?page`, so a new page mounts a new list.
 const pageStart = publicPageStart(route.query.page)
-// Past the first page pinned rows do not lead, and sit in their date position instead,
-// as on the server-rendered page.
 const showPinned = props.showPinned && pageStart === 0
 const firstPageHref = router.resolve({ path: route.path }).href
 

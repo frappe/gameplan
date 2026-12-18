@@ -1,5 +1,5 @@
-import { computed, MaybeRefOrGetter, ref, toValue, watch } from 'vue'
-import { call, dialog, toast, useCall, useDoctype, useList } from 'frappe-ui'
+import { computed, MaybeRefOrGetter, ref, toValue } from 'vue'
+import { dialog, toast, useCall, useDoctype, useList } from 'frappe-ui'
 import { GPProject, GPMember } from '@/types/doctypes'
 import { communities } from './communities'
 import { reloadDiscussionLists } from './discussions'
@@ -8,7 +8,12 @@ import { useSessionUser } from './users'
 import { canManageSpace, canMoveContentToSpace, isGuest } from '@/utils/permissions'
 import { readOnlyMode } from './readOnlyMode'
 import { isMemberAccess } from '@/utils/visibility'
-import { isAnonymousVisitor, publicListUrl } from '@/utils/publicAccess'
+import {
+  fetchDoc,
+  isAnonymousVisitor,
+  loadAllPublicPages,
+  publicListUrl,
+} from '@/utils/publicAccess'
 import { errorText } from '@/utils'
 
 interface Member extends Pick<GPMember, 'user'> {}
@@ -58,18 +63,8 @@ export let spaces = useList<Space>({
   immediate: true,
 })
 
-// Anonymous visitors read from gameplan.public_lists.spaces, which clamps pages to 1,000.
-// Load remaining pages sequentially so links, sidebars, and searches cover all public spaces.
-if (isAnonymousVisitor()) {
-  watch(
-    () => [spaces.isFinished, spaces.hasNextPage] as const,
-    ([isFinished, hasNextPage]) => {
-      if (isFinished && hasNextPage && !spaces.loading && !spaces.error) {
-        spaces.next()
-      }
-    },
-  )
-}
+loadAllPublicPages(spaces)
+
 /**
  * A failed request leaves the list empty, which reads the same as a community with no
  * spaces. Callers check this before saying a space is missing or that there are none.
@@ -81,19 +76,12 @@ export const spacesStatus = computed<'loading' | 'ready' | 'failed'>(() => {
   return spaces.isFinished ? 'ready' : 'loading'
 })
 
-/**
- * The error from a Community or Space list that failed with no rows to show, else null.
- * Lookups in an empty list say "not found", so check this before saying so.
- */
 export const communityDataError = computed<unknown>(() => {
   if (spacesStatus.value === 'failed') return spaces.error
-  if (communities.error && !communities.data?.length) return communities.error
-  return null
+  return communities.error && !communities.data?.length ? communities.error : null
 })
 
-export function reloadCommunityData() {
-  return Promise.all([communities.reload(), spaces.reload()])
-}
+export const reloadCommunityData = () => Promise.all([communities.reload(), spaces.reload()])
 
 export function useSpace(name: MaybeRefOrGetter<string | undefined>) {
   return computed(() => {
@@ -174,25 +162,17 @@ const spaceRequests = new Map<string, Promise<Space | null>>()
 export async function fetchSpace(name: string): Promise<Space | null> {
   const existing = getSpace(name)
   if (existing) return existing
-
   const key = String(name)
   const inFlight = spaceRequests.get(key)
   if (inFlight) return inFlight
 
   const request = (async () => {
     try {
-      let doc: Space | undefined
-      if (isAnonymousVisitor()) {
-        const response = await fetch(`/api/v2/document/GP%20Project/${encodeURIComponent(name)}`)
-        if (!response.ok) return null
-        doc = (await response.json()).data
-      } else {
-        doc = await call<Space>('frappe.client.get', { doctype: 'GP Project', name })
-      }
+      const doc = await fetchDoc<Space>('GP Project', name)
       if (!doc?.name) return null
       doc.name = doc.name.toString()
-      if (!doc.members) doc.members = []
-      if (spaces.data && !spaces.data.some((s) => s.name.toString() === doc.name.toString())) {
+      doc.members ??= []
+      if (spaces.data && !spaces.data.some((s) => s.name.toString() === doc.name)) {
         spaces.data.push(doc)
       }
       return doc
@@ -202,9 +182,7 @@ export async function fetchSpace(name: string): Promise<Space | null> {
   })()
 
   spaceRequests.set(key, request)
-  request.finally(() => {
-    window.setTimeout(() => spaceRequests.delete(key), 1000)
-  })
+  request.finally(() => window.setTimeout(() => spaceRequests.delete(key), 1000))
   return request
 }
 
@@ -232,38 +210,18 @@ const spaceDoctype = useDoctype<GPProject>('GP Project')
 // shared runMethod request so the two calls cannot cross-resolve each other's state.
 const spaceVisitApi = useDoctype<GPProject>('GP Project')
 
-export function hasJoined(spaceId: MaybeRefOrGetter<string>) {
-  return joinedSpaces.data?.includes(toValue(spaceId))
+export const hasJoined = (spaceId: MaybeRefOrGetter<string>) =>
+  joinedSpaces.data?.includes(toValue(spaceId))
+
+function updateSpaceMembership(method: 'join_spaces' | 'leave_spaces', space: Space) {
+  return spaceDoctype.runMethod.submit({ method, params: { spaces: [space.name] } }).then(() => {
+    joinedSpaces.reload()
+  })
 }
 
-export function joinSpace(space: Space) {
-  return spaceDoctype.runMethod
-    .submit({
-      method: 'join_spaces',
-      params: { spaces: [space.name] },
-    })
-    .then(() => {
-      joinedSpaces.reload()
-    })
-}
+export const joinSpace = (space: Space) => updateSpaceMembership('join_spaces', space)
+export const leaveSpace = (space: Space) => updateSpaceMembership('leave_spaces', space)
 
-export function leaveSpace(space: Space) {
-  return spaceDoctype.runMethod
-    .submit({
-      method: 'leave_spaces',
-      params: { spaces: [space.name] },
-    })
-    .then(() => {
-      joinedSpaces.reload()
-    })
-}
-
-/**
- * Ask before leaving. Leaving a public space is reversible from the space itself, but a
- * private space's view permission *is* its membership (backend `can_view_space`), so the
- * moment you leave you can no longer see the space — or the Join action on it. Getting back
- * in needs another member (or a global admin) to add you, which is worth a warning up front.
- */
 export function confirmLeaveSpace(space: Space) {
   dialog.confirm({
     title: `Leave "${space.title}"?`,

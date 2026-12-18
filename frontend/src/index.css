@@ -221,9 +221,7 @@ body {
   padding: 1.5rem;
   color: var(--ink-gray-9, #171717);
 }
-.public-document header,
-.public-document article,
-.public-document li {
+.public-document :is(header, article, li) {
   margin-bottom: 1.5rem;
 }
 .public-document nav {
@@ -247,19 +245,14 @@ body {
 .public-post {
   overflow-wrap: anywhere;
 }
-.public-post p,
-.public-post pre,
-.public-post ul,
-.public-post ol {
+.public-post :is(p, pre, ul, ol) {
   margin: 0.75rem 0;
 }
-.public-post img,
-.public-post video {
+.public-post :is(img, video) {
   max-width: 100%;
   height: auto;
 }
-.public-post pre,
-.public-post table {
+.public-post :is(pre, table) {
   overflow: auto;
   max-width: 100%;
 }

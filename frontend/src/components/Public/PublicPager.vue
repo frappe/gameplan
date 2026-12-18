@@ -1,5 +1,4 @@
 <template>
-  <!-- Visitors page through lists as the server-rendered pages do, one address per page. -->
   <nav v-if="previous || next" aria-label="Pagination" class="flex flex-wrap justify-center gap-2">
     <Button
       v-if="previous"
@@ -25,10 +24,7 @@ import { Button } from 'frappe-ui'
 import { useRoute, useRouter } from 'vue-router'
 import { publicPageStart, PUBLIC_PAGE_SIZE } from '@/utils/publicAccess'
 
-defineProps<{
-  previous: boolean
-  next: boolean
-}>()
+defineProps<{ previous: boolean; next: boolean }>()
 
 const route = useRoute()
 const router = useRouter()
