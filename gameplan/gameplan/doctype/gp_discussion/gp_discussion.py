@@ -8,6 +8,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cstr
 
+from gameplan.gameplan.doctype.gp_draft.gp_draft import finish_draft
 from gameplan.gameplan.doctype.gp_notification.gp_notification import GPNotification
 from gameplan.gameplan.doctype.gp_unread_record.gp_unread_record import GPUnreadRecord
 from gameplan.mixins.activity import HasActivity
@@ -120,6 +121,7 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 		self.sync_unread_records_on_move()
 		enqueue_comment_reindex_on_move(self)
 		self.sync_poll()
+		finish_draft(self)
 
 	def sync_poll(self):
 		"""Create, keep or remove the poll written into the opening post."""
