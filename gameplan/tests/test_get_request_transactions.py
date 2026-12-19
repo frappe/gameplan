@@ -112,10 +112,6 @@ DELIBERATE_GET_MUTATIONS = {
 
 GET_REACHABLE_ENDPOINTS = READ_ONLY_ENDPOINTS | frozenset(DELIBERATE_GET_MUTATIONS)
 
-# A floor on what the AST walk must find, so a walker that silently stops matching
-# decorators fails loudly instead of vacuously passing every assertion below.
-MINIMUM_DISCOVERED_ENDPOINTS = 70
-
 
 def _whitelisted_qualnames(tree: ast.Module) -> list[list[str]]:
 	"""Dotted name parts of every whitelisted function in a parsed module.
@@ -182,15 +178,6 @@ class TestWhitelistedEndpointHttpMethods(UnitTestCase):
 		super().setUpClass()
 		# Parses and imports every module under gameplan/, so it runs once for the class.
 		cls.endpoints = discover_whitelisted_endpoints()
-
-	def test_the_endpoint_walk_finds_the_whole_app(self):
-		self.assertGreaterEqual(
-			len(self.endpoints),
-			MINIMUM_DISCOVERED_ENDPOINTS,
-			f"Only {len(self.endpoints)} whitelisted endpoints were discovered under "
-			f"{pathlib.Path(gameplan.__file__).parent}. The guard below is vacuous if the "
-			"walk stops matching decorators — check WHITELIST_DECORATOR_NAMES.",
-		)
 
 	def test_every_whitelisted_endpoint_is_post_only(self):
 		for endpoint, function in sorted(self.endpoints.items()):

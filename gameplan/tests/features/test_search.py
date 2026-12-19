@@ -17,7 +17,7 @@ from frappe.tests import IntegrationTestCase
 from gameplan.api import search_sqlite
 from gameplan.gameplan.doctype.gp_discussion.gp_discussion import move_discussion
 from gameplan.patches import drop_search_index_for_sort_columns
-from gameplan.search_sqlite import GameplanSearch, GameplanSearchIndexMissingError
+from gameplan.search_sqlite import GameplanSearch, GameplanSearchIndexMissingError, rebuild_index
 from gameplan.tests.base import GameplanTestCase
 from gameplan.tests.fixtures import (
 	create_comment,
@@ -476,3 +476,9 @@ class TestSearchIndexLifecycle(IsolatedSearchIndex, GameplanTestCase):
 					self.result_ids(self.member, "multitagneedle", {"tags": [tag]}),
 					[f"GP Discussion:{discussion.name}"],
 				)
+
+		# A raw delete skips doc hooks; rebuild_index must drop the stale row too.
+		frappe.db.delete("GP Discussion", discussion.name)
+		with patch.object(GameplanSearch, "INDEXABLE_DOCTYPES", {"GP Discussion": config}):
+			rebuild_index()
+		self.assertEqual(self.result_ids(self.member, "multitagneedle"), [])
