@@ -7,6 +7,7 @@ It owns exactly one thing: threaded written discussions, organised into Spaces i
 ## Writing and discussions come first
 
 A feature belongs in Gameplan when it makes a discussion easier to write, read, or find.
+A forum decision starts from what other forum tools do and what people already expect, and keeps the best parts.
 Polls, reactions, drafts, scheduled posts, footnotes, search, the weekly digest and forum features such as Public Spaces and moderation are in scope because each one serves a discussion (#683, #590, #648, #663, #553, #606).
 An AI feature is welcome when it is tasteful: a thread summary appears on its own, tells enough to follow along, leaves the details for the reader, and can be turned off by anyone who does not want it.
 Other tools and agents may post through the same API people use, under an account marked as an agent, because readers deserve to know whether a person or an agent wrote a reply, and what they post must be worth reading.
@@ -15,17 +16,17 @@ Tasks and Pages are deprecated and get only serious fixes (#666, #673), and task
 ## One opinionated way
 
 A change picks a smart default that works for everyone instead of adding a setting, a step, or a variant, because every setting is a chore someone has to configure.
+When two designs would both work, the simpler one wins.
 A concept lives at one level: who can read is a Space setting, and Public is not repeated on Communities (#606).
-Replacing a feature that works badly with one opinionated version is welcome, even when it removes options (#663).
+No existing feature is off limits: rethinking one for a better experience is welcome, even when it removes options (#663).
 A new setting is a way to bring back something people missed after it was removed, and it ships off by default (#664, #673).
 The same choice uses the same control everywhere, such as one radio picker for who can read, in every dialog and settings page (#606).
 
 ## Words people can trust
 
-Product copy says Space and Community, uses sentence case, and uses the plain word over a branded one (#666).
+Product copy is simple and easy to read: it says Space and Community, uses sentence case, and uses the plain word over a branded one (#666).
 A label may differ from the data name: the UI says Members only while the data says Member Access (#606).
-Copy is literal: a count or description says exactly who will be able to read, never a number that undersells it (#606).
-Copy does not say "site", and a description fits on one line (#606).
+Copy is literal and short: a count says exactly who will be able to read, the word "site" is not used, and a description fits on one line (#606).
 A page someone cannot open says so in neutral words, without hinting at what is behind it (#606).
 
 ## Calm and instant
@@ -62,9 +63,8 @@ A bug fix repairs the data and the behaviour, then stops; it does not add a feat
 ## Scope
 
 Gameplan is not a chat app: it shows no typing indicators, presence or other live signals that make a discussion feel like chat.
-Gameplan is not a task tracker, not a wiki, not an ERPNext integration, and not a project management tool (#380, #405).
-Gameplan does not take replies by email, because parsed email does not make a clean post.
+Gameplan is not a task tracker, not a wiki, not an ERPNext integration, and not a project management tool (#380, #405), and it does not take replies by email, because parsed email does not make a clean post.
 A visible change is decided by looking at it: the pull request shows each screen before and after, in both themes and on a phone, and is not merged until Faris has seen them (#606, #612, #566).
 
-A change aligns when it makes a discussion easier to write, read or find, reuses an existing pattern, control or default, keeps the screen calm and the response instant, says in plain words who can read what, and fixes a cause in the layer that owns it.
+A change aligns when it makes a discussion easier to write, read or find, makes Gameplan simpler to use, reuses an existing pattern, control or default, keeps the screen calm and the response instant, says in plain words who can read what, and fixes a cause in the layer that owns it.
 A change should be resisted when it adds a setting or variant where a default would do, invests in Tasks or Pages or task-like features, adds chat-like live signals, marks state with badges, icons or colour where placement would do, uses copy that misstates who can read, gives power over other people's posts without an audit log, hides that an agent wrote a post, works around a Frappe or frappe-ui bug inside Gameplan, or slips a feature into a bug fix.
