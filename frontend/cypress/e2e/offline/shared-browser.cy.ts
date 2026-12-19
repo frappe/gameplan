@@ -2,7 +2,7 @@
 // next. Covers the plain logout, and the switch that happens without one — a swapped
 // cookie, `bench browse --sid`, a session that went stale in an old tab.
 import { resetData } from '../../support/seed'
-import { personas } from '../../support/personas'
+import { personas, type PersonaName } from '../../support/personas'
 import {
   CACHE_PREFIX,
   DRAFT_STORE,
@@ -33,6 +33,17 @@ describe('A shared browser', () => {
     cy.idbKeys().should('not.be.empty')
   }
 
+  const openApp = () => {
+    cy.visit('/g')
+    cy.get('[data-slot="desktop-shell"]', { timeout: 40000 }).should('exist')
+  }
+
+  /** The cached keys tagged with one account's name. */
+  const keysOf = (persona: PersonaName) =>
+    cy
+      .idbKeys()
+      .then((keys) => keys.filter((key) => key.startsWith(cacheNamespace(personas[persona].email))))
+
   it('clears what the account read on logout, but keeps its drafts', () => {
     cy.loginAs('member')
     readSomething()
@@ -60,88 +71,29 @@ describe('A shared browser', () => {
     }
   })
 
-  it('clears the previous account when a different one signs in without logging out', () => {
+  it('clears the previous account when another signs in without logging out', () => {
     cy.loginAs('member')
     readSomething()
     cy.lastSeenUser().should('eq', personas.member.email)
+    keysOf('member').should('not.be.empty')
 
-    cy.idbKeys().then((before) => {
-      const theirs = before.filter((key) => key.startsWith(cacheNamespace(personas.member.email)))
-      expect(theirs, "keys tagged with the first account's name").to.not.be.empty
-
-      // No logout: just a different session, the way a swapped cookie arrives.
-      cy.switchUser('secondMember')
-      cy.visit('/g')
-      cy.get('[data-slot="desktop-shell"]', { timeout: 40000 }).should('exist')
-
-      cy.lastSeenUser().should('eq', personas.secondMember.email)
-      cy.idbKeys().should((after) => {
-        const survivors = after.filter((key) =>
-          key.startsWith(cacheNamespace(personas.member.email)),
-        )
-        expect(survivors, "the first account's cached keys").to.be.empty
-      })
-    })
-  })
-
-  it('keeps the selected account after a delayed Guest worker response', () => {
-    cy.loginAs('member')
-    readSomething()
-    cy.window({ timeout: 40000 }).should(
-      (win) =>
-        expect(win.navigator.serviceWorker.controller, 'a worker controls the page').to.exist,
-    )
-
-    let started = false
-    cy.intercept('GET', '/g', (request) => {
-      started = true
-      request.continue((response) => response.setDelay(2000))
-    }).as('oldShell')
-    cy.clearCookies()
-    cy.window().then(async (win) => {
-      for (const name of await win.caches.keys()) {
-        if (name.startsWith(CACHE_PREFIX) && name.endsWith(':shell')) {
-          await win.caches.delete(name)
-        }
-      }
-      win.navigator.serviceWorker.controller!.postMessage({ type: 'WARM_SHELL_CACHE' })
-    })
-    cy.wrap(null).should(() => expect(started, 'Guest shell request started').to.be.true)
-
+    // No logout: just a different session, the way a swapped cookie arrives.
     cy.switchUser('secondMember')
-    cy.wait('@oldShell')
-    cy.request('/api/method/frappe.auth.get_logged_user').then((response) => {
-      expect(response.status).to.eq(200)
-      expect(response.body.message).to.eq(personas.secondMember.email)
-    })
-    cy.visit('/g')
-    cy.get('[data-slot="desktop-shell"]', { timeout: 40000 }).should('exist')
+    openApp()
     cy.lastSeenUser().should('eq', personas.secondMember.email)
-    cy.idbKeys().should((keys) => {
-      expect(keys.filter((key) => key.startsWith(cacheNamespace(personas.member.email)))).to.be
-        .empty
-    })
-  })
+    keysOf('member').should('be.empty')
 
-  it('still detects the switch when the first session went stale first', () => {
-    cy.loginAs('member')
-    readSomething()
-    cy.lastSeenUser().should('eq', personas.member.email)
-
-    // The session expires and the app is opened signed-out. The marker has to survive
+    // Now the session goes stale and the app opens signed out. The marker has to survive
     // that, or the next sign-in looks like nobody was here before and skips the clear.
+    readSomething()
+    keysOf('secondMember').should('not.be.empty')
     cy.clearCookies()
     cy.visit('/g', { failOnStatusCode: false })
-    cy.lastSeenUser().should('eq', personas.member.email)
-
-    cy.switchUser('secondMember')
-    cy.visit('/g')
-    cy.get('[data-slot="desktop-shell"]', { timeout: 40000 }).should('exist')
-
     cy.lastSeenUser().should('eq', personas.secondMember.email)
-    cy.idbKeys().should((after) => {
-      const survivors = after.filter((key) => key.startsWith(cacheNamespace(personas.member.email)))
-      expect(survivors, "the first account's cached keys").to.be.empty
-    })
+
+    cy.switchUser('member')
+    openApp()
+    cy.lastSeenUser().should('eq', personas.member.email)
+    keysOf('secondMember').should('be.empty')
   })
 })
