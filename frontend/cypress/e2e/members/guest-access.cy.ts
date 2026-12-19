@@ -3,8 +3,7 @@
 // somebody else's post.
 //
 // The rules themselves are specced on the backend
-// (gameplan/tests/features/test_guest_participation.py and
-// permissions/test_guest_access.py). This spec only proves the UI honours them, so it
+// (gameplan/tests/permissions/test_guest_permissions.py). This spec only proves the UI honours them, so it
 // stays one walk through the guest's scoped view — no permission matrix here.
 import { resetData } from '../../support/seed'
 

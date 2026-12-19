@@ -3,12 +3,12 @@ name: UI Test
 on:
   pull_request:
     paths-ignore:
-      - "**.md"
+      - "*.md"
       - "docs/**"
   push:
     branches: [main, develop]
     paths-ignore:
-      - "**.md"
+      - "*.md"
       - "docs/**"
 
 # GitHub downgrades this token to read-only for fork-originated runs regardless of

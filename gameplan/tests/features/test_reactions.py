@@ -3,8 +3,8 @@
 
 """The reaction toggle itself (gameplan/mixins/reactions.py::HasReactions.react).
 
-Who may react is the guest-participation spec's job
-(`features/test_guest_participation.py`) and what a reaction notifies — including the
+Who may react is the guest-permissions spec's job
+(`permissions/test_guest_permissions.py`) and what a reaction notifies — including the
 unread flag, which changes notify, and one row per post — is the notifications spec's
 (`features/test_notifications.py`). What is left — and what this file owns — is the
 operation contract of `react`:
