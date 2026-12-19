@@ -24,7 +24,7 @@ The same choice uses the same control everywhere, such as one radio picker for w
 
 ## Words people can trust
 
-Product copy is simple and easy to read: it says Space and Community, uses sentence case, and uses the plain word over a branded one (#666).
+Product copy is simple, easy to read and consistent, so one thing has one name and one wording everywhere: it says Space and Community, uses sentence case, and uses the plain word over a branded one (#666).
 A label may differ from the data name: the UI says Members only while the data says Member Access (#606).
 Copy is literal and short: a count says exactly who will be able to read, the word "site" is not used, and a description fits on one line (#606).
 A page someone cannot open says so in neutral words, without hinting at what is behind it (#606).
