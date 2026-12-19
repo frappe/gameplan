@@ -36,123 +36,82 @@ class TestHighlightedComments(DiscussionLifecycleTestCase):
 			)
 		]
 
-	def test_author_can_highlight_a_reply(self):
-		self.highlight(self.member, self.reply)
-
-		self.assertEqual(self.highlighted(), [cstr(self.reply.name)])
-
-	def test_highlighting_records_who_and_when(self):
-		self.highlight(self.member, self.reply)
-
-		stored = frappe.db.get_value(
-			"GP Comment", self.reply.name, ["highlighted_by", "highlighted_at"], as_dict=True
+	def highlight_fields(self, comment):
+		return frappe.db.get_value(
+			"GP Comment", comment.name, ["highlighted_by", "highlighted_at"], as_dict=True
 		)
+
+	def assert_not_highlighted(self, comment):
+		stored = self.highlight_fields(comment)
+		self.assertIsNone(stored.highlighted_by)
+		self.assertIsNone(stored.highlighted_at)
+
+	def test_author_highlights_replaces_and_unhighlights_a_reply(self):
+		# Unhighlighting a reply that is not highlighted does nothing.
+		self.unhighlight(self.member, self.reply)
+		self.assertEqual(self.activities(), [])
+
+		self.highlight(self.member, self.reply)
+		self.assertEqual(self.highlighted(), [cstr(self.reply.name)])
+		stored = self.highlight_fields(self.reply)
 		self.assertEqual(stored.highlighted_by, self.member.name)
 		self.assertIsNotNone(stored.highlighted_at)
-
-	def test_highlighting_logs_an_activity(self):
-		self.highlight(self.member, self.reply)
-
 		self.assertEqual(self.activities(), [{"action": "Comment Highlighted", "user": self.member.name}])
 
-	def test_activities_name_the_reply_and_its_author(self):
+		# Highlighting the same reply again changes nothing.
 		self.highlight(self.member, self.reply)
-		self.unhighlight(self.member, self.reply)
+		self.assertEqual(len(self.activities("Comment Highlighted")), 1)
 
+		# Highlighting another reply replaces the first.
+		other = self.comment_as(self.member, "Another answer")
+		self.highlight(self.member, other)
+		self.assertEqual(self.highlighted(), [cstr(other.name)])
+		self.assertEqual(len(self.activities("Comment Highlighted")), 2)
+
+		self.unhighlight(self.member, other)
+		self.assertEqual(self.highlighted(), [])
+		self.assertEqual(len(self.activities("Comment Unhighlighted")), 1)
+
+		# Every activity names the reply and its author.
 		logged = frappe.get_all(
 			"GP Activity",
 			filters={"reference_doctype": "GP Discussion", "reference_name": self.discussion.name},
 			pluck="data",
 		)
-
-		expected = {"comment": cstr(self.reply.name), "comment_owner": self.second_member.name}
-		self.assertEqual([frappe.parse_json(data) for data in logged], [expected, expected])
-
-	def test_highlighting_another_reply_replaces_the_first(self):
-		other = self.comment_as(self.member, "Another answer")
-		self.highlight(self.member, self.reply)
-
-		self.highlight(self.member, other)
-
-		self.assertEqual(self.highlighted(), [cstr(other.name)])
-		self.assertEqual(
-			[activity.action for activity in self.activities()],
-			["Comment Highlighted", "Comment Highlighted"],
+		self.assertCountEqual(
+			[frappe.parse_json(data) for data in logged],
+			[
+				{"comment": cstr(self.reply.name), "comment_owner": self.second_member.name},
+				{"comment": cstr(other.name), "comment_owner": self.member.name},
+				{"comment": cstr(other.name), "comment_owner": self.member.name},
+			],
 		)
 
-	def test_highlighting_the_same_reply_again_changes_nothing(self):
-		self.highlight(self.member, self.reply)
-
-		self.highlight(self.member, self.reply)
-
-		self.assertEqual(len(self.activities("Comment Highlighted")), 1)
-
-	def test_unhighlighting_clears_the_reply_and_logs_it(self):
-		self.highlight(self.member, self.reply)
-
-		self.unhighlight(self.member, self.reply)
-
-		self.assertEqual(self.highlighted(), [])
-		self.assertEqual(len(self.activities("Comment Unhighlighted")), 1)
-
-	def test_unhighlighting_a_reply_that_is_not_highlighted_does_nothing(self):
-		self.unhighlight(self.member, self.reply)
-
-		self.assertEqual(self.activities(), [])
-
-	def test_works_on_a_closed_discussion(self):
+		# Highlighting still works once the discussion is closed.
 		with self.as_user(self.member):
 			frappe.get_doc("GP Discussion", self.discussion.name).close_discussion()
-
 		self.highlight(self.member, self.reply)
-
 		self.assertEqual(self.highlighted(), [cstr(self.reply.name)])
 
-	def test_another_member_cannot_highlight(self):
-		with self.assertRaises(frappe.PermissionError):
-			self.highlight(self.second_member, self.reply)
-
+	def test_only_the_discussion_author_can_highlight(self):
+		for user in (self.second_member, self.admin):
+			with self.subTest(user=user.name), self.assertRaises(frappe.PermissionError):
+				self.highlight(user, self.reply)
 		self.assertEqual(self.highlighted(), [])
 
-	def test_another_member_cannot_unhighlight(self):
-		self.highlight(self.member, self.reply)
-
-		with self.assertRaises(frappe.PermissionError):
-			self.unhighlight(self.second_member, self.reply)
-
-		self.assertEqual(self.highlighted(), [cstr(self.reply.name)])
-
-	def test_a_global_admin_cannot_highlight(self):
-		with self.assertRaises(frappe.PermissionError):
-			self.highlight(self.admin, self.reply)
-
-		self.assertEqual(self.highlighted(), [])
-
-	def test_a_community_admin_cannot_highlight(self):
-		community = create_community("Moderated Co", members=[self.member], admins=[self.second_member])
-		space = create_space("Moderated Space", community)
-		self.discussion = create_discussion("Moderated thread", space, owner=self.member)
-		reply = self.comment_as(self.member, "An answer")
-
-		with self.assertRaises(frappe.PermissionError):
-			self.highlight(self.second_member, reply)
-
-		self.assertEqual(self.highlighted(), [])
-
-	def test_the_reply_author_cannot_highlight_through_a_plain_save(self):
+		# The reply's author cannot highlight it through a plain save either.
 		with self.as_user(self.second_member):
 			doc = frappe.get_doc("GP Comment", self.reply.name)
 			doc.highlighted_by = self.second_member.name
 			doc.highlighted_at = frappe.utils.now()
 			with self.assertRaises(frappe.PermissionError):
 				doc.save()
-
 		self.assertEqual(self.highlighted(), [])
 
-	def test_a_new_reply_cannot_arrive_highlighted(self):
+		# Nor can a new reply arrive already highlighted, whoever writes it.
 		for user in (self.second_member, self.member):
 			with self.as_user(user):
-				reply = frappe.get_doc(
+				forged = frappe.get_doc(
 					doctype="GP Comment",
 					reference_doctype="GP Discussion",
 					reference_name=self.discussion.name,
@@ -160,39 +119,31 @@ class TestHighlightedComments(DiscussionLifecycleTestCase):
 					highlighted_by=self.member.name,
 					highlighted_at=frappe.utils.now(),
 				).insert()
+			self.assert_not_highlighted(forged)
 
-			stored = frappe.db.get_value(
-				"GP Comment", reply.name, ["highlighted_by", "highlighted_at"], as_dict=True
-			)
-			self.assertIsNone(stored.highlighted_by)
-			self.assertIsNone(stored.highlighted_at)
-
-	def test_moving_a_highlighted_reply_clears_its_highlight(self):
-		other_discussion = create_discussion("Other thread", self.space, owner=self.member)
 		self.highlight(self.member, self.reply)
+		with self.assertRaises(frappe.PermissionError):
+			self.unhighlight(self.second_member, self.reply)
+		self.assertEqual(self.highlighted(), [cstr(self.reply.name)])
 
-		with self.as_user(self.second_member):
-			doc = frappe.get_doc("GP Comment", self.reply.name)
-			doc.reference_name = other_discussion.name
-			doc.save()
-
-		stored = frappe.db.get_value(
-			"GP Comment", self.reply.name, ["highlighted_by", "highlighted_at"], as_dict=True
-		)
-		self.assertIsNone(stored.highlighted_by)
-		self.assertIsNone(stored.highlighted_at)
-
-	def test_the_reply_author_can_still_edit_a_highlighted_reply(self):
-		self.highlight(self.member, self.reply)
-
+		# The reply's author can still edit a highlighted reply.
 		with self.as_user(self.second_member):
 			doc = frappe.get_doc("GP Comment", self.reply.name)
 			doc.content = "<p>Restart the worker, then clear the cache</p>"
 			doc.save()
-
 		self.assertEqual(self.highlighted(), [cstr(self.reply.name)])
 
-	def test_a_reply_from_another_discussion_is_rejected(self):
+		# A community admin may moderate, but highlighting is the author's call.
+		community = create_community("Moderated Co", members=[self.member], admins=[self.second_member])
+		self.discussion = create_discussion(
+			"Moderated thread", create_space("Moderated Space", community), owner=self.member
+		)
+		moderated_reply = self.comment_as(self.member, "An answer")
+		with self.assertRaises(frappe.PermissionError):
+			self.highlight(self.second_member, moderated_reply)
+		self.assertEqual(self.highlighted(), [])
+
+	def test_a_highlight_belongs_to_one_discussion(self):
 		other_discussion = create_discussion("Other thread", self.space, owner=self.member)
 		with self.as_user(self.member):
 			foreign = frappe.get_doc(
@@ -201,52 +152,40 @@ class TestHighlightedComments(DiscussionLifecycleTestCase):
 				reference_name=other_discussion.name,
 				content="Elsewhere",
 			).insert()
-
 		with self.assertRaises(frappe.ValidationError):
 			self.highlight(self.member, foreign)
-
 		self.assertIsNone(frappe.db.get_value("GP Comment", foreign.name, "highlighted_at"))
 
-	def test_a_filter_in_place_of_a_reply_is_rejected(self):
 		with self.as_user(self.member):
 			with self.assertRaises(frappe.FrappeTypeError):
 				frappe.get_doc("GP Discussion", self.discussion.name).highlight_comment(["like", "%"])
-
 		self.assertEqual(self.activities(), [])
 
-	def test_deleting_the_reply_drops_the_highlighted_reply(self):
+		# Moving a highlighted reply to another discussion clears its highlight.
 		self.highlight(self.member, self.reply)
+		with self.as_user(self.second_member):
+			doc = frappe.get_doc("GP Comment", self.reply.name)
+			doc.reference_name = other_discussion.name
+			doc.save()
+		self.assert_not_highlighted(self.reply)
 
-		self.delete_as(self.reply, self.second_member)
-
+	def test_discussion_serializes_its_highlighted_reply(self):
 		self.assertIsNone(self.stored().as_dict().highlighted_reply)
 
-	def test_highlighted_reply_carries_the_reply_author_text_and_highlighter(self):
 		self.highlight(self.member, self.reply)
-
 		with self.as_user(self.second_member):
 			reply = self.stored().as_dict().highlighted_reply
-
 		self.assertEqual(reply["name"], cstr(self.reply.name))
 		self.assertEqual(reply["owner"], self.second_member.name)
 		self.assertEqual(reply["highlighted_by"], self.member.name)
 		self.assertIn("Restart the worker", reply["content"])
 
-	def test_highlighted_reply_follows_the_replacement(self):
-		other = self.comment_as(self.member, "Another answer")
-		self.highlight(self.member, self.reply)
-
-		self.highlight(self.member, other)
-
-		self.assertEqual(self.stored().as_dict().highlighted_reply["name"], cstr(other.name))
-
-	def test_highlight_text_is_long_enough_for_a_few_lines(self):
+		# It follows a replacement, and keeps enough text for a few lines.
 		long_reply = self.comment_as(self.second_member, "<p>" + "word " * 100 + "</p>")
-
 		self.highlight(self.member, long_reply)
+		reply = self.stored().as_dict().highlighted_reply
+		self.assertEqual(reply["name"], cstr(long_reply.name))
+		self.assertGreater(len(reply["content"]), 200)
 
-		content = self.stored().as_dict().highlighted_reply["content"]
-		self.assertGreater(len(content), 200)
-
-	def test_highlighted_reply_is_empty_without_one(self):
+		self.delete_as(long_reply, self.second_member)
 		self.assertIsNone(self.stored().as_dict().highlighted_reply)
