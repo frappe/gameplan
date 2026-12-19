@@ -6,11 +6,10 @@ describe('Mobile discussion creation', () => {
 
   beforeEach(() => {
     cy.viewport('iphone-6')
-    resetData('onboarded').then((ids) => {
+    resetData('onboarded', 'member').then((ids) => {
       community = String(ids.community)
       space = String(ids.space)
     })
-    cy.loginAs('member')
   })
 
   it('creates a discussion and posts a comment', () => {

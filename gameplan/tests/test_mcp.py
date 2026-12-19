@@ -1,12 +1,13 @@
 import frappe
+from frappe.tests import IntegrationTestCase
 
 from gameplan.mcp import AGENT_INSTRUCTIONS, AGENT_INSTRUCTIONS_HEADING, sync_agent_instructions
-from gameplan.tests.base import GameplanTestCase
 
 
-class TestAgentInstructions(GameplanTestCase):
+class TestAgentInstructions(IntegrationTestCase):
 	def setUp(self):
 		super().setUp()
+		self.addCleanup(frappe.db.rollback)
 		if not frappe.get_meta("System Settings").has_field("agent_instructions"):
 			self.skipTest("This Frappe version has no MCP agent instructions")
 

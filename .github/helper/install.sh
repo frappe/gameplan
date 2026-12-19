@@ -29,6 +29,10 @@ if [ -n "${GAMEPLAN_PUBLIC_ACCESS:-}" ]; then
   bench --site gameplan.test set-config --parse gameplan_public_access_enabled 1
 fi
 
+# The MariaDB client on current Ubuntu requires TLS by default, and the mariadb:10.6
+# service container does not offer it (ERROR 2026). server-tests.yml does the same.
+printf '[client]\nskip-ssl\n' > ~/.my.cnf
+
 mariadb --host 127.0.0.1 --port 3306 -u root -p123 -e "SET GLOBAL character_set_server = 'utf8mb4'";
 mariadb --host 127.0.0.1 --port 3306 -u root -p123 -e "SET GLOBAL collation_server = 'utf8mb4_unicode_ci'";
 

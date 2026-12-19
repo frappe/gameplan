@@ -16,6 +16,7 @@ from unittest.mock import MagicMock, patch
 
 import frappe
 import requests
+from frappe.tests import UnitTestCase, set_user
 
 from gameplan.tests.base import GameplanTestCase
 from gameplan.unsplash import (
@@ -71,15 +72,22 @@ def make_response(status_code=200, json_body=None, headers=None):
 	return response
 
 
-class TestUnsplashProxy(GameplanTestCase):
+class TestUnsplashProxy(UnitTestCase):
+	"""Runs without the database: the proxy reads only the session user, the site config
+	and the cache."""
+
 	def setUp(self):
 		super().setUp()
 		# The proxy caches a search for an hour, so without this a query would be
 		# answered from a *previous* test's stub and the assertions below would
 		# pass without the stub under test ever being called.
+		self.clear_cache()
+		self.addCleanup(self.clear_cache)
+		# Any signed-in user may search; only Guest is refused.
+		self.enterContext(set_user("Administrator"))
+
+	def clear_cache(self):
 		frappe.cache.delete_keys(CACHE_PREFIX)
-		self.addCleanup(frappe.cache.delete_keys, CACHE_PREFIX)
-		frappe.set_user(self.member.name)
 
 	def configured(self, key="test-access-key"):
 		"""Put an access key in the site config for one test."""
@@ -93,53 +101,48 @@ class TestUnsplashProxy(GameplanTestCase):
 		self.addCleanup(patcher.stop)
 		return patcher.start()
 
-	def test_refuses_a_guest(self):
-		"""The key is ours, so an anonymous visitor may not spend it."""
-		get = self.stub_request()
-		self.configured()
-
-		with self.as_user("Guest"), self.assertRaises(frappe.PermissionError):
-			search_photos(query="desk")
-
-		get.assert_not_called()
-
-	def test_refuses_a_guest_for_download_tracking(self):
-		get = self.stub_request()
-		self.configured()
-
-		with self.as_user("Guest"), self.assertRaises(frappe.PermissionError):
-			track_download(download_location=DOWNLOAD_LOCATION)
-
-		get.assert_not_called()
-
-	def test_reports_a_missing_key_instead_of_raising(self):
-		"""A site that never set this up should see an explanation, not a traceback."""
+	def test_nothing_reaches_unsplash_for_a_guest_a_missing_key_or_a_bad_argument(self):
 		get = self.stub_request()
 
+		# A site that never set this up should see an explanation, not a traceback.
 		with patch.dict(frappe.conf):
 			frappe.conf.pop(CONFIG_KEY, None)
 			result = search_photos(query="desk")
-
 		self.assertFalse(result["configured"])
 		self.assertEqual(result["photos"], [])
 		self.assertEqual(result["message"], NOT_CONFIGURED_MESSAGE)
 		self.assertIn(CONFIG_KEY, result["message"])
+
+		# "0" and "false" are strings out of `site_config.json`, and both are truthy in
+		# plain Python: a key that is not a key must not be sent.
+		for value in ("", "   ", "0", "false", 0, False, None):
+			with self.subTest(key=value), patch.dict(frappe.conf, {CONFIG_KEY: value}):
+				self.assertFalse(search_photos(query="desk")["configured"])
+
+		self.configured()
+		# The key is ours, so an anonymous visitor may not spend it.
+		with set_user("Guest"):
+			with self.assertRaises(frappe.PermissionError):
+				search_photos(query="desk")
+			with self.assertRaises(frappe.PermissionError):
+				track_download(download_location=DOWNLOAD_LOCATION)
+
+		# With neither a query nor a topic the answer is only `configured`, which costs nothing.
+		self.assertEqual(
+			search_photos(query="   "),
+			{"configured": True, "photos": [], "total": 0, "query": "", "topic": ""},
+		)
+		# The topic slug lands in the request path, so an arbitrary one is not passed on.
+		with self.assertRaises(frappe.ValidationError):
+			search_photos(topic="../../users/someone")
+		# Otherwise download tracking would make the server call any URL with our key.
+		for url in ("https://evil.example.com/steal", "http://api.unsplash.com/x", "", None):
+			with self.subTest(url=url), self.assertRaises(frappe.ValidationError):
+				track_download(download_location=url)
+
 		get.assert_not_called()
 
-	def test_reads_a_hand_edited_key_as_unconfigured(self):
-		""" "0" and "false" are strings out of `site_config.json`, and both are
-		truthy in plain Python — a key that is not a key must not be sent."""
-		for value in ("", "   ", "0", "false", 0, False, None):
-			with self.subTest(value=value):
-				get = self.stub_request()
-				self.configured(value)
-
-				result = search_photos(query="desk")
-
-				self.assertFalse(result["configured"])
-				get.assert_not_called()
-
-	def test_maps_a_search_result_to_the_trimmed_shape(self):
+	def test_a_search_returns_only_the_trimmed_fields_and_sends_the_key_in_a_header(self):
 		self.configured()
 		get = self.stub_request(make_response(json_body=SEARCH_PAYLOAD))
 
@@ -168,155 +171,74 @@ class TestUnsplashProxy(GameplanTestCase):
 				}
 			],
 		)
-
-		# The key travels in the header, never in a query parameter that could end
-		# up in a proxy log or a browser-visible URL.
+		# The key travels in the header, never in a query parameter that could end up in
+		# a proxy log or a browser-visible URL.
 		_, kwargs = get.call_args
 		self.assertEqual(kwargs["headers"]["Authorization"], "Client-ID test-access-key")
 		self.assertEqual(kwargs["params"], {"query": "desk", "page": 1, "per_page": 5})
 
-	def test_does_not_call_unsplash_with_neither_a_query_nor_a_topic(self):
-		"""Only answers `configured`, which is the one thing that costs nothing."""
+		get = self.stub_request(make_response(json_body={"url": "https://example.com/x"}))
+		self.assertEqual(
+			track_download(download_location=DOWNLOAD_LOCATION), {"configured": True, "tracked": True}
+		)
+		self.assertEqual(get.call_args.args[0], DOWNLOAD_LOCATION)
+
+	def test_topics_browse_their_own_endpoints_and_a_query_wins_over_a_topic(self):
 		self.configured()
-		get = self.stub_request()
+		get = self.stub_request(
+			make_response(json_body=[PHOTO_PAYLOAD]),
+			make_response(json_body=[PHOTO_PAYLOAD]),
+			make_response(json_body=SEARCH_PAYLOAD),
+		)
 
-		result = search_photos(query="   ")
-
-		self.assertEqual(result, {"configured": True, "photos": [], "total": 0, "query": "", "topic": ""})
-		get.assert_not_called()
-
-	def test_browses_the_editorial_feed_for_the_featured_topic(self):
-		"""`featured` is not a topic of Unsplash's, so it has its own endpoint."""
-		self.configured()
-		get = self.stub_request(make_response(json_body=[PHOTO_PAYLOAD]))
-
-		result = search_photos(topic="featured", per_page=5)
-
-		self.assertEqual(result["topic"], "featured")
-		self.assertEqual(result["query"], "")
+		# `featured` is not a topic of Unsplash's: it is the editorial feed.
+		featured = search_photos(topic="featured", per_page=5)
+		self.assertEqual((featured["topic"], featured["query"]), ("featured", ""))
 		# A browse answers with a bare list, so the count comes from its length.
-		self.assertEqual(result["total"], 1)
-		self.assertEqual(result["photos"][0]["id"], "abc123")
+		self.assertEqual(featured["total"], 1)
+		self.assertEqual(featured["photos"][0]["id"], "abc123")
+		self.assertEqual(get.call_args.args[0], "https://api.unsplash.com/photos")
+		self.assertEqual(get.call_args.kwargs["params"], {"page": 1, "per_page": 5})
 
-		args, kwargs = get.call_args
-		self.assertEqual(args[0], "https://api.unsplash.com/photos")
-		self.assertEqual(kwargs["params"], {"page": 1, "per_page": 5})
+		self.assertEqual(search_photos(topic="Nature")["topic"], "nature")
+		self.assertEqual(get.call_args.args[0], "https://api.unsplash.com/topics/nature/photos")
 
-	def test_browses_a_named_topic(self):
-		self.configured()
-		get = self.stub_request(make_response(json_body=[PHOTO_PAYLOAD]))
+		# Typing is the more specific intent, and the chips clear on it anyway.
+		typed = search_photos(query="desk", topic="nature")
+		self.assertEqual((typed["query"], typed["topic"]), ("desk", ""))
+		self.assertEqual(get.call_args.args[0], "https://api.unsplash.com/search/photos")
 
-		result = search_photos(topic="Nature")
-
-		self.assertEqual(result["topic"], "nature")
-		self.assertEqual(get.call_args[0][0], "https://api.unsplash.com/topics/nature/photos")
-
-	def test_refuses_a_topic_it_does_not_know(self):
-		"""The slug lands in the request path, so an arbitrary one is not passed on."""
-		self.configured()
-		get = self.stub_request()
-
-		with self.assertRaises(frappe.ValidationError):
-			search_photos(topic="../../users/someone")
-
-		get.assert_not_called()
-
-	def test_prefers_the_query_when_a_topic_comes_with_it(self):
-		"""Typing is the more specific intent, and the chips clear on it anyway."""
-		self.configured()
-		get = self.stub_request(make_response(json_body=SEARCH_PAYLOAD))
-
-		result = search_photos(query="desk", topic="nature")
-
-		self.assertEqual(result["query"], "desk")
-		self.assertEqual(result["topic"], "")
-		self.assertEqual(get.call_args[0][0], "https://api.unsplash.com/search/photos")
-
-	def test_serves_a_repeated_query_from_cache(self):
-		"""A demo key allows 50 requests an hour; a debounced search box would eat it."""
-		self.configured()
-		get = self.stub_request(make_response(json_body=SEARCH_PAYLOAD))
-
-		first = search_photos(query="Desk")
-		second = search_photos(query="desk")
-
-		self.assertEqual(first, second)
-		get.assert_called_once()
-
-	def test_caches_a_topic_apart_from_a_query(self):
-		"""Both go through one cache key, so the two must not collide."""
+	def test_a_repeated_query_is_served_from_cache_apart_from_topics(self):
+		"""A demo key allows 50 requests an hour; a debounced search box would spend it."""
 		self.configured()
 		get = self.stub_request(
 			make_response(json_body=SEARCH_PAYLOAD), make_response(json_body=[PHOTO_PAYLOAD])
 		)
 
-		searched = search_photos(query="desk")
-		browsed = search_photos(topic="nature")
-
-		self.assertEqual(searched["total"], 137)
-		self.assertEqual(browsed["total"], 1)
+		first = search_photos(query="Desk")
+		self.assertEqual(search_photos(query="desk"), first)
+		# Both go through one cache key, so a topic must not collide with a query.
+		self.assertEqual(search_photos(topic="nature")["total"], 1)
+		self.assertEqual(first["total"], 137)
 		self.assertEqual(get.call_count, 2)
 
-	def test_surfaces_an_upstream_failure_as_a_readable_message(self):
+	def test_an_upstream_failure_arrives_as_a_readable_message(self):
 		self.configured()
-		self.stub_request(make_response(status_code=500))
-
-		with self.assertRaises(frappe.ValidationError) as caught:
-			search_photos(query="desk")
-
-		self.assertIn("500", str(caught.exception))
-		self.assertIn("Unsplash", str(caught.exception))
-
-	def test_names_a_rejected_key(self):
-		self.configured("wrong-key")
-		self.stub_request(make_response(status_code=401))
-
-		with self.assertRaises(frappe.ValidationError) as caught:
-			search_photos(query="desk")
-
-		self.assertIn(CONFIG_KEY, str(caught.exception))
-
-	def test_names_an_exhausted_rate_limit(self):
-		"""Unsplash reports a spent quota as a 403, which reads as "forbidden"
-		unless the remaining-count header is looked at."""
-		self.configured()
-		self.stub_request(make_response(status_code=403, headers={"X-Ratelimit-Remaining": "0"}))
-
-		with self.assertRaises(frappe.ValidationError) as caught:
-			search_photos(query="desk")
-
-		self.assertIn("rate limit", str(caught.exception))
-
-	def test_surfaces_a_timeout(self):
-		self.configured()
-		self.stub_request(requests.Timeout())
-
-		with self.assertRaises(frappe.ValidationError) as caught:
-			search_photos(query="desk")
-
-		self.assertIn("too long", str(caught.exception))
-
-	def test_tracks_a_download(self):
-		self.configured()
-		get = self.stub_request(make_response(json_body={"url": "https://example.com/x"}))
-
-		result = track_download(download_location=DOWNLOAD_LOCATION)
-
-		self.assertEqual(result, {"configured": True, "tracked": True})
-		self.assertEqual(get.call_args.args[0], DOWNLOAD_LOCATION)
-
-	def test_refuses_to_fetch_a_url_that_is_not_unsplash(self):
-		"""Otherwise this endpoint is a way to make the server call any URL with
-		our access key in the header."""
-		self.configured()
-		get = self.stub_request()
-
-		for url in ("https://evil.example.com/steal", "http://api.unsplash.com/x", "", None):
-			with self.subTest(url=url):
-				with self.assertRaises(frappe.ValidationError):
-					track_download(download_location=url)
-
-		get.assert_not_called()
+		for response, expected in (
+			(make_response(status_code=500), ("500", "Unsplash")),
+			(make_response(status_code=401), (CONFIG_KEY,)),
+			# Unsplash reports a spent quota as a 403, which reads as "forbidden" unless
+			# the remaining-count header is looked at.
+			(make_response(status_code=403, headers={"X-Ratelimit-Remaining": "0"}), ("rate limit",)),
+			(requests.Timeout(), ("too long",)),
+		):
+			with self.subTest(expected=expected):
+				self.clear_cache()
+				self.stub_request(response)
+				with self.assertRaises(frappe.ValidationError) as caught:
+					search_photos(query="desk")
+				for text in expected:
+					self.assertIn(text, str(caught.exception))
 
 
 class TestUnsplashCoverImage(GameplanTestCase):

@@ -307,7 +307,8 @@ export default defineConfig({
     mochaFile: 'cypress/results/results-[hash].xml',
     toConsole: true,
   },
-  video: true,
+  // Failure screenshots stay on; a video of every spec costs more than it tells us.
+  video: false,
   e2e: {
     baseUrl: 'http://gameplan-demo.test:8002',
     supportFile: 'cypress/support/e2e.ts',

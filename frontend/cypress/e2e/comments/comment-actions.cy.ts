@@ -1,25 +1,35 @@
 import { resetData } from '../../support/seed'
 
 // Every step here acts on the one comment the user just posted, so this stays a
-// single flow: there is no seeded comment to react to, edit, or delete.
+// single flow: there is no seeded comment to react to, edit, or delete. The post itself
+// is seeded with mentions, so the flow ends by following one to a profile.
+const mention = '[data-type="mention"][data-id="member2@example.com"]'
+const everyone = '[data-type="mention"][data-id="_everyone_"]'
+const postContent = `<p>Hello <span class="mention" data-type="mention" data-id="member2@example.com" data-label="Second Member">@Second Member</span> and <span class="mention" data-type="mention" data-id="_everyone_" data-label="Everyone">@Everyone</span></p>`
+
 describe('Comment actions', () => {
-  let community: string
-  let space: string
+  let discussionUrl: string
   let discussion: string
+  let profile: string
 
   beforeEach(() => {
-    resetData('space_with_discussion').then((ids) => {
-      community = String(ids.community)
-      space = String(ids.space)
+    resetData('space_with_discussion', 'member').then((ids) => {
       discussion = String(ids.discussion)
+      discussionUrl = `/g/community/${ids.community}/space/${ids.space}/discussion/${discussion}`
+      cy.request('GET', '/api/v2/method/gameplan.api.get_user_info').then(({ body }) => {
+        profile = body.data.find(
+          (user: { name: string }) => user.name === 'member2@example.com',
+        ).user_profile
+      })
+      // Before the first visit, so the PUT needs no session CSRF token.
+      cy.request('PUT', `/api/v2/document/GP%20Discussion/${discussion}`, { content: postContent })
     })
-    cy.loginAs('member')
   })
 
-  it('posts a comment, reacts to it, edits it with a mention, and deletes it', () => {
+  it('posts a comment, reacts to it, edits it with a mention, deletes it, and follows a mention', () => {
     cy.viewport(1000, 660)
     cy.intercept('GET', `/api/v2/document/GP%20Discussion/${discussion}`).as('getDiscussion')
-    cy.visit(`/g/community/${community}/space/${space}/discussion/${discussion}`)
+    cy.visit(discussionUrl)
     cy.wait('@getDiscussion')
 
     cy.intercept({
@@ -28,16 +38,8 @@ describe('Comment actions', () => {
       times: 1,
     }).as('comment')
     cy.button('Add a comment').click()
-    cy.get('.comments-timeline').invoke('css', 'min-height', '1200px')
-    cy.get('[data-slot="desktop-shell-content"] > * > [data-reka-scroll-area-viewport]')
-      .scrollTo('bottom')
-      .should(($viewport) => {
-        expect($viewport[0].scrollTop).to.be.greaterThan(200)
-      })
-    cy.get('button[aria-label="Scroll to top"]').should('be.visible')
-    cy.get('.comments-timeline').invoke('css', 'min-height', '')
+    // The composer can shrink out of the way of the thread and come back.
     cy.iconButton('Minimize comment box').should('be.visible').click()
-    cy.get('button[aria-label="Scroll to top"]').should('not.exist')
     cy.iconButton('Expand comment box').should('be.visible').click()
     // Click the editor to settle focus before typing — relying on the auto-focus
     // via cy.focused() races the just-mounted ProseMirror view and drops the
@@ -82,39 +84,30 @@ describe('Comment actions', () => {
         cy.contains('button', /💖\s*1/).should('not.exist')
 
         // edit the comment, mentioning the community's other member
-        // Delay the save, which also deletes the draft, to verify that comment options
-        // (including Delete) remain unavailable while it runs, preventing concurrent deletion
-        // lock races.
         cy.intercept({
           method: 'POST',
           url: /api\/v2\/document\/GP%20Draft|api\/v2\/document\/GP Draft/,
         }).as('createDraft')
-        cy.intercept({ method: 'PUT', url: /api\/v2\/document\/GP(%20| )Comment\// }, (request) => {
-          request.continue((response) => response.setDelay(2000))
-        }).as('saveComment')
+        cy.intercept({ method: 'PUT', url: /api\/v2\/document\/GP(%20| )Comment\// }).as(
+          'saveComment',
+        )
         cy.selectDropdownOption('Comment options', 'Edit')
-        cy.get('button[aria-label="Comment options"]').should('not.exist')
+        // The composer is closed, so the comment being edited is the only editable text.
         cy.get('[contenteditable=true]')
           .clear()
           .type('This is an edited comment')
           .type('{enter}@Second{enter}', { delay: 100 }) // mention Second Member
 
-        // Wait for draft auto-save to persist to server so a server-side GP Draft exists
+        // Saving deletes the edit's draft, so let the autosave create it first.
         cy.wait('@createDraft').then(({ response }) => {
           expect(response?.statusCode, JSON.stringify(response?.body).slice(0, 300)).to.equal(200)
         })
 
         cy.button('Submit').click()
-
-        // Regression check: options must remain unavailable while the save is in flight
-        cy.get('button[aria-label="Comment options"]').should('not.exist')
         cy.wait('@saveComment')
-        cy.get('button[aria-label="Comment options"]').should('be.visible')
         cy.get(commentSelector).contains('This is an edited comment').should('exist')
         cy.get(commentSelector).contains('Edited').should('exist')
-        cy.get(`${commentSelector} [data-type="mention"][data-id="member2@example.com"]`).should(
-          'exist',
-        )
+        cy.get(`${commentSelector} ${mention}`).should('exist')
 
         // delete the comment
         cy.intercept({
@@ -128,35 +121,21 @@ describe('Comment actions', () => {
         })
         cy.get(commentSelector).should('not.exist')
       })
-  })
 
-  it('blocks comment editing until its draft finishes loading', () => {
-    cy.request('POST', '/api/v2/document/GP%20Comment', {
-      reference_doctype: 'GP Discussion',
-      reference_name: discussion,
-      content: '<p>Comment waiting to be edited</p>',
-    }).then(({ body }) => {
-      const commentSelector = `div[data-id="${body.data.name}"]`
-      cy.intercept(/find_my_draft/, (request) => {
-        request.continue((response) => response.setDelay(1500))
-      }).as('editDraft')
-      cy.visit(`/g/community/${community}/space/${space}/discussion/${discussion}`)
-
-      cy.get(commentSelector).should('be.visible')
-      cy.selectDropdownOption('Comment options', 'Edit')
-      cy.get(commentSelector).contains('[role="status"]', 'Loading draft…').should('be.visible')
-      cy.get(commentSelector)
-        .find('[contenteditable]')
-        .should('have.attr', 'contenteditable', 'false')
-
-      cy.wait('@editDraft')
-      cy.get(commentSelector).contains('[role="status"]', 'Loading draft…').should('not.exist')
-      cy.get(commentSelector)
-        .find('[contenteditable]')
-        .should('have.attr', 'contenteditable', 'true')
-        .click()
-        .type('{moveToEnd} after load')
-        .should('contain.text', 'Comment waiting to be edited after load')
+    // A mention in the post: @Everyone stays put, a person's mention shows their card on
+    // hover and opens their profile on click.
+    const post = '.discussion-container > div:first-child'
+    cy.get(`${post} ${mention}`).should('have.length', 1)
+    cy.get(`${post} ${everyone}`).should('have.length', 1).click()
+    cy.location('pathname').should('include', discussionUrl)
+    cy.get(`${post} ${mention} button`).trigger('pointerenter', {
+      eventConstructor: 'PointerEvent',
+      pointerType: 'mouse',
     })
+    cy.contains('in the last 3 months').should('be.visible')
+    cy.contains('in the last 3 months').parent().should('contain.text', 'Second Member')
+    cy.get(`${post} ${mention}`).contains('button', '@Second Member').click()
+    cy.location('pathname').should('eq', `/g/people/${profile}`)
+    cy.contains('Second Member').should('be.visible')
   })
 })

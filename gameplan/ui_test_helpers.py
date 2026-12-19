@@ -15,6 +15,7 @@ from contextlib import contextmanager
 from functools import wraps
 
 import frappe
+from frappe.query_builder import Table
 from frappe.tests.utils import whitelist_for_tests
 from frappe.utils import cint, get_user_by_email
 
@@ -102,9 +103,13 @@ def _delete_gameplan_data():
 			frappe.db.delete(doctype.name)
 
 	administrator = frappe.get_doc("User", "Administrator")
-	for role in list(administrator.roles):
-		if role.role.startswith("Gameplan "):
-			administrator.remove(role)
+	gameplan_roles = [role for role in administrator.roles if role.role.startswith("Gameplan ")]
+	# Saving a User is slow and `reset` runs before nearly every spec, so skip the save when a
+	# previous reset already left Administrator with exactly this role.
+	if [role.role for role in gameplan_roles] == ["Gameplan Admin"]:
+		return
+	for role in gameplan_roles:
+		administrator.remove(role)
 	administrator.append_roles("Gameplan Admin")
 	administrator.save(ignore_permissions=True)
 
@@ -129,13 +134,27 @@ def _reset_personas():
 				send_welcome_email=0,
 			)
 		user.enabled = 1
-		user.new_password = "admin"
-		# Personas use a shared trivial password; the site's password policy would reject it.
-		user.flags.ignore_password_policy = True
+		# Hashing a password is deliberately slow, and no spec changes a persona's password,
+		# so only a persona without one gets it.
+		if not name or not _has_password(name):
+			user.new_password = "admin"
+			# Personas share a trivial password; the site's password policy would reject it.
+			user.flags.ignore_password_policy = True
 		# A previous spec may change roles. Each persona must regain only its test role.
 		user.set("roles", [])
 		user.append_roles(role)
 		user.save(ignore_permissions=True)
+
+
+def _has_password(user):
+	auth = Table("__Auth")
+	return bool(
+		frappe.qb.from_(auth)
+		.select(auth.name)
+		.where((auth.doctype == "User") & (auth.name == user) & (auth.fieldname == "password"))
+		.limit(1)
+		.run()
+	)
 
 
 # -- scenario builders -------------------------------------------------------
