@@ -160,7 +160,11 @@ class TestRealtimeActivity(GameplanTestCase):
 			("reopen", "Discussion Reopened", lambda d: d.reopen_discussion()),
 			("pin", "Discussion Pinned", lambda d: d.pin_discussion()),
 			("unpin", "Discussion Unpinned", lambda d: d.unpin_discussion()),
-			("rename", "Discussion Renamed", lambda d: (setattr(d, "title", "Renamed thread"), d.save())),
+			(
+				"rename",
+				"Discussion Title Changed",
+				lambda d: (setattr(d, "title", "Renamed thread"), d.save()),
+			),
 			("move", "Discussion Moved", lambda d: d.move_to_project(self.other_space.name)),
 		]
 
