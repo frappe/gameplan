@@ -27,8 +27,13 @@ from frappe.tests.test_api import FrappeAPITestCase
 from frappe.utils import get_test_client, set_request, sha256_hash, today
 
 import gameplan
-from gameplan.tests.fixtures import declared_http_methods
-from gameplan.tests.utils import create_discussion, create_member, create_project, create_team
+from gameplan.tests.fixtures import (
+	create_community,
+	create_discussion,
+	create_member,
+	create_space,
+	declared_http_methods,
+)
 
 # Names that register a function with frappe's whitelist. `whitelist_for_tests` wraps
 # `frappe.whitelist`, and `gameplan.ui_test_helpers` defines a module-local `whitelist`
@@ -172,9 +177,11 @@ def discover_whitelisted_endpoints() -> dict[str, object]:
 class TestWhitelistedEndpointHttpMethods(UnitTestCase):
 	"""Every whitelisted endpoint must be POST-only unless it is an allowlisted read."""
 
-	def setUp(self):
-		super().setUp()
-		self.endpoints = discover_whitelisted_endpoints()
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		# Parses and imports every module under gameplan/, so it runs once for the class.
+		cls.endpoints = discover_whitelisted_endpoints()
 
 	def test_the_endpoint_walk_finds_the_whole_app(self):
 		self.assertGreaterEqual(
@@ -267,9 +274,9 @@ class TestGetRequestTransactions(FrappeAPITestCase):
 		frappe.db.commit()
 
 	def test_discussion_close_rejects_get_and_post_persists(self):
-		team = create_team(f"POST Discussion {frappe.generate_hash(length=8)}")
+		team = create_community(f"POST Discussion {frappe.generate_hash(length=8)}")
 		self.teams.append(team.name)
-		project = create_project("POST Discussion Space", team.name)
+		project = create_space("POST Discussion Space", team.name)
 		discussion = create_discussion("POST Discussion", project.name)
 		frappe.db.commit()
 		self.login_as("Administrator")
@@ -291,7 +298,7 @@ class TestGetRequestTransactions(FrappeAPITestCase):
 		self.assertTrue(frappe.db.get_value("GP Discussion", discussion.name, "closed_at"))
 
 	def test_inherited_community_archive_rejects_get_and_post_persists(self):
-		team = create_team(f"POST Community {frappe.generate_hash(length=8)}")
+		team = create_community(f"POST Community {frappe.generate_hash(length=8)}")
 		self.teams.append(team.name)
 		frappe.db.commit()
 		self.login_as("Administrator")
@@ -389,9 +396,9 @@ class TestGetRequestTransactions(FrappeAPITestCase):
 		suffix = frappe.generate_hash(length=8)
 		user = create_member(f"get_drafts_{suffix}@example.com", "GET Drafts")
 		self.users.append(user.name)
-		team = create_team(f"GET Drafts {suffix}")
+		team = create_community(f"GET Drafts {suffix}")
 		self.teams.append(team.name)
-		project = create_project(f"GET Drafts Space {suffix}", team.name)
+		project = create_space(f"GET Drafts Space {suffix}", team.name)
 		discussion = create_discussion(f"GET Drafts Discussion {suffix}", project.name)
 
 		frappe.set_user(user.name)

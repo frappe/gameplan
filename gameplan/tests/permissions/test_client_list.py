@@ -64,6 +64,50 @@ class TestClientList(GameplanTestCase):
 				comments = get_list(doctype="GP Comment", fields=["name"], filters={"name": comment.name})
 				self.assertEqual([str(row.name) for row in comments], [str(comment.name)] if visible else [])
 
+	def test_rows_without_a_space_are_listed_only_for_their_owner(self):
+		"""A space-less page or a discussion-less poll has no space to inherit from, so its
+		owner is the whole audience. Asserted from both sides: a filter that handed back
+		everybody's rows would still list the owner's own."""
+		for doctype, mine, theirs in (
+			(
+				"GP Page",
+				create_page("Client List Personal Page", owner=self.member),
+				create_page("Client List Their Page", owner=self.second_member),
+			),
+			(
+				"GP Poll",
+				create_poll("Client List Loose Poll", None, owner=self.member),
+				create_poll("Client List Their Poll", None, owner=self.second_member),
+			),
+		):
+			with self.subTest(doctype=doctype), self.as_user(self.member):
+				listed = {str(name) for name in frappe.get_list(doctype, pluck="name", limit_page_length=0)}
+				self.assertIn(str(mine.name), listed)
+				self.assertNotIn(str(theirs.name), listed)
+
+	def test_the_task_list_endpoint_follows_space_access(self):
+		"""`GP Task.get_list` builds its own query and applies the task access filter itself."""
+		public_space = create_space("Client List Public Space", self.community)
+		public_task = create_task("Client List Public Task", public_space, owner=self.outsider)
+		granted_space = create_space(
+			"Client List Granted Space", self.community, visibility=VISIBILITY_MEMBER_ACCESS
+		)
+		granted_task = create_task("Client List Granted Task", granted_space, owner=self.member)
+		grant_guest_access(self.guest, granted_space)
+		tasks = {str(task.name) for task in (public_task, self.task, granted_task)}
+		# The fields TaskList.vue asks for: the join on GP Project must not upset the space
+		# filter's subquery, which reads GP Project too.
+		fields = frappe.as_json(["name", "project.title as project_title"])
+
+		for user, visible in (
+			(self.member, (public_task, self.task)),
+			(self.outsider, (public_task,)),
+			(self.guest, (granted_task,)),
+		):
+			with self.subTest(user=user.name), self.as_user(user):
+				listed = {str(task.name) for task in get_task_list(fields=fields, limit=1000)}
+				self.assertEqual(listed & tasks, {str(task.name) for task in visible})
+
 	def test_child_rows_are_listed_through_their_parent(self):
 		filters = {"parenttype": "GP Project", "parent": self.space.name}
 		with self.as_user(self.member):

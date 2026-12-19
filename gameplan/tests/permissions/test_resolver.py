@@ -223,6 +223,7 @@ class TestAudienceScaling(GameplanTestCase):
 			self.assertFalse(perms.can_view_content(ANONYMOUS, reply))
 			self.assertEqual(perms.users_who_can_view_content([ANONYMOUS], reply), [])
 
+		self.restore_users_after_test(self.guest, self.second_member)
 		self.guest.add_roles("Gameplan Member")
 		self.second_member.add_roles("System Manager", "Gameplan Guest")
 		check = [self.guest.name, self.second_member.name, ANONYMOUS, "Administrator"]

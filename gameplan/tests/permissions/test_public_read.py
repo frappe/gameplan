@@ -127,6 +127,7 @@ class TestPublicRead(GameplanTestCase):
 				)
 
 	def test_never_public_tasks_pages_and_replies_for_anonymous_guests_and_members(self):
+		self.restore_users_after_test(self.guest)
 		page = fx.create_page("Private Page In Public Space", self.public_space, owner=self.member)
 		act = self.task.log_activity("Task Value Changed", data={"field": "status"})
 		never_pub = (self.task, page, self.task_comment, act)
