@@ -3,15 +3,9 @@ set -e
 
 echo "Setting Up System Dependencies..."
 
-# redis repository
-curl -fsSL https://packages.redis.io/gpg | sudo gpg --dearmor -o /usr/share/keyrings/redis-archive-keyring.gpg
-echo "deb [signed-by=/usr/share/keyrings/redis-archive-keyring.gpg] https://packages.redis.io/deb $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/redis.list
-
+# Redis comes from Ubuntu's own archive. The packages.redis.io repository this
+# script used to add now answers 403. wkhtmltopdf is not installed: Gameplan
+# renders no PDFs, and the focal .deb it came from needs libssl1.1, which current
+# Ubuntu no longer ships.
 sudo apt update
 sudo apt install libcups2-dev redis mariadb-client
-
-install_wkhtmltopdf() {
-  wget -q https://github.com/wkhtmltopdf/packaging/releases/download/0.12.6-1/wkhtmltox_0.12.6-1.focal_amd64.deb
-  sudo apt install ./wkhtmltox_0.12.6-1.focal_amd64.deb
-}
-install_wkhtmltopdf &
