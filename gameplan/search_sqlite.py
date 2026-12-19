@@ -118,12 +118,13 @@ class GameplanSearch(SQLiteSearch):
 		return not disabled
 
 	def index_exists(self):
-		# Frappe's after-migrate job rebuilds indexes that lack the content fingerprint.
+		# An index built with an older schema counts as missing, so Frappe's after-migrate
+		# job and the scheduled job rebuild it. Otherwise every query fails on the missing
+		# column and search silently returns nothing.
 		if not super().index_exists():
 			return False
-		return any(
-			row["name"] == "content_hash" for row in self.sql("PRAGMA table_info(search_fts)", read_only=True)
-		)
+		columns = {row["name"] for row in self.sql("PRAGMA table_info(search_fts)", read_only=True)}
+		return {"doc_id", *self.schema["text_fields"], *self.schema["metadata_fields"]} <= columns
 
 	def raise_if_not_indexed(self):
 		if not self.index_exists():
