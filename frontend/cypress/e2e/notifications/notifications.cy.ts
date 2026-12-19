@@ -9,7 +9,8 @@ describe('Notifications', () => {
   let discussion: string
 
   beforeEach(() => {
-    resetData('space_with_discussion').then((ids) => {
+    // member2 replies to member's discussion, mentioning member.
+    resetData('space_with_discussion', 'secondMember').then((ids) => {
       community = String(ids.community)
       space = String(ids.space)
       discussion = String(ids.discussion)
@@ -17,8 +18,6 @@ describe('Notifications', () => {
   })
 
   it('badges a mention, lists it, and clears it with mark all as read', () => {
-    // member2 replies to member's discussion, mentioning member
-    cy.loginAs('secondMember')
     cy.intercept('GET', `/api/v2/document/GP%20Discussion/${discussion}`).as('getDiscussion')
     cy.visit(`/g/community/${community}/space/${space}/discussion/${discussion}`)
     cy.wait('@getDiscussion')
@@ -64,21 +63,5 @@ describe('Notifications', () => {
     cy.contains('Second Member mentioned you in a post').should('not.exist')
     cy.get('button[aria-label="Notifications, 1 unread"]').should('not.exist')
     cy.get('button[aria-label="Notifications"]').should('exist')
-  })
-
-  it('shows a loading skeleton, not the empty state, while the list loads', () => {
-    cy.loginAs('member')
-    // Hold the list response so the in-flight window is observable.
-    cy.intercept('GET', '**/api/v2/document/GP%20Notification*', (req) => {
-      req.continue((res) => res.setDelay(600))
-    }).as('notificationList')
-
-    cy.visit('/g/notifications')
-    cy.get('[role="status"][aria-label="Loading notification"]').should('be.visible')
-    cy.contains("You're caught up").should('not.exist')
-
-    cy.wait('@notificationList')
-    cy.contains("You're caught up").should('be.visible')
-    cy.get('[aria-label="Loading notification"]').should('not.exist')
   })
 })

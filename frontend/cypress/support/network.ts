@@ -30,11 +30,29 @@ function setOffline(offline: boolean) {
   cy.window({ log: false }).its('navigator.onLine', { timeout: 10000 }).should('eq', !offline)
 }
 
-Cypress.Commands.add('goOffline', () => setOffline(true))
-Cypress.Commands.add('goOnline', () => setOffline(false))
+/**
+ * Whether this spec has emulated offline since it last restored the network. Most specs
+ * never go offline, so the hooks below skip the CDP round trips unless one did.
+ */
+let wentOffline = false
+
+Cypress.Commands.add('goOffline', () => {
+  wentOffline = true
+  setOffline(true)
+})
+Cypress.Commands.add('goOnline', () => {
+  setOffline(false)
+  cy.then(() => {
+    wentOffline = false
+  })
+})
 
 // A test that ends or fails offline must not leave the next one, or the report, offline.
-beforeEach(() => cy.goOnline())
-afterEach(() => cy.goOnline())
+beforeEach(() => {
+  if (wentOffline) cy.goOnline()
+})
+afterEach(() => {
+  if (wentOffline) cy.goOnline()
+})
 
 export {}

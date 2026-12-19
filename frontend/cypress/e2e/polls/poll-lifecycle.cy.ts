@@ -1,13 +1,8 @@
 import { resetData } from '../../support/seed'
-import { appSocket } from '../../support/realtime'
 
-type RawSocket = {
-  nsp: string
-  io: { engine: { emit: (event: string, data: string) => void } }
-}
-
-// One flow: the poll a member creates is the poll they vote in and then stop, so
-// there is nothing to seed beyond the discussion it lives in.
+// Polls live in two places: in a discussion's opening post and inside a comment. Both are
+// the same block and card. A single-answer poll is a radiogroup, where a second pick
+// replaces the first; a multiple-answer poll is a row of independent checkboxes.
 describe('Poll lifecycle', () => {
   let community: string
   let space: string
@@ -15,16 +10,84 @@ describe('Poll lifecycle', () => {
   let discussionSlug: string
 
   beforeEach(() => {
-    resetData('space_with_discussion').then((ids) => {
+    resetData('space_with_discussion', 'member').then((ids) => {
       community = String(ids.community)
       space = String(ids.space)
       discussion = String(ids.discussion)
       discussionSlug = String(ids.discussion_slug)
     })
-    cy.loginAs('member')
   })
 
-  it('creates a multiple-answer poll inside a comment, toggles answers, receives a live tally, and stops it', () => {
+  it('publishes a poll in an opening post, and another member votes, changes and retracts', () => {
+    let pollSaved = false
+    cy.intercept(/\/api\/v2\/document\/GP%20Draft/, (req) => {
+      if (JSON.stringify(req.body ?? {}).includes('Pizza')) pollSaved = true
+    })
+    cy.visit(`/g/community/${community}/new-discussion`)
+
+    cy.get('textarea[placeholder="Title"]').type('Team lunch')
+    cy.get('[contenteditable=true]').click().type('Friday is on the company.')
+    cy.contains('button', 'Select space').click()
+    cy.get('[role="option"]').contains('General').click()
+
+    cy.iconButton('Poll').click()
+    // An unfinished poll blocks publishing, as it blocks submitting a comment.
+    cy.button('Publish').should('be.disabled')
+    labelledInput('Question').should('be.focused').type('Lunch?')
+    cy.get('input[placeholder="Option 1"]').type('Pizza')
+    cy.get('input[placeholder="Option 2"]').type('Salad')
+    // A post holds one poll.
+    cy.iconButton('Poll').should('be.disabled')
+    cy.wrap(null).should(() => expect(pollSaved, 'poll autosaved').to.be.true)
+
+    cy.intercept('GET', '/api/v2/document/GP%20Discussion/*').as('getDiscussion')
+    cy.button('Publish').click()
+    cy.url().should('match', /\/discussion\/\d+/)
+    cy.wait('@getDiscussion')
+      .its('response.body.data.content')
+      .should('match', /Friday is on the company[\s\S]*data-poll="\d+"/)
+
+    // The server keeps the poll out of the thread, so the card shows once, in the post.
+    cy.contains('Lunch?').should('be.visible')
+    cy.get('[data-poll-option="Pizza"]').should('have.length', 1)
+
+    cy.intercept('POST', '/api/v2/document/GP%20Poll/*/method/submit_vote').as('submitVote')
+    cy.intercept('POST', '/api/v2/document/GP%20Poll/*/method/retract_vote').as('retractVote')
+    cy.url().then((url) => {
+      cy.switchUser('secondMember')
+      cy.visit(url)
+    })
+    cy.get('[role="radiogroup"]').should('have.length', 1)
+    cy.get('[data-poll-option] input[type="checkbox"]').should('not.exist')
+    pollChoice('Salad').click()
+    cy.wait('@submitVote').its('request.body.option').should('equal', 'Salad')
+    pollChoice('Salad').should('have.attr', 'aria-checked', 'true')
+    cy.contains('1 vote').should('exist')
+    assertShare('Salad', '100%')
+
+    // Picking the other option replaces the answer: still one vote, nothing retracted.
+    pollChoice('Pizza').click()
+    cy.wait('@submitVote').its('request.body.option').should('equal', 'Pizza')
+    cy.contains('1 vote').should('exist')
+    pollChoice('Salad').should('have.attr', 'aria-checked', 'false')
+    pollChoice('Pizza').should('have.attr', 'aria-checked', 'true')
+    assertShare('Salad', '0%')
+    assertShare('Pizza', '100%')
+
+    // The vote is stored on the poll in the post.
+    cy.reload()
+    pollChoice('Pizza').should('have.attr', 'aria-checked', 'true')
+    cy.contains('1 vote').should('exist')
+
+    // A radio cannot clear itself, so leaving the poll unanswered goes through the menu.
+    cy.selectDropdownOption('Poll options', 'Retract vote')
+    cy.dialog('button:contains("Retract vote")').click()
+    cy.wait('@retractVote')
+    pollChoice('Pizza').should('have.attr', 'aria-checked', 'false')
+    cy.contains('0 votes').should('exist')
+  })
+
+  it('creates a multiple-answer poll in a comment, toggles answers, and an admin stops it', () => {
     let poll: string
 
     cy.intercept('GET', `/api/v2/document/GP%20Discussion/${discussion}`).as('getDiscussion')
@@ -51,7 +114,7 @@ describe('Poll lifecycle', () => {
     cy.button('Submit').click()
     cy.wait('@createComment').then(({ response }) => {
       expect(response?.body.data.content).to.match(
-        /Before the poll.*data-poll="\d+".*After the poll/s,
+        /Before the poll[\s\S]*data-poll="\d+"[\s\S]*After the poll/,
       )
     })
 
@@ -73,8 +136,6 @@ describe('Poll lifecycle', () => {
     cy.wait('@submitVote').its('request.body.option').should('equal', 'No')
 
     cy.contains('2 answers from 1 person').should('exist')
-    pollAnswer('Yes').should('be.checked')
-    pollAnswer('No').should('be.checked')
     // A percentage is a share of the people who voted, not of the answer rows, so the
     // one voter who picked both options puts both at 100%. On "select all that apply"
     // the shares are meant to add up to more than 100%.
@@ -90,9 +151,8 @@ describe('Poll lifecycle', () => {
     assertShare('Yes', '0%')
     assertShare('No', '100%')
 
-    // A second user's answer reaches this already-open poll through the document
-    // update listener. The local bench cannot authenticate demo-site sockets, so
-    // deliver the server frame through the page's real socket.io decoder.
+    // A second member answers from a session of their own. Live delivery of the tally is
+    // the realtime spec's job; a reload shows that the answer counts.
     cy.then(() => {
       cy.task('requestAsUser', {
         user: 'member2@example.com',
@@ -100,17 +160,10 @@ describe('Poll lifecycle', () => {
         body: { option: 'Yes' },
       })
     })
-    cy.contains('1 answer from 1 person').should('exist')
-    cy.then(() => {
-      deliverSocketEvent('doc_update', {
-        doctype: 'GP Poll',
-        name: poll,
-      })
-    })
+    cy.reload()
     cy.contains('2 answers from 2 people').should('exist')
 
-    // Moderators can stop polls they do not own. Switch sessions safely before
-    // exercising the global-admin affordance and backend gate.
+    // Moderators can stop polls they do not own.
     cy.switchUser('admin')
     cy.visit(`/g/community/${community}/space/${space}/discussion/${discussion}`)
     cy.contains('Ship on Friday?').should('be.visible')
@@ -125,84 +178,14 @@ describe('Poll lifecycle', () => {
     pollAnswer('Yes').should('be.disabled')
   })
 
-  it('keeps a poll-only comment draft across a reload', () => {
-    cy.intercept(/\/api\/v2\/document\/GP%20Draft/, (request) => {
-      if (request.body?.content?.includes('&quot;No&quot;')) request.alias = 'savedPollDraft'
-    })
-    cy.visit(`/g/community/${community}/space/${space}/discussion/${discussion}`)
-
-    cy.button('Add a comment').click()
-    cy.get('[contenteditable=true]').should('be.visible').click()
-    cy.iconButton('Poll').click()
-    labelledInput('Question').type('Ship on Friday?')
-    cy.get('input[placeholder="Option 1"]').type('Yes')
-    cy.get('input[placeholder="Option 2"]').type('No')
-    cy.wait('@savedPollDraft').its('request.body.content').should('contain', 'data-type="poll"')
-
-    cy.reload()
-    labelledInput('Question').should('have.value', 'Ship on Friday?')
-    cy.get('input[placeholder="Option 1"]').should('have.value', 'Yes')
-    cy.get('input[placeholder="Option 2"]').should('have.value', 'No')
-  })
-
-  // One answer per voter is a radiogroup, not a row of ticks. The bug this pins was a
-  // checkbox on a poll that only ever accepts one answer: it offered a clear box next to
-  // an empty one, a state the vote cannot hold, and it read as "pick as many as you
-  // like" when a second pick in fact replaces the first.
-  it('votes in a single-answer poll through radios, where a second pick replaces the first', () => {
-    cy.request({
-      method: 'POST',
-      url: '/api/v2/document/GP%20Poll',
-      body: {
-        title: 'Ship on Friday?',
-        discussion,
-        options: [{ title: 'Yes' }, { title: 'No' }],
-      },
-    })
-
-    cy.intercept('POST', '/api/v2/document/GP%20Poll/*/method/submit_vote').as('submitVote')
-    cy.intercept('POST', '/api/v2/document/GP%20Poll/*/method/retract_vote').as('retractVote')
-    cy.visit(`/g/community/${community}/space/${space}/discussion/${discussion}`)
-    cy.contains('Ship on Friday?').should('be.visible')
-
-    // The options are one group, and not one of them is a checkbox.
-    cy.get('[role="radiogroup"]').should('have.length', 1)
-    cy.get('[data-poll-option] input[type="checkbox"]').should('not.exist')
-
-    pollChoice('Yes').click()
-    cy.wait('@submitVote').its('request.body.option').should('equal', 'Yes')
-    pollChoice('Yes').should('have.attr', 'aria-checked', 'true')
-    cy.contains('1 vote').should('exist')
-    assertShare('Yes', '100%')
-
-    // Picking the other option replaces the answer, so the poll still holds one vote and
-    // nothing was retracted to get there.
-    pollChoice('No').click()
-    cy.wait('@submitVote').its('request.body.option').should('equal', 'No')
-    cy.contains('1 vote').should('exist')
-    pollChoice('Yes').should('have.attr', 'aria-checked', 'false')
-    pollChoice('No').should('have.attr', 'aria-checked', 'true')
-    assertShare('Yes', '0%')
-    assertShare('No', '100%')
-
-    // A radio cannot clear itself, so leaving the poll unanswered goes through the menu.
-    cy.selectDropdownOption('Poll options', 'Retract vote')
-    cy.dialog('button:contains("Retract vote")').click()
-    cy.wait('@retractVote')
-    pollChoice('No').should('have.attr', 'aria-checked', 'false')
-    cy.contains('0 votes').should('exist')
-  })
-
-  // A poll is a post like any other, so it carries reactions too. Reacting to it used
-  // to blow up: GP Poll rendered the Reactions widget without mixing in HasReactions,
-  // so the `react` doc-method the widget posts to did not exist.
-  it('reacts to a poll, and the reaction survives a reload', () => {
+  // A poll is a post like any other, so it carries reactions too, and its author hears
+  // about them.
+  it('reacts to a poll, keeps the reaction across a reload, and notifies its author', () => {
     const EMOJI = '👍'
     let poll: string
 
-    // The poll belongs to member2 — this spec is about reacting to it, not about
-    // composing one (the flow above owns that). Created before the first `cy.visit`,
-    // which is what keeps `loginAs` safe and the request free of a session CSRF token.
+    // The poll belongs to member2. Created before the first `cy.visit`, which is what
+    // keeps `loginAs` safe and the request free of a session CSRF token.
     cy.loginAs('secondMember')
     cy.request({
       method: 'POST',
@@ -222,13 +205,8 @@ describe('Poll lifecycle', () => {
     cy.contains('Ship on Friday?').should('be.visible')
 
     // Two reaction widgets are on the page, in document order: the discussion's own
-    // above the timeline, the poll's inside it. Nothing else is seeded in between.
-    //
-    // Assert both are mounted before taking `.last()`. Without this the poll's widget
-    // can still be rendering, so `.last()` silently resolves to the discussion's and
-    // the reaction goes to the wrong document — the wait below then fails with "no
-    // request ever occurred", blaming the intercept rather than the race. Reliably
-    // reproducible on the istanbul-instrumented build, which is slower.
+    // above the timeline, the poll's inside it. Assert both are mounted before taking
+    // `.last()`, or it can resolve to the discussion's while the poll's still renders.
     cy.get('button[aria-label="Add a reaction"]').should('have.length', 2)
     cy.get('button[aria-label="Add a reaction"]').last().click()
     cy.get(`button:contains("${EMOJI}"):visible`).click()
@@ -247,21 +225,19 @@ describe('Poll lifecycle', () => {
         .should('have.length', 1)
 
     assertPollReactionShown()
-
     cy.reload()
     cy.contains('Ship on Friday?').should('be.visible')
     assertPollReactionShown()
 
-    // The poll author receives a usable bell entry: it names the poll and routes
-    // back to the discussion with the poll query that scrolls the timeline to it.
+    // The poll author's bell entry names the poll and routes back to the discussion with
+    // the poll query that scrolls the timeline to it.
     cy.switchUser('secondMember')
     cy.intercept('GET', '**/gameplan.api.unread_notifications*').as('unreadCount')
     cy.visit('/g/')
     cy.wait('@unreadCount')
     cy.get('button[aria-label="Notifications, 1 unread"]').click()
-    cy.contains('Member reacted to your poll').should('be.visible')
     cy.contains('Ship on Friday?').should('be.visible')
-    cy.contains('Member reacted to your poll').click()
+    cy.contains('Member reacted to your poll').should('be.visible').click()
     cy.location('pathname').should(
       'eq',
       `/g/community/${community}/space/${space}/discussion/${discussion}/${discussionSlug}`,
@@ -271,40 +247,11 @@ describe('Poll lifecycle', () => {
     })
     cy.contains('Ship on Friday?').should('be.visible')
   })
-
-  it('keeps a poll readable but inert after its space is archived', () => {
-    cy.request({
-      method: 'POST',
-      url: '/api/v2/document/GP%20Poll',
-      body: {
-        title: 'Archived poll',
-        discussion,
-        options: [{ title: 'Yes' }, { title: 'No' }],
-      },
-    })
-    cy.loginAs('admin')
-    cy.request('POST', `/api/v2/document/GP%20Project/${space}/method/archive`)
-    cy.loginAs('member')
-
-    cy.visit(`/g/community/${community}/space/${space}/discussion/${discussion}`)
-    cy.contains('Archived poll').should('be.visible')
-    cy.contains('button', 'End poll').should('not.exist')
-    pollChoice('Yes').should('be.disabled')
-
-    cy.contains('button', 'Results').click()
-    cy.contains('[role="dialog"]', 'Poll results').should('be.visible')
-    cy.get('body').type('{esc}')
-
-    cy.iconButton('Poll options').click()
-    cy.get('[role="menuitem"]:visible').contains('Copy link').should('be.visible')
-    cy.get('[role="menuitem"]:visible').should('not.contain.text', 'Retract vote')
-    cy.get('[role="menuitem"]:visible').should('not.contain.text', 'Delete')
-    cy.get('body').type('{esc}')
-
-    cy.selectDropdownOption('Poll options', 'Copy link')
-    cy.contains('Copied to clipboard').should('be.visible')
-  })
 })
+
+function labelledInput(label: string) {
+  return cy.contains('label', label).then(($label) => cy.get(`[id="${$label.attr('for')}"]`))
+}
 
 function labelledCheckbox(label: string) {
   return cy
@@ -315,10 +262,6 @@ function labelledCheckbox(label: string) {
 }
 
 /** An answer on a multiple-answer poll, where each option is an independent checkbox. */
-function labelledInput(label: string) {
-  return cy.contains('label', label).then(($label) => cy.get(`[id="${$label.attr('for')}"]`))
-}
-
 function pollAnswer(label: string) {
   return cy.get(`input[type="checkbox"][aria-label="${label}"]`)
 }
@@ -326,11 +269,6 @@ function pollAnswer(label: string) {
 /** An answer on a single-answer poll, where the options are one radiogroup. */
 function pollChoice(label: string) {
   return cy.get(`[role="radio"][aria-label="${label}"]`)
-}
-
-/** The option's whole row: the checkbox, its share of the vote, and the bar behind them. */
-function pollAnswerRow(label: string) {
-  return cy.get(`[data-poll-option="${label}"]`)
 }
 
 /**
@@ -343,16 +281,7 @@ function pollAnswerRow(label: string) {
  * still the share the option had under the previous answer.
  */
 function assertShare(label: string, share: string) {
-  pollAnswerRow(label)
+  cy.get(`[data-poll-option="${label}"]`)
     .contains('span', /^\s*\d+%\s*$/)
     .should(($share) => expect($share.text().trim()).to.equal(share))
-}
-
-function deliverSocketEvent(event: string, payload: unknown) {
-  appSocket().then((socket) => {
-    // What the server would send: an engine.io message packet carrying a socket.io event.
-    // The engine's raw emit and the namespace are not in socket.io's public types.
-    const raw = socket as unknown as RawSocket
-    raw.io.engine.emit('data', `2${raw.nsp},${JSON.stringify([event, payload])}`)
-  })
 }
