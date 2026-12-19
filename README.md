@@ -28,7 +28,7 @@
 
 ## Gameplan
 
-Gameplan is an async-first discussions tool for remote teams. It encourages thoughtful communication and deep-thinking.
+Gameplan is an async-first discussions tool for remote teams and public forums. It encourages thoughtful communication and deep-thinking.
 
 ### Motivation
 We've been remote first since day one, but as our team grew, chat tools like Telegram fell short. Missing out on crucial conversations became a major issue. We needed a better way to keep everyone connected and in sync. That's how Gameplan was born - to solve the problems of modern remote work!
@@ -40,7 +40,7 @@ We've been remote first since day one, but as our team grew, chat tools like Tel
 
 - **Customizable profiles**: Get a better picture of who's on your team with profiles that let everyone showcase their personality: cover images, short bios, and profile pictures.
 
-- **Pages for note-taking**: Use pages as digital notes to jot down meeting minutes, proposals, ideas – whatever sparks creativity! They can be private by default or shared with just your team or specific spaces.
+- **Public Spaces**: Make a Space public and anyone can read it without signing in, so the same app can run an open community forum.
 
 ### Under the Hood
 

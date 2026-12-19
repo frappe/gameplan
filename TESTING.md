@@ -540,20 +540,3 @@ cd frontend && yarn test
   (`ui-test-report.yml` handles fork PRs, where the token is read-only).
 - Cypress does not retry failed tests in run mode (`retries.runMode: 0`), so a
   journey that passes only on a later attempt cannot report green.
-
-## 5. Migration status
-
-The migration is done. Everything described above is the current state, not a plan:
-
-- Most backend tests live under `gameplan/tests/{features,permissions,platform}/`, and
-  no `test_*.py` remains beside a doctype. New builders live in `fixtures.py`. The old
-  `tests/utils.py` is still there, used only by `tests/test_v16_api_compat.py` and
-  `tests/test_get_request_transactions.py`, which also still sit at the top level.
-- All 39 specs sit in the grouped folders under `cypress/e2e/`, seed through
-  `resetData(scenario)`, and log in with `cy.loginAs(persona)`.
-- `gameplan/test_api.py` is deleted. `gameplan/ui_test_helpers.py` is the only seed
-  surface, and every entry point is behind the three gates described in
-  "Enabling the seed API" above.
-
-What is not done yet is coverage: Step 3 of `TEST_SUITE_PLAN.md` lists the features that
-still have no test at either layer.
