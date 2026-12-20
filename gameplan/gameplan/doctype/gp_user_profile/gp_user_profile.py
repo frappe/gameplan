@@ -247,12 +247,22 @@ def create_user_profile(doc, method=None):
 
 
 def delete_user_profile(doc, method=None):
+	# Remember the user for the rest of the request, so a save that lands later in this
+	# same teardown does not put the profile back. See on_user_update.
+	frappe.flags.gp_deleting_user = doc.name
 	exists = frappe.db.exists("GP User Profile", {"user": doc.name})
 	if exists:
 		return frappe.get_doc("GP User Profile", {"user": doc.name}).delete()
 
 
 def on_user_update(doc, method=None):
+	# A User can still be saved inside its own deletion: another app's on_trash hook
+	# (Raven's RavenUser.after_delete, for one) saves the User after delete_user_profile
+	# has already removed the profile. Recreating it here commits a fresh row mid-delete,
+	# and the delete then fails its own link check with LinkExistsError. doc.flags cannot
+	# carry the state, because that nested save works on its own copy of the document.
+	if frappe.flags.get("gp_deleting_user") == doc.name:
+		return
 	create_user_profile(doc)
 	if any(doc.has_value_changed(field) for field in ["full_name", "enabled"]):
 		profile = frappe.get_doc("GP User Profile", {"user": doc.name})

@@ -7,10 +7,13 @@ import frappe
 
 from gameplan.api import disable_user, get_user_info
 from gameplan.gameplan.doctype.gp_user_profile.gp_user_profile import (
+	create_user_profile,
+	delete_user_profile,
 	get_bento_cards,
 	get_list,
 	get_my_bento_cards,
 	has_permission,
+	on_user_update,
 	reset_my_bento_cards,
 	save_my_bento_cards,
 )
@@ -963,3 +966,50 @@ class TestSidebarPreferences(GameplanTestCase):
 
 		for field in ("show_all_discussions", "space_sidebar_sort", "hide_inactive_spaces"):
 			self.assertNotIn(field, users[0])
+
+
+class TestUserDeletion(GameplanTestCase):
+	"""A profile must stay deleted while its User is being deleted.
+
+	Another app's on_trash hook can save the User after delete_user_profile has run:
+	Raven's RavenUser.after_delete does exactly that. Recreating the profile on that
+	save commits a fresh row mid-delete, and frappe's own link check then refuses to
+	delete the User at all.
+	"""
+
+	def setUp(self):
+		super().setUp()
+		# The guard is request-scoped, and a test process outlives a request.
+		self.addCleanup(frappe.flags.pop, "gp_deleting_user", None)
+		self.doomed = create_member("test_doomed@example.com", "Doomed")
+		self.bystander = create_member("test_bystander@example.com", "Bystander")
+		# create_member reuses a User that is already on the site, and create_user_profile
+		# commits outside the test transaction, so a leftover User can arrive without one.
+		for user in (self.doomed, self.bystander):
+			create_user_profile(frappe.get_doc("User", user.name))
+
+	def test_a_save_during_deletion_does_not_recreate_the_profile(self):
+		user = frappe.get_doc("User", self.doomed.name)
+		self.assertTrue(frappe.db.exists("GP User Profile", {"user": user.name}))
+
+		delete_user_profile(user)
+		self.assertFalse(frappe.db.exists("GP User Profile", {"user": user.name}))
+
+		# The nested save another app makes while the User is still being deleted.
+		on_user_update(user)
+
+		self.assertFalse(
+			frappe.db.exists("GP User Profile", {"user": user.name}),
+			"on_user_update recreated the profile of a User being deleted",
+		)
+
+	def test_deleting_one_user_still_maintains_anothers_profile(self):
+		"""The guard is keyed to the User being deleted, so a delete must not stop every
+		other User's profile from being maintained in the same request."""
+		delete_user_profile(frappe.get_doc("User", self.doomed.name))
+
+		bystander = frappe.get_doc("User", self.bystander.name)
+		frappe.db.delete("GP User Profile", {"user": bystander.name})
+		on_user_update(bystander)
+
+		self.assertTrue(frappe.db.exists("GP User Profile", {"user": bystander.name}))
