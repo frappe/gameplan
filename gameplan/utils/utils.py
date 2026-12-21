@@ -168,8 +168,16 @@ def html_to_text(html, ignore=None):
 	return text
 
 
-def html_to_text_preview(html, preview_length=50):
+def html_to_text_preview(html, preview_length=50, skip_quotes=False):
 	"""Convert HTML to text preview of 100 characters"""
+
+	if skip_quotes and html and "<blockquote" in html:
+		soup = BeautifulSoup(html, "html.parser")
+		for quote in soup.find_all("blockquote"):
+			quote.decompose()
+		# A post that is only a quote keeps the quote rather than showing nothing.
+		if soup.get_text().strip():
+			html = str(soup)
 
 	text = html_to_text(html)
 	text = text.strip()[:preview_length]

@@ -1,9 +1,18 @@
 <template>
   <div>
     <div>
-      <PageHeaderMobile class="sm:hidden" title="Search" />
+      <PageHeaderMobile class="sm:hidden" title="Search">
+        <template v-if="publicVisitor" #prefix>
+          <PageHeaderBackButton
+            v-if="communityState.id"
+            :to="{ name: 'Discussions', params: { communityId: communityState.id } }"
+          />
+        </template>
+        <template v-if="publicVisitor" #suffix><PublicLoginButtons /></template>
+      </PageHeaderMobile>
       <PageHeader class="hidden sm:flex">
         <Breadcrumbs :items="[{ label: 'Search', route: { name: 'Search' } }]" />
+        <PublicLoginButtons v-if="publicVisitor" />
       </PageHeader>
       <div class="body-container">
         <!-- Sticky search + filter toolbar; results scroll beneath it. Bled out
@@ -15,6 +24,7 @@
               class="flex-1"
               placeholder="Search discussions and comments"
               aria-label="Search"
+              :maxlength="publicVisitor ? 200 : undefined"
               v-focus
               :model-value="query"
               @update:model-value="updateQuery"
@@ -47,7 +57,7 @@
                 Clear All
               </Button>
               <Button
-                v-if="(activeFilters[type]?.length ?? 0) < selectAllValues[type].length"
+                v-if="canSelectAll(type)"
                 variant="ghost"
                 size="sm"
                 class="ms-auto"
@@ -63,6 +73,7 @@
             <div class="flex w-max gap-2 items-center *:shrink-0">
               <!-- Authors Filter -->
               <MultiSelect
+                v-if="!publicVisitor"
                 :options="authorOptions"
                 v-model:query="filterQueries.owner"
                 :filterable="false"
@@ -170,6 +181,7 @@
 
               <!-- Tags Filter -->
               <MultiSelect
+                v-if="!publicVisitor"
                 variant="outline"
                 :options="tagOptions"
                 v-model:query="filterQueries.tags"
@@ -251,7 +263,7 @@
 
             <!-- Inline Feedback Section -->
             <div
-              v-if="visibleSearchResults.length && !feedbackGiven"
+              v-if="!publicVisitor && visibleSearchResults.length && !feedbackGiven"
               class="flex items-center gap-2"
             >
               <span class="text-ink-gray-6">Helpful?</span>
@@ -282,13 +294,28 @@
           />
         </div>
 
-        <LoadError v-if="search.error" class="mt-5" :message="searchErrorText" @retry="submit()" />
+        <OfflineContentFallback
+          v-if="offlineFailure"
+          class="mt-6"
+          v-bind="offlineFailure"
+          @retry="submit()"
+        />
+        <LoadError
+          v-else-if="search.error"
+          class="mt-5"
+          :message="searchErrorText"
+          @retry="submit()"
+        />
         <EmptyStateBox
           v-else-if="hasNoResults"
           class="mt-5"
           icon="lucide-search-x"
           title="No results"
-          description="Try different words or fewer filters."
+          :description="
+            publicVisitor
+              ? 'Nothing public matches. Log in to search more.'
+              : 'Try different words or fewer filters.'
+          "
         />
         <div v-else class="mt-5 -mx-2.5 pb-20">
           <List :columns="['auto', 'minmax(0,1fr)']" class="list-row-px-2.5" divider="inset">
@@ -338,12 +365,13 @@
   </div>
 </template>
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed, useTemplateRef } from 'vue'
+import { computed, onMounted, onScopeDispose, onUnmounted, ref, useTemplateRef } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { createReusableTemplate } from '@vueuse/core'
 import {
   PageHeader,
   PageHeaderMobile,
+  PageHeaderBackButton,
   Avatar,
   Breadcrumbs,
   Button,
@@ -357,8 +385,9 @@ import {
   debounce,
   getConfig,
   usePageMeta,
+  useCall,
 } from 'frappe-ui'
-import { useCall, useNewDoc } from 'frappe-ui'
+import { useNewDoc } from 'frappe-ui'
 import { List, ListCell, ListRow } from 'frappe-ui/list'
 import { GPSearchFeedback } from '@/types/doctypes'
 import { useSessionUser, useUser } from '@/data/users'
@@ -372,6 +401,12 @@ import { getSpace } from '@/data/spaces'
 import { activeCommunities } from '@/data/communities'
 import { users } from '@/data/users'
 import { vFocus } from '@/directives'
+import PublicLoginButtons from '@/components/Public/PublicLoginButtons.vue'
+import { communityState } from '@/data/communityState'
+import { isPublicVisitor } from '@/utils/publicAccess'
+import { onReconnect } from '@/data/online'
+import { isOfflineError } from '@/data/loadFailure'
+import OfflineContentFallback from '@/components/OfflineContentFallback.vue'
 
 // Type Definitions
 interface SearchSummary {
@@ -521,6 +556,17 @@ const selectAllValues = computed(() => ({
   tags: allOptionValues(tagsFilterOptions.value),
 }))
 
+// gameplan/public_search.py refuses more values per filter from visitors who are not
+// signed in and from Gameplan Guests, so Select All would fail for them past this many.
+const PUBLIC_FILTER_VALUE_LIMIT = 20
+
+function canSelectAll(type: keyof typeof selectAllValues.value) {
+  const values = selectAllValues.value[type]
+  const bounded = publicVisitor.value || useSessionUser().isGuest
+  if (bounded && values.length > PUBLIC_FILTER_VALUE_LIMIT) return false
+  return (activeFilters.value[type]?.length ?? 0) < values.length
+}
+
 const [DefineFilterFooter, ReuseFilterFooter] = createReusableTemplate<{
   type: keyof typeof selectAllValues.value
   clear: () => void
@@ -531,6 +577,7 @@ const searchInput = useTemplateRef<typeof TextInput>('searchInput')
 
 // Composables and External Data
 const router = useRouter()
+const publicVisitor = computed(() => isPublicVisitor())
 const route = useRoute()
 const groupedSpaces = useGroupedSpaceOptions()
 const visibleSearchResults = computed(() => {
@@ -568,6 +615,16 @@ const search = useCall<SearchResponse, SearchParams>({
     }
   },
 })
+
+// Searching needs the server, so offline it gets the same fallback as the other pages.
+const offlineFailure = computed(() =>
+  search.error && isOfflineError(search.error)
+    ? {
+        title: 'Search needs a connection',
+        message: "You're offline. Reconnect and retry to search.",
+      }
+    : null,
+)
 
 const filterOptions = useCall<FilterOptions>({
   url: '/api/v2/method/gameplan.api.get_search_filter_options',
@@ -779,6 +836,15 @@ const submit = debounce(function (text?: string) {
   search.submit(params).catch(() => {})
 }, 300)
 
+// A search is something you asked for, so it is not revalidated with the lists
+// (data/offline/resources.ts). One that failed for want of a connection is worth running
+// again by itself: the page is showing a dead end the connection has just cleared.
+onScopeDispose(
+  onReconnect(() => {
+    if (offlineFailure.value && query.value) submit(query.value)
+  }),
+)
+
 function clearSearch() {
   query.value = ''
   newSearch.value = true
@@ -855,6 +921,8 @@ function getStorageKey(query: string) {
 }
 
 function loadSearchState(searchQuery: string) {
+  // Public results must be checked again after a tier change, move, or archive.
+  if (publicVisitor.value) return false
   const saved = localStorage.getItem(getStorageKey(searchQuery))
   if (saved) {
     const state = JSON.parse(saved)
@@ -878,6 +946,7 @@ function loadSearchState(searchQuery: string) {
 }
 
 function saveSearchState(searchQuery: string, results: SearchResponse) {
+  if (publicVisitor.value) return
   const state = {
     results,
     filters: activeFilters.value,

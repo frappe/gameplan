@@ -11,9 +11,19 @@ from frappe.utils import cint, cstr, split_emails, validate_email_address
 
 import gameplan
 from gameplan.gameplan.doctype.gp_invitation.gp_invitation import get_invitation, grant_access
+from gameplan.public_payload import (
+	is_public_only_guest,
+	public_authors,
+	public_discussions_query,
+	public_spaces_query,
+)
 from gameplan.realtime import notify_notification_count_changed, unread_notification_count
-from gameplan.roles import GAMEPLAN_ROLES
+from gameplan.roles import GAMEPLAN_ROLES, has_app_access
 from gameplan.utils import validate_type
+from gameplan.visibility import (
+	VISIBILITY_GENERAL,
+	VISIBILITY_MEMBER_ACCESS,
+)
 
 
 def require_admin():
@@ -22,14 +32,23 @@ def require_admin():
 		frappe.throw(_("Only admins can perform this action"), frappe.PermissionError)
 
 
-@frappe.whitelist(allow_guest=True)
+# nosemgrep: guest-whitelisted-method
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST"], rate_limit=None)
 def get_user_info(user: str | None = None):
 	"""Return Gameplan users with role, profile and recent activity counts. Pass `user` for one."""
 	if frappe.session.user == "Guest":
 		frappe.throw("Authentication failed", exc=frappe.AuthenticationError)
+	if not has_app_access():
+		frappe.throw("Not permitted", frappe.PermissionError)
 
 	filters = {"roles.role": ["like", "Gameplan %"]}
 	if user:
+		if gameplan.is_guest() and user != frappe.session.user:
+			from gameplan.public_payload import users_for_handles
+
+			user = users_for_handles([user]).get(user)
+			if not user:
+				frappe.throw("Use a profile handle to look up another user.", frappe.PermissionError)
 		filters["name"] = user
 
 	users = frappe.qb.get_query(
@@ -40,27 +59,32 @@ def get_user_info(user: str | None = None):
 		distinct=True,
 	).run(as_dict=1)
 
-	# Get discussion counts for last 3 months
-	Discussion = frappe.qb.DocType("GP Discussion")
-	discussion_counts = (
+	public_only = is_public_only_guest(frappe.session.user)
+	if public_only:
+		visible = public_authors({u.name for u in users}) | {frappe.session.user}
+		users = [u for u in users if u.name in visible]
+
+	since = frappe.utils.add_months(frappe.utils.now(), -3)
+	user_names = [u.name for u in users] or [""]
+	Discussion, Comment = frappe.qb.DocType("GP Discussion"), frappe.qb.DocType("GP Comment")
+	discussions = (
 		frappe.qb.from_(Discussion)
 		.select(Discussion.owner, Count(Discussion.name).as_("count"))
-		.where(Discussion.creation >= frappe.utils.add_months(frappe.utils.now(), -3))
-		.where(Discussion.owner.isin([u.name for u in users]))
-		.groupby(Discussion.owner)
-	).run(as_dict=1)
-	discussion_count_map = {d.owner: d.count for d in discussion_counts}
-
-	# Get comment counts for last 3 months
-	Comment = frappe.qb.DocType("GP Comment")
-	comment_counts = (
+		.where((Discussion.creation >= since) & Discussion.owner.isin(user_names))
+	)
+	comments = (
 		frappe.qb.from_(Comment)
 		.select(Comment.owner, Count(Comment.name).as_("count"))
-		.where(Comment.creation >= frappe.utils.add_months(frappe.utils.now(), -3))
-		.where(Comment.owner.isin([u.name for u in users]))
-		.groupby(Comment.owner)
-	).run(as_dict=1)
-	comment_count_map = {c.owner: c.count for c in comment_counts}
+		.where((Comment.creation >= since) & Comment.owner.isin(user_names))
+	)
+	if public_only:
+		discussions = discussions.where(Discussion.project.isin(public_spaces_query()))
+		comments = comments.where(
+			(Comment.reference_doctype == "GP Discussion")
+			& Comment.reference_name.isin(public_discussions_query())
+		)
+	discussion_count_map = {d.owner: d.count for d in discussions.groupby(Discussion.owner).run(as_dict=1)}
+	comment_count_map = {c.owner: c.count for c in comments.groupby(Comment.owner).run(as_dict=1)}
 
 	roles = frappe.db.get_all(
 		"Has Role",
@@ -126,8 +150,52 @@ def get_user_info(user: str | None = None):
 	if gameplan.is_guest():
 		for user in users:
 			user.pop("email", None)
+		from gameplan.public_payload import for_guest
+
+		users = for_guest(users)
 
 	return users
+
+
+@frappe.whitelist(allow_guest=True)
+def get_public_user_info(handles: list[str] | str | None = None):
+	"""Return name and avatar for authors of public content, keyed by profile handle."""
+	from gameplan.public_payload import public_profiles
+
+	handles = frappe.parse_json(handles)
+	if not isinstance(handles, list):
+		frappe.throw(_("handles must be a list"))
+	return public_profiles(handles)
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def public_file(fid: str | None = None):
+	"""Serve a private File attached to a public document the caller may read, by File name."""
+	from frappe.utils.response import send_private_file
+
+	from gameplan.public_access import public_access_enabled
+	from gameplan.public_payload import public_doctypes
+
+	file = fid and frappe.db.get_value(
+		"File",
+		{"name": fid, "is_private": 1},
+		["file_url", "file_name", "attached_to_doctype", "attached_to_name"],
+		as_dict=True,
+	)
+	if (
+		not public_access_enabled()
+		or not file
+		or not (file.file_url or "").startswith("/private/files/")
+		or ".." in file.file_url
+		or file.attached_to_doctype not in public_doctypes()
+		or not file.attached_to_name
+		or not frappe.has_permission(file.attached_to_doctype, "read", doc=file.attached_to_name)
+	):
+		frappe.throw(_("You don't have permission to access this file"), frappe.PermissionError)
+
+	response = send_private_file(file.file_url.split("/private", 1)[1], filename=file.file_name)
+	response.headers["Cache-Control"] = "private, max-age=300"
+	return response
 
 
 @frappe.whitelist(methods=["POST"])
@@ -283,7 +351,8 @@ def unread_notifications():
 
 
 # Invitation emails open in a browser navigation, so this endpoint must remain GET-reachable.
-@frappe.whitelist(allow_guest=True)
+# nosemgrep: guest-whitelisted-method
+@frappe.whitelist(allow_guest=True, methods=["GET"], rate_limit=None)
 @validate_type
 def accept_invitation(key: str = None):
 	invitation = get_invitation(key)
@@ -342,13 +411,25 @@ def mark_all_notifications_as_read():
 
 
 @frappe.whitelist(methods=["POST"])
-def onboarding(community: str, space: str, icon: str, emails: list[str] | str, is_private: bool = 0):
-	"""Create the first Community and Space on a new site and invite `emails` (list)."""
+def onboarding(
+	community: str,
+	space: str,
+	icon: str,
+	emails: list[str] | str,
+	*,
+	visibility: str = VISIBILITY_GENERAL,
+):
+	"""Create the first Community and Space with a visibility tier, then invite `emails`."""
 	# Onboarding sets up a brand-new site. After that, communities and invitations go
 	# through their own screens and checks.
 	if not gameplan.is_new_site():
 		frappe.throw(_("This site is already set up"), frappe.PermissionError)
 
+	# Frappe drops unknown RPC arguments, so reject the old key before creating anything.
+	if "is_private" in frappe.form_dict:
+		frappe.throw(_("is_private is no longer accepted. Set visibility instead."))
+	if visibility not in (VISIBILITY_GENERAL, VISIBILITY_MEMBER_ACCESS):
+		frappe.throw(_("Onboarding visibility must be General or Member Access."))
 	emails = frappe.parse_json(emails)
 
 	# Create the community. The GP Team after_insert hook auto-creates a public
@@ -362,7 +443,7 @@ def onboarding(community: str, space: str, icon: str, emails: list[str] | str, i
 
 	# Create the user-named first space in addition to "General".
 	project = frappe.get_doc(
-		doctype="GP Project", title=space, icon=icon, team=team.name, is_private=is_private
+		doctype="GP Project", title=space, icon=icon, team=team.name, visibility=visibility
 	).insert()
 
 	# The signup creator invites their first teammates. The creator may not be an admin
@@ -373,33 +454,25 @@ def onboarding(community: str, space: str, icon: str, emails: list[str] | str, i
 	return {"team": team.name, "space": project.name}
 
 
-@frappe.whitelist()
-def search_sqlite(
-	query: str | None = None, filters: dict | str | None = None, sort_by: str | None = None
-):
-	"""Full-text search discussions and comments. `filters` is an optional dict.
-	`sort_by` is a discussion sort such as `last_post_at desc`; leave it empty for relevance."""
-	from gameplan.search_sqlite import GameplanSearch
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST"])
+@validate_type
+def search_sqlite(query: str | None = None, filters: dict | str | None = None, sort_by: str | None = None):
+	"""Search and sort content within the current viewer's access. `sort_by` is a discussion
+	sort such as `last_post_at desc`; leave it empty for relevance."""
+	from gameplan.public_search import search_for_viewer, validate_search_filters
 
-	search = GameplanSearch()
-
-	# Parse filters if provided as JSON string
-	if filters and isinstance(filters, str):
-		import json
-
-		filters = json.loads(filters)
-
-	result = search.search(cstr(query), filters=filters, sort_by=sort_by)
-	return result
+	search = search_for_viewer()
+	if not (gameplan.is_anonymous() or gameplan.is_guest()):
+		filters = validate_search_filters(filters)
+	return search.search(cstr(query), filters=filters, sort_by=sort_by)
 
 
-@frappe.whitelist()
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST"])
 def get_search_filter_options():
 	"""Get available filter options for advanced search"""
-	from gameplan.search_sqlite import GameplanSearch
+	from gameplan.public_search import search_for_viewer
 
-	search = GameplanSearch()
-	return search.get_filter_options()
+	return search_for_viewer().get_filter_options()
 
 
 def can_access_gameplan():

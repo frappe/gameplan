@@ -2,6 +2,7 @@ import { MaybeRefOrGetter } from 'vue'
 import { toast, useDoc } from 'frappe-ui'
 import { GPTask } from '@/types/doctypes'
 import { OptimisticSave } from '@/utils/optimisticSave'
+import { revalidateOnReconnect } from '@/data/offline/resources'
 import { createSharedEntry } from './sharedDoc'
 
 interface Task extends GPTask {}
@@ -38,7 +39,7 @@ const sharedTask = createSharedEntry<CachedTask>((name) => {
 
 /** The task behind `taskId`, followed as that id changes. */
 export function useTask(taskId: MaybeRefOrGetter<string>) {
-  return sharedTask(taskId, (entry) => entry.resource)
+  return revalidateOnReconnect(sharedTask(taskId, (entry) => entry.resource))
 }
 
 /** Moves a task to another space, one save at a time. */

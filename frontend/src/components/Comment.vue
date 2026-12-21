@@ -37,10 +37,10 @@
         <div>
           <Tooltip :text="fullTimestamp(comment.creation)">
             <time class="text-p-base text-ink-gray-5 sm:text-base" :datetime="comment.creation">
-              {{ relativeTimestamp(comment.creation) }}
+              {{ postTimestamp(comment.creation) }}
             </time>
           </Tooltip>
-          <Tooltip v-if="comment.edited_at" :text="fullTimestamp(comment.edited_at)">
+          <Tooltip v-if="comment.edited_at" :text="`Edited ${fullTimestamp(comment.edited_at)}`">
             <span class="text-ink-gray-5"> &nbsp;&middot; Edited </span>
           </Tooltip>
           <Badge
@@ -120,13 +120,7 @@
 import { ref, computed, defineAsyncComponent } from 'vue'
 import { Dropdown, Tooltip } from 'frappe-ui'
 import { useDoctype, useList } from 'frappe-ui'
-import {
-  copyToClipboard,
-  errorText,
-  fullTimestamp,
-  hasPendingUpload,
-  relativeTimestamp,
-} from '@/utils'
+import { copyToClipboard, errorText, fullTimestamp, hasPendingUpload, postTimestamp } from '@/utils'
 import UserProfileLink from './UserProfileLink.vue'
 import CommentEditor from './editor/CommentEditor.vue'
 import Reactions from './Reactions.vue'
@@ -138,11 +132,13 @@ import { GPBookmark, GPComment } from '@/types/doctypes'
 import { dialog } from 'frappe-ui'
 import { tags } from '@/data/tags'
 import { useDraftSync } from '@/data/useDraftSync'
+import { refuseOffline } from '@/data/offline/requests'
 import { useUser, useSessionUser } from '@/data/users'
 import type { Space } from '@/data/spaces'
 import { canDeleteContent, canEditContent } from '@/utils/permissions'
 import { postedPollInContent } from '@/components/PollBlock/poll-draft'
 import { captureError } from '@/utils/errorReporting'
+import { isAnonymousVisitor } from '@/utils/publicAccess'
 import { confirmDelete } from '@/utils/confirmDelete'
 
 interface Props {
@@ -167,9 +163,14 @@ const showRevisionsDialog = ref(false)
 const isEditing = ref(false)
 const isUpdating = ref(false)
 const updateError = ref<unknown>(null)
+// What failed, so the fallback text names it. The server's own message still wins.
+const failedAction = ref<'save' | 'discard'>('save')
 const updateErrorText = computed(() =>
   updateError.value
-    ? errorText(updateError.value, "Couldn't save your changes. Your text is kept, so try again.")
+    ? errorText(
+        updateError.value,
+        `Couldn't ${failedAction.value} your changes. Your text is kept, so try again.`,
+      )
     : null,
 )
 const author = computed(() => useUser(props.comment.owner))
@@ -202,17 +203,19 @@ const startEditing = () => {
 
 const discardEdit = async () => {
   try {
+    // Offline, an edit saved to the server is kept, and the toast says why.
     if (!(await draft.clear())) return
     isEditing.value = false
     updateError.value = null
   } catch (error) {
+    failedAction.value = 'discard'
     updateError.value = error
   }
 }
 
 const updateComment = () => {
   const content = draftData.value?.content
-  if (!content?.trim() || hasPendingUpload(content)) return
+  if (!content?.trim() || hasPendingUpload(content) || refuseOffline()) return
 
   // Saving without the poll block deletes the poll and its votes, and a stray
   // Backspace is enough to remove the block, so ask first.
@@ -231,14 +234,17 @@ const updateComment = () => {
 
 const saveComment = async (content: string) => {
   isUpdating.value = true
+  failedAction.value = 'save'
   updateError.value = null
 
   try {
-    await props.comments.setValue.submit({
-      name: props.comment.name,
-      content,
-    })
-    await draft.commit()
+    await draft.commit((draftField) =>
+      props.comments.setValue.submit({
+        name: props.comment.name,
+        content,
+        ...draftField,
+      }),
+    )
     isEditing.value = false
     tags.reload()
   } catch (error) {
@@ -284,7 +290,8 @@ const dropdownOptions = computed(() => [
     label: 'Revisions',
     icon: 'lucide-rotate-ccw',
     onClick: () => (showRevisionsDialog.value = true),
-    condition: () => Boolean(props.comment.edited_at),
+    condition: () =>
+      !props.readOnlyMode && !isAnonymousVisitor() && Boolean(props.comment.edited_at),
   },
   {
     label: 'Copy link',
@@ -295,7 +302,10 @@ const dropdownOptions = computed(() => [
     label: isBookmarked.value ? 'Remove bookmark' : 'Bookmark',
     icon: isBookmarked.value ? 'lucide-bookmark-minus' : 'lucide-bookmark',
     onClick: () => runBookmark(isBookmarked.value ? 'remove_bookmark' : 'add_bookmark'),
-    condition: () => Boolean(props.bookmarks) && (isBookmarked.value || !props.comment.deleted_at),
+    condition: () =>
+      !isAnonymousVisitor() &&
+      Boolean(props.bookmarks) &&
+      (isBookmarked.value || !props.comment.deleted_at),
   },
   {
     label: 'Accept as answer',

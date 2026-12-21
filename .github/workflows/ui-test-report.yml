@@ -77,8 +77,12 @@ jobs:
             --run-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${{ github.event.workflow_run.id }}" \
             > "${RUNNER_TEMP}/frontend-section.md"
 
-          if python .github/scripts/coverage_report.py \
-              artifacts/frontend-results/cobertura-coverage.xml \
+          # PR runs do not collect coverage (see ui-test.yml), so a missing file is
+          # normal and the comment reports results only.
+          coverage_xml=artifacts/frontend-results/cobertura-coverage.xml
+          if [ ! -f "$coverage_xml" ]; then
+            :
+          elif python .github/scripts/coverage_report.py "$coverage_xml" \
               --profile frontend --compact --markdown "${RUNNER_TEMP}/frontend-coverage.md"; then
             printf '\n' >> "${RUNNER_TEMP}/frontend-section.md"
             cat "${RUNNER_TEMP}/frontend-coverage.md" >> "${RUNNER_TEMP}/frontend-section.md"

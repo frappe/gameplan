@@ -1,5 +1,5 @@
 import { computed, reactive, readonly, ref, watch } from 'vue'
-import { useCall } from 'frappe-ui'
+import { call, useCall } from 'frappe-ui'
 import router from '@/router'
 import { setCommunityOrder } from './communityOrder'
 import { loadPinnedSpaces } from './pinnedSpaces'
@@ -11,6 +11,7 @@ import {
 } from './sidebarPreferences'
 import { session } from './session'
 import { onSocketEvent } from '@/socket'
+import { isAnonymousVisitor } from '@/utils/publicAccess'
 
 export type EmailDigestFrequency = 'Off' | 'Weekly'
 export type EmailDigestDayOfWeek =
@@ -56,7 +57,8 @@ export interface UserInfo {
    * True for a record `useUser` invented because the id is not in the store — either the
    * user list has not loaded yet, or the user is not in it at all (`get_user_info` only
    * returns users holding a Gameplan role). Its `full_name` is a guess (the local part of
-   * the email), so callers with a better name of their own should prefer theirs.
+   * an email-shaped id, the id itself for Administrator and Guest, otherwise "Unknown"),
+   * so callers with a better name of their own should prefer theirs.
    */
   isPlaceholder?: boolean
 }
@@ -121,6 +123,10 @@ const firstFetchSettled = ref(false)
  */
 export const usersReady = readonly(firstFetchSettled)
 
+export function settleUsersWithoutFetching() {
+  firstFetchSettled.value = true
+}
+
 // Latched from `isFinished` rather than from the onSuccess/onError hooks so it cannot
 // drift from what "the request has settled" means: onSuccess is skipped for a response
 // with no body, which would strand the flag at false. Never stopped, by design — this
@@ -139,7 +145,7 @@ watch(
 // that would race that first fetch on the same instance. After a failed first fetch this
 // does allow a reload, which is wanted — it is the one path that can recover the list.
 onSocketEvent('gameplan:users_changed', () => {
-  if (usersReady.value) users.reload()
+  if (usersReady.value && !isAnonymousVisitor()) users.reload()
 })
 
 export function updateUserInfo(user: UserInfo) {
@@ -148,10 +154,12 @@ export function updateUserInfo(user: UserInfo) {
   if (listedUser) Object.assign(listedUser, user)
 }
 
+const STANDARD_USERS = ['Administrator', 'Guest']
+
 // Shared so `useUser('')` is referentially stable across renders, and never lands in
 // `usersByName` (its key would be the empty string and the next unknown actor would
 // inherit whatever the last one merged into it).
-const unknownUser = getPlaceholderUser('', 'Unknown')
+const unknownUser = getPlaceholderUser('')
 
 /**
  * Resolve a user id to its `UserInfo`, or to a placeholder (`isPlaceholder`) when the id
@@ -165,21 +173,77 @@ const unknownUser = getPlaceholderUser('', 'Unknown')
  * viewer's own name ended up rendered as the actor on someone else's activity whenever
  * the actor field came back empty.
  */
-export function useUser(...args: [] | [email: string | null | undefined]): UserInfo {
-  let email = args.length === 0 ? session.user : args[0]
-  if (email === 'sessionUser') {
-    email = session.user
+export function useUser(...args: [] | [user: string | null | undefined]): UserInfo {
+  let user = args.length === 0 ? session.user : args[0]
+  if (user === 'sessionUser') {
+    user = session.user
   }
-  if (!email) return unknownUser
-  if (!usersByName[email]) {
-    usersByName[email] = getPlaceholderUser(email, email.split('@')[0])
+  if (!user) return unknownUser
+  if (!usersByName[user]) {
+    usersByName[user] = getPlaceholderUser(user)
   }
-  return usersByName[email]
+  if (usersByName[user].isPlaceholder && isAnonymousVisitor()) requestPublicProfile(user)
+  return usersByName[user]
 }
 
-function getPlaceholderUser(email: string, full_name: string) {
+const [requestedHandles, pendingHandles] = [new Set<string>(), new Set<string>()]
+let publicProfileTimer: number | null = null
+
+function requestPublicProfile(handle: string) {
+  if (requestedHandles.has(handle)) return
+  requestedHandles.add(handle)
+  pendingHandles.add(handle)
+  publicProfileTimer ??= window.setTimeout(fetchPublicProfiles, 0)
+}
+
+async function fetchPublicProfiles() {
+  publicProfileTimer = null
+  const handles = [...pendingHandles].slice(0, 100)
+  handles.forEach((h) => pendingHandles.delete(h))
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const profiles = await call<
+        {
+          handle: string
+          full_name: string
+          image: string | null
+          image_background_color: string | null
+          is_image_background_removed: number
+        }[]
+      >('gameplan.api.get_public_user_info', { handles })
+      for (const p of profiles) {
+        Object.assign(usersByName[p.handle] ?? useUser(p.handle), {
+          full_name: p.full_name,
+          user_image: p.image || '',
+          image_background_color: p.image_background_color || '',
+          is_image_background_removed: p.is_image_background_removed || 0,
+          user_profile: p.handle,
+          isPlaceholder: false,
+        })
+      }
+      break
+    } catch (error) {
+      if (attempt < 2) {
+        await new Promise((r) => window.setTimeout(r, 1000 * (attempt + 1)))
+      } else {
+        handles.forEach((h) => requestedHandles.delete(h))
+        console.error('Could not load public profiles', error)
+      }
+    }
+  }
+  if (pendingHandles.size) publicProfileTimer ??= window.setTimeout(fetchPublicProfiles, 0)
+}
+
+function getPlaceholderUser(user: string) {
+  const email = user.includes('@') ? user : ''
+  let full_name = 'Unknown'
+  if (email) {
+    full_name = email.split('@')[0]
+  } else if (STANDARD_USERS.includes(user)) {
+    full_name = user
+  }
   return {
-    name: email,
+    name: user,
     email: email,
     full_name: full_name,
     isPlaceholder: true,

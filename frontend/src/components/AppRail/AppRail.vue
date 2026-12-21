@@ -9,9 +9,12 @@
 
     <!-- App-wide destinations sit directly under the logo, so their position never
          shifts with how many communities you belong to. -->
-    <div class="flex w-full shrink-0 flex-col items-center gap-0.5 border-t pt-3">
+    <div
+      v-if="visibleShortcuts.length"
+      class="flex w-full shrink-0 flex-col items-center gap-0.5 border-t pt-3"
+    >
       <SidebarRailItem
-        v-for="item in shortcuts"
+        v-for="item in visibleShortcuts"
         :key="item.label"
         :label="item.label"
         :description="item.description"
@@ -67,7 +70,27 @@
          avatar pinned to the bottom of the rail. -->
     <div v-else class="flex-1" />
 
-    <UserDropdown>
+    <!-- Offline sits just above the avatar: out of the way, but in the same place every
+         time. It opens Preferences, where saving for offline reading is set. -->
+    <Transition
+      enter-active-class="transition duration-150 ease-out"
+      enter-from-class="opacity-0 scale-90"
+      leave-active-class="transition duration-150 ease-in"
+      leave-to-class="opacity-0 scale-90"
+    >
+      <SidebarRailItem
+        v-if="!isOnline"
+        class="mb-2"
+        label="You're offline"
+        :description="offlineDescription"
+        icon="lucide-wifi-off"
+        variant="ghost"
+        @click="router.push({ name: 'SettingsTab', params: { tab: 'preferences' } })"
+      />
+    </Transition>
+
+    <!-- A visitor who is not signed in has no account to open; the header offers Log in. -->
+    <UserDropdown v-if="!isAnonymousVisitor()">
       <template #trigger="{ open }">
         <button
           type="button"
@@ -88,7 +111,7 @@
     </UserDropdown>
   </SidebarRail>
 
-  <CustomizeSidebarDialog v-model="showCustomizeSidebarDialog" />
+  <CustomizeSidebarDialog v-if="!isAnonymousVisitor()" v-model="showCustomizeSidebarDialog" />
 </template>
 
 <script setup lang="ts">
@@ -104,6 +127,8 @@ import UnseenDot from '../Changelog/UnseenDot.vue'
 import { activeCommunities } from '@/data/communities'
 import type { Community } from '@/data/communities'
 import { draftCount } from '@/data/drafts'
+import { isOnline } from '@/data/online'
+import { offlineDownloadsEnabled } from '@/data/offlineDownloads'
 import { unreadNotifications } from '@/data/notifications'
 import { currentShowAllDiscussions, currentSidebarBadgeStyle } from '@/data/sidebarPreferences'
 import { getSpaceUnreadCount, spaces } from '@/data/spaces'
@@ -114,6 +139,7 @@ import CustomizeSidebarDialog from './CustomizeSidebarDialog.vue'
 import { showCustomizeSidebarDialog } from './customizeSidebar'
 import UserAvatar from '../UserAvatar.vue'
 import UserDropdown from '../UserDropdown.vue'
+import { isAnonymousVisitor } from '@/utils/publicAccess'
 
 interface RailShortcut {
   label: string
@@ -148,7 +174,7 @@ const allDiscussionsShortcut = computed<RailShortcut>(() => ({
   icon: 'lucide-message-square-text',
   isActive: isRoute('AllDiscussions', 'AllDiscussionsTab'),
   route: { name: 'AllDiscussions' },
-  description: 'From every community you have joined',
+  description: isAnonymousVisitor() ? undefined : 'From every community you have joined',
 }))
 
 const shortcuts = computed<RailShortcut[]>(() => [
@@ -188,6 +214,18 @@ const shortcuts = computed<RailShortcut[]>(() => [
   },
 ])
 
+const visibleShortcuts = computed(() =>
+  isAnonymousVisitor()
+    ? [...shortcuts.value.filter((item) => item.label === 'Search'), allDiscussionsShortcut.value]
+    : shortcuts.value,
+)
+
+const offlineDescription = computed(() =>
+  offlineDownloadsEnabled.value
+    ? 'Showing what is saved on this device'
+    : 'Saving for offline reading is off',
+)
+
 /** "3 drafts", "1 draft", or nothing at all when there is no count worth showing. */
 function countLabel(count: number, noun: string) {
   if (!count) return undefined
@@ -210,6 +248,7 @@ function isActiveCommunity(communityName: string) {
 // Sum unread counts per community once per spaces/unread change, instead of
 // re-scanning every space for each community on every render.
 const unreadByCommunity = computed(() => {
+  if (isAnonymousVisitor()) return {}
   const totals: Record<string, number> = {}
   for (const space of spaces.data || []) {
     if (space.archived_at || !space.team) continue

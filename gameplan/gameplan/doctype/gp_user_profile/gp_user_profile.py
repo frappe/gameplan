@@ -8,11 +8,19 @@ import frappe
 from frappe.model.document import Document
 from frappe.model.naming import append_number_if_name_exists
 from frappe.query_builder.functions import Count
+from frappe.utils import cint
 from frappe.website.utils import cleanup_page_name
 
 import gameplan
 from gameplan.extends.client import check_permissions
 from gameplan.mixins.attachments import HasAttachments
+from gameplan.new_user_limits import POST_COUNTER_FIELDS
+from gameplan.public_payload import (
+	is_public_only_guest,
+	public_authors,
+	public_discussions_query,
+	public_spaces_query,
+)
 from gameplan.realtime import notify_users_changed
 from gameplan.utils.document import with_stored_document
 
@@ -45,6 +53,12 @@ class GPUserProfile(HasAttachments, Document):
 	attachments_field = "readme"
 
 	def validate(self):
+		before = self.get_doc_before_save()
+		for field in set(POST_COUNTER_FIELDS.values()):
+			if cint(self.get(field)) != (cint(before.get(field)) if before else 0):
+				frappe.throw(
+					"Posting counters cannot be changed through profile edits", frappe.PermissionError
+				)
 		self.quick_reaction_emojis = normalize_quick_reaction_emojis(self.quick_reaction_emojis)
 		self.drop_foreign_card_images()
 		self.validate_profile_ownership()
@@ -267,10 +281,20 @@ def get_list(
 	# arrive: useList sends fields and filters as GET query strings (like get_discussions).
 	doctype = "GP User Profile"
 	check_permissions(doctype, parent)
+	filters = frappe.parse_json(filters) if filters else None
+	public_only = is_public_only_guest(frappe.session.user)
+	if public_only:
+		base_filters = (
+			[[f, *v] if isinstance(v, list | tuple) else [f, "=", v] for f, v in filters.items()]
+			if isinstance(filters, dict)
+			else list(filters or [])
+		)
+		visible = public_authors(set(frappe.get_all("GP User Profile", pluck="user"))) | {frappe.session.user}
+		filters = [*base_filters, ["user", "in", list(visible)]]
 	query = frappe.qb.get_query(
 		table=doctype,
 		fields=frappe.parse_json(fields) if fields else None,
-		filters=frappe.parse_json(filters) if filters else None,
+		filters=filters,
 		order_by=order_by,
 		offset=start,
 		limit=limit,
@@ -285,59 +309,52 @@ def get_list(
 	users = [d.user for d in data]
 
 	Discussion = frappe.qb.DocType("GP Discussion")
-	discussions_count = (
-		frappe.qb.from_(Discussion)
-		.select(Count(Discussion.name).as_("count"), Discussion.owner)
-		.where(Discussion.owner.isin(users))
-		.groupby(Discussion.owner)
-	).run(as_dict=True)
-	discussions_by_user = {d.owner: d.count for d in discussions_count}
-
 	Comment = frappe.qb.DocType("GP Comment")
-	comments_count = (
-		frappe.qb.from_(Comment)
-		.select(Count(Comment.name).as_("count"), Comment.owner)
-		.where(Comment.owner.isin(users) & Comment.deleted_at.isnull())
-		.groupby(Comment.owner)
-	).run(as_dict=True)
-	comments_by_user = {d.owner: d.count for d in comments_count}
-
 	Reaction = frappe.qb.DocType("GP Reaction")
-	reactions_given = (
-		frappe.qb.from_(Reaction)
-		.select(Count(Reaction.name).as_("count"), Reaction.user)
-		.where(Reaction.user.isin(users))
-		.groupby(Reaction.user)
-	).run(as_dict=True)
-	reactions_given_by_user = {r.user: r.count for r in reactions_given}
-
-	reactions_received_by_user = {}
-
-	discussion_reactions = (
-		frappe.qb.from_(Reaction)
-		.join(Discussion)
-		.on(Discussion.name == Reaction.reference_name)
-		.select(Count(Reaction.name).as_("count"), Discussion.owner)
-		.where((Reaction.reference_doctype == "GP Discussion") & Discussion.owner.isin(users))
-		.groupby(Discussion.owner)
-	).run(as_dict=True)
-	for r in discussion_reactions:
-		reactions_received_by_user[r.owner] = reactions_received_by_user.get(r.owner, 0) + r.count
-
-	comment_reactions = (
-		frappe.qb.from_(Reaction)
-		.join(Comment)
-		.on(Comment.name == Reaction.reference_name)
-		.select(Count(Reaction.name).as_("count"), Comment.owner)
-		.where(
-			(Reaction.reference_doctype == "GP Comment")
-			& Comment.owner.isin(users)
-			& Comment.deleted_at.isnull()
+	in_public_discussions = Discussion.project.isin(public_spaces_query())
+	in_public_comments = (Comment.reference_doctype == "GP Discussion") & Comment.reference_name.isin(
+		public_discussions_query()
+	)
+	on_public_posts = (
+		(Reaction.reference_doctype == "GP Discussion")
+		& Reaction.reference_name.isin(public_discussions_query())
+	) | (
+		(Reaction.reference_doctype == "GP Comment")
+		& Reaction.reference_name.isin(
+			frappe.qb.from_(Comment).select(Comment.name).where(in_public_comments)
 		)
-		.groupby(Comment.owner)
-	).run(as_dict=True)
-	for r in comment_reactions:
-		reactions_received_by_user[r.owner] = reactions_received_by_user.get(r.owner, 0) + r.count
+	)
+
+	def count_by(table, user_col, where, public_where, join=None, on=None):
+		q = frappe.qb.from_(table)
+		if join is not None:
+			q = q.join(join).on(on)
+		q = q.select(Count(table.name).as_("count"), user_col.as_("user")).where(where)
+		if public_only:
+			q = q.where(public_where)
+		return {row.user: row.count for row in q.groupby(user_col).run(as_dict=True)}
+
+	discussions_by_user = count_by(
+		Discussion, Discussion.owner, Discussion.owner.isin(users), in_public_discussions
+	)
+	comments_by_user = count_by(
+		Comment, Comment.owner, Comment.owner.isin(users) & Comment.deleted_at.isnull(), in_public_comments
+	)
+	reactions_given_by_user = count_by(Reaction, Reaction.user, Reaction.user.isin(users), on_public_posts)
+	reactions_received_by_user = {}
+	for target, ref_type, extra, pub_where in (
+		(Discussion, "GP Discussion", Discussion.owner.isin(users), in_public_discussions),
+		(Comment, "GP Comment", Comment.owner.isin(users) & Comment.deleted_at.isnull(), in_public_comments),
+	):
+		for user, count in count_by(
+			Reaction,
+			target.owner,
+			(Reaction.reference_doctype == ref_type) & extra,
+			pub_where,
+			join=target,
+			on=target.name == Reaction.reference_name,
+		).items():
+			reactions_received_by_user[user] = reactions_received_by_user.get(user, 0) + count
 
 	for user in data:
 		user.discussions_count = discussions_by_user.get(user.user, 0)

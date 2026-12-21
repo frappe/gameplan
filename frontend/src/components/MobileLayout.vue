@@ -4,7 +4,21 @@
     <slot />
 
     <template #nav>
-      <MobileNav v-if="!hideMobileNav">
+      <MobileNav v-if="publicVisitor && !routeHidesMobileNav">
+        <MobileNavItem
+          label="Discussions"
+          icon="lucide-message-square-text"
+          :route="{ name: 'AllDiscussions' }"
+          :active="activeRoute.name !== 'Search'"
+        />
+        <MobileNavItem
+          label="Search"
+          icon="lucide-search"
+          :route="{ name: 'Search' }"
+          :active="activeRoute.name === 'Search'"
+        />
+      </MobileNav>
+      <MobileNav v-else-if="!hideMobileNav">
         <MobileNavItem
           label="Home"
           icon="lucide-home"
@@ -39,6 +53,18 @@
                 aria-hidden="true"
               />
               <!-- The bar-coloured padding cuts the dot out of the avatar, as on the desktop rail. -->
+              <!-- No rail on a phone: offline is marked on the avatar instead, in the
+                   corner opposite the What's new dot. -->
+              <span
+                v-if="!isOnline"
+                class="absolute -bottom-1 -right-1 flex rounded-full bg-surface-elevation-2 p-0.5"
+              >
+                <span
+                  class="flex size-4 items-center justify-center rounded-full bg-surface-gray-9"
+                >
+                  <span class="lucide-wifi-off size-2.5 text-ink-base" aria-hidden="true" />
+                </span>
+              </span>
               <span
                 v-if="hasUnseenEntries"
                 class="absolute -right-1 -top-1 rounded-full bg-surface-elevation-2 p-0.5"
@@ -67,6 +93,8 @@ import UserAvatar from './UserAvatar.vue'
 import UnseenDot from './Changelog/UnseenDot.vue'
 import { hasUnseenEntries } from '@/data/changelog'
 import { readOnlyMode } from '@/data/readOnlyMode'
+import { isPublicVisitor } from '@/utils/publicAccess'
+import { isOnline } from '@/data/online'
 import { useActiveNavRoute } from '@/utils/navigationTarget'
 
 const route = useRoute()
@@ -78,10 +106,12 @@ const activeRoute = useActiveNavRoute()
 // The app mounts before the first navigation settles, so on a reload `route` is still
 // the empty start location and its meta says nothing. Read the meta off the URL being
 // loaded until then, or the nav shows for a moment on a page that hides it.
-const hideMobileNav = computed(() => {
+const routeHidesMobileNav = computed(() => {
   const current = route.matched.length ? route : router.resolve(router.options.history.location)
   return Boolean(current.meta.hideMobileNav)
 })
+const publicVisitor = computed(() => isPublicVisitor())
+const hideMobileNav = computed(() => publicVisitor.value || routeHidesMobileNav.value)
 
 const onCommunityRoute = computed(() =>
   activeRoute.value.matched.some((record) => record.meta?.communityScope),

@@ -12,7 +12,7 @@
     :description="
       showCreateCommunity
         ? 'Create a community to group related spaces, members, and discussions.'
-        : 'A Gameplan Admin creates communities. Ask for one, or for an invite to a private community.'
+        : 'A Gameplan Admin creates Communities. Ask one to create a Community or add you to one.'
     "
   >
     <template #actions>
@@ -31,15 +31,27 @@
     v-else-if="filteredCommunities.length"
     :columns="{
       base: ['minmax(0,1fr)', 'auto'],
-      md: ['minmax(12rem,6fr)', 'minmax(6rem,1.2fr)', 'minmax(6rem,1.2fr)', '5.75rem'],
+      // Up to lg the settings dialog is narrower than these columns, so rows stack. At lg
+      // the dialog's content is about 40rem, which these minimums and gaps just fit.
+      // Visibility gets 9rem so 'General · 12 Public' shows whole; the name truncates.
+      lg: [
+        'minmax(6.5rem,3fr)',
+        'minmax(9rem,2fr)',
+        'minmax(5.5rem,1fr)',
+        'minmax(6.5rem,1fr)',
+        '5.75rem',
+      ],
     }"
-    class="list-gap-12 max-md:list-gap-2"
+    class="list-gap-6 max-lg:list-gap-2"
   >
     <!-- Sticky at the settings scroll-viewport top — it rests exactly where it
          pins, so it never visibly moves. px-1.5 aligns the labels with the
          ghost-button text in the rows below. -->
-    <ListHeader class="sticky top-0 z-10 bg-surface-elevation-1 max-md:hidden">
+    <!-- `!` because frappe-ui's list CSS sets the header's display: grid and loads after
+         ours, so a plain max-lg:hidden loses at equal specificity. -->
+    <ListHeader class="sticky top-0 z-10 bg-surface-elevation-1 max-lg:!hidden">
       <ListHeaderCell>Community</ListHeaderCell>
+      <ListHeaderCell>Visibility</ListHeaderCell>
       <ListHeaderCell class="px-1.5">Spaces</ListHeaderCell>
       <ListHeaderCell class="px-1.5">Members</ListHeaderCell>
       <!-- Join/Leave and the options button share the last column so both hug
@@ -53,6 +65,7 @@
       :key="community.name"
       :community="community"
       :spaces-count="getActiveCommunitySpacesCount(community.name)"
+      :public-spaces-count="getActiveCommunitySpacesCount(community.name, VISIBILITY_PUBLIC)"
       @view-spaces="emit('view-spaces', community.name)"
       @view-members="emit('view-members', community.name)"
       @merged="emit('community-merged', $event)"
@@ -76,15 +89,20 @@
 import { computed, watch } from 'vue'
 import { Button } from 'frappe-ui'
 import { List, ListHeader, ListHeaderCell } from 'frappe-ui/list'
-import { communities, type Community } from '@/data/communities'
+import { communities } from '@/data/communities'
 import { spaces } from '@/data/spaces'
 import { useSessionUser } from '@/data/users'
 import { isGlobalAdmin } from '@/utils/permissions'
 import ConfigureEmptyState from './ConfigureEmptyState.vue'
 import CommunityRow from './CommunityRow.vue'
 import CommunitiesListFilters from './CommunitiesListFilters.vue'
-
-type VisibilityFilter = 'All' | 'Public' | 'Private' | 'Archived'
+import {
+  matchesVisibility,
+  type Visibility,
+  type VisibilityFilter,
+  VISIBILITY_PUBLIC,
+  visibilityTier,
+} from '@/utils/visibility'
 
 // Filters are models so a parent (e.g. the Settings dialog) can hoist the
 // controls into a fixed header while this component still renders the list.
@@ -111,7 +129,7 @@ const filteredCommunities = computed(() => {
   const term = search.value.trim().toLowerCase()
   return visibleCommunities.value.filter(
     (community) =>
-      matchesScope(community, visibilityFilter.value) &&
+      matchesVisibility(community, visibilityFilter.value) &&
       (!term || community.title.toLowerCase().includes(term)),
   )
 })
@@ -132,18 +150,13 @@ watch(hasArchivedCommunities, (value) => {
   }
 })
 
-// 'All'/'Public'/'Private' only cover active communities; 'Archived' is its own scope.
-function matchesScope(community: Community, filter: VisibilityFilter) {
-  if (filter === 'Archived') return Boolean(community.archived_at)
-  if (community.archived_at) return false
-  if (filter === 'Public') return !community.is_private
-  if (filter === 'Private') return Boolean(community.is_private)
-  return true
-}
-
-function getActiveCommunitySpacesCount(communityId: string) {
+function getActiveCommunitySpacesCount(communityId: string, visibility?: Visibility) {
   return (spaces.data || []).filter((space) => {
-    return space.team === communityId && !space.archived_at
+    return (
+      space.team === communityId &&
+      !space.archived_at &&
+      (!visibility || visibilityTier(space.visibility) === visibility)
+    )
   }).length
 }
 

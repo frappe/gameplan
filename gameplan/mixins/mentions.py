@@ -3,6 +3,7 @@
 
 
 import frappe
+from bs4 import BeautifulSoup
 from frappe.utils import get_fullname
 
 from gameplan.permissions import users_who_can_view_content
@@ -10,12 +11,36 @@ from gameplan.utils import extract_mentions, extract_rich_quote_authors
 
 
 class HasMentions:
+	def store_mentions_as_user_ids(self):
+		"""Rewrite profile handles in mentions and rich-quote authors to user IDs."""
+		from gameplan.public_payload import users_for_handles
+
+		mentions_field = getattr(self, "mentions_field", None)
+		html = self.get(mentions_field) if mentions_field else None
+		if not html or not ("data-id" in html or "data-author" in html):
+			return
+
+		soup = BeautifulSoup(html, "html.parser")
+		people = [(tag, "data-id") for tag in soup.find_all("span", attrs={"data-type": "mention"})] + [
+			(tag, "data-author") for tag in soup.find_all("blockquote", attrs={"data-author": True})
+		]
+		if not (users := users_for_handles({tag.get(attr) for tag, attr in people})):
+			return
+		for tag, attr in people:
+			if tag.get(attr) in users:
+				tag[attr] = users[tag[attr]]
+		self.set(mentions_field, str(soup))
+
 	def notify_mentions(self):
 		mentions_field = getattr(self, "mentions_field", None)
 		if not mentions_field:
 			return
 
 		mentions = extract_mentions(self.get(mentions_field))
+		authors = extract_rich_quote_authors(self.get(mentions_field))
+		from gameplan.public_payload import users_for_handles
+
+		users = users_for_handles({mention.email for mention in mentions} | set(authors))
 		notified_users = set()
 		for mention in mentions:
 			# Handle special "everyone" mention
@@ -23,13 +48,14 @@ class HasMentions:
 				self._notify_everyone_mention()
 				continue
 
-			self._notify_user(mention.email, is_everyone=False)
-			notified_users.add(mention.email)
-		self._notify_rich_quote_authors(mentions_field, notified_users)
+			user = users.get(mention.email, mention.email)
+			self._notify_user(user, is_everyone=False)
+			notified_users.add(user)
+		self._notify_rich_quote_authors(authors, notified_users, users)
 
-	def _notify_rich_quote_authors(self, mentions_field, notified_users):
-		authors = extract_rich_quote_authors(self.get(mentions_field))
+	def _notify_rich_quote_authors(self, authors, notified_users, users):
 		for author in authors:
+			author = users.get(author, author)
 			if author in notified_users:
 				continue
 			self._notify_user(author, is_everyone=False, notification_type="Rich Quote")

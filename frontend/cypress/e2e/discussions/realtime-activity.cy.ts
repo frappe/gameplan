@@ -1,15 +1,17 @@
-// Live activity updates: a discussion you have open keeps up with what other
-// people do to it, without a reload.
+// Live updates: an open page keeps up with what other people do, without a reload.
 //
-// The client contract has three parts, and this spec pins all three:
+// The discussion contract has three parts, and this spec pins all three:
 //   1. opening a discussion joins that document's realtime room,
 //   2. a `new_activity` event for it refreshes the timeline in place,
 //   3. leaving the discussion leaves the room again.
+// And a post made while the socket was down is never pushed, so the app has to ask for
+// fresh unread counts when the socket comes back.
 //
-// The change itself is made by a *real* second session (`member`, via the
+// Each change is made by a *real* second session (`member`, via the
 // `requestAsUser` Node task) while the browser stays logged in as `member2` and
 // never reloads — so the timeline entry that shows up can only have come from
 // genuine delivery through the document room, not from the acting user's own save.
+import { personas, userId } from '../../support/personas'
 import { resetData } from '../../support/seed'
 import { appSocket, skipUnlessRealtime } from '../../support/realtime'
 
@@ -23,13 +25,16 @@ describe('Realtime activity', () => {
     // after seeding, also proves fresh sessions resolve as the watching persona on
     // both the browser server and Socket.IO's :8000 authentication target.
     skipUnlessRealtime(this)
-    resetData('space_with_discussion').then((ids) => {
+    // Seeds "Welcome thread" by `member`, so it starts unread for `member2`.
+    resetData('space_with_discussion', 'secondMember').then((ids) => {
       community = ids.community as string
       space = ids.space as string
       discussion = ids.discussion as string
+      cy.task('realtimePreflight', {
+        user: personas.secondMember.email,
+        userId: userId('secondMember'),
+      })
     })
-    cy.task('realtimePreflight', { user: 'member2@example.com' })
-    cy.loginAs('secondMember')
   })
 
   it("shows another member's change in an open discussion without a reload", () => {
@@ -74,5 +79,23 @@ describe('Realtime activity', () => {
       'GP Discussion',
       String(discussion),
     )
+  })
+
+  it('catches up on unread counts missed while the socket was down', () => {
+    cy.visit(`/g/community/${community}/discussions`)
+    cy.get('button[aria-label="Acme, 1 unread"]:visible').should('exist')
+    appSocket().its('connected').should('eq', true)
+
+    // `member` posts from a session of their own while this tab is offline, so the badge
+    // can only change through the refetch that runs on reconnect.
+    appSocket().invoke('disconnect')
+    cy.task('requestAsUser', {
+      user: 'member@example.com',
+      path: '/api/v2/document/GP Discussion',
+      body: { title: 'Posted while offline', project: space, content: '<p>Hello</p>' },
+    })
+    appSocket().invoke('connect')
+
+    cy.get('button[aria-label="Acme, 2 unread"]:visible').should('exist')
   })
 })

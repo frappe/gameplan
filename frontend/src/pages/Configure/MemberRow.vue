@@ -1,7 +1,7 @@
 <template>
   <!-- Phones draw a second line of details under the name, so the row grows to fit;
        desktop keeps its one-line 40px. -->
-  <ListRow class="max-md:h-auto max-md:py-3 md:h-10">
+  <ListRow class="max-lg:h-auto max-lg:py-3 lg:h-10">
     <!-- The link spans only the info cells (display: contents keeps them grid
          children); the options cell stays outside so its menu isn't a nested
          interactive element inside an anchor. -->
@@ -15,16 +15,16 @@
           <div class="truncate text-base-medium text-ink-gray-7">
             {{ user.full_name }}
           </div>
-          <div class="mt-0.5 truncate text-sm text-ink-gray-5 md:hidden">
+          <div class="mt-0.5 truncate text-sm text-ink-gray-5 lg:hidden">
             {{ [user.email, roleLabel].filter(Boolean).join(' · ') }}
           </div>
         </div>
       </ListCell>
 
-      <ListCell class="max-md:hidden">
+      <ListCell class="max-lg:hidden">
         <div class="w-full truncate text-base text-ink-gray-5">{{ user.email }}</div>
       </ListCell>
-      <ListCell class="text-base text-ink-gray-5 max-md:hidden">
+      <ListCell class="text-base text-ink-gray-5 max-lg:hidden">
         {{ roleLabel }}
       </ListCell>
     </RouterLink>

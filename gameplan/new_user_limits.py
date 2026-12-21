@@ -1,0 +1,136 @@
+# Copyright (c) 2026, Frappe Technologies Pvt. Ltd. and Contributors
+# MIT License. See license.txt
+
+"""Posting quotas, per-post limits and edit-window guards for public-only Gameplan Guests."""
+
+from datetime import timedelta
+
+import frappe
+from bs4 import BeautifulSoup
+from frappe.utils import cint, get_datetime, now_datetime
+
+import gameplan
+
+FIRST_DAY = EDIT_WINDOW = timedelta(hours=24)
+MAX_DISCUSSIONS_IN_FIRST_DAY, MAX_REPLIES_IN_FIRST_DAY = 3, 10
+MAX_IMAGES_PER_POST, MAX_LINKS_PER_POST, MAX_ATTACHMENTS_PER_POST, MAX_MENTIONS_PER_POST = 1, 2, 0, 2
+POST_FIELDS = {
+	"GP Discussion": ("title", "content"),
+	"GP Comment": ("content",),
+	"GP Poll": ("title", "options"),
+}
+POST_COUNTER_FIELDS = {
+	"GP Discussion": "first_day_discussions",
+	"GP Comment": "first_day_replies",
+	"GP Poll": "first_day_replies",
+}
+EVERYONE_MENTION = "_everyone_"
+
+
+class NewUserLimitError(frappe.ValidationError):
+	pass
+
+
+def check_new_user_limits(doc, method=None):
+	user = frappe.session.user
+	posted = first_day_post_count(user, doc.doctype) if doc.is_new() and gameplan.is_guest(user) else None
+	if not is_limited(user, doc):
+		return
+	if doc.is_new():
+		if posted is not None:
+			limit, what = (
+				(MAX_DISCUSSIONS_IN_FIRST_DAY, "discussions")
+				if doc.doctype == "GP Discussion"
+				else (MAX_REPLIES_IN_FIRST_DAY, "replies")
+			)
+			if cint(posted) >= limit:
+				refuse(
+					f"New accounts can post {limit} {what} in their first 24 hours."
+					" You can post more after that."
+				)
+	else:
+		stored = doc.get_doc_before_save() or frappe.db.get_value(
+			doc.doctype, doc.name, ("owner", "creation"), as_dict=True
+		)
+		if doc.owner != stored.owner or get_datetime(doc.creation) != get_datetime(stored.creation):
+			refuse("New accounts cannot change who wrote a post or when.")
+		if (
+			stored.owner == user
+			and post_changed(doc)
+			and now_datetime() - get_datetime(stored.creation) > EDIT_WINDOW
+		):
+			refuse("New accounts can edit a post only within 24 hours of posting it.")
+	if doc.is_new() or post_changed(doc):
+		check_post(doc.get("content") if doc.meta.has_field("content") else None)
+
+
+def is_limited(user, doc) -> bool:
+	from gameplan.permissions import (
+		get_content_project,
+		get_project_info,
+		has_guest_access,
+		is_publicly_readable_space,
+	)
+
+	if not gameplan.is_guest(user) or not (proj := get_content_project(doc)) or has_guest_access(user, proj):
+		return False
+	info = get_project_info(proj)
+	return bool(info and is_publicly_readable_space(info))
+
+
+def first_day_post_count(user, doctype):
+	created = frappe.db.get_value("User", user, "creation")
+	if not created or now_datetime() - get_datetime(created) >= FIRST_DAY:
+		return None
+	posted = frappe.db.get_value(
+		"GP User Profile", {"user": user}, POST_COUNTER_FIELDS[doctype], for_update=True
+	)
+	if posted is None:
+		refuse("Your Gameplan profile could not be found. Ask a Gameplan Admin for help.")
+	return posted
+
+
+def record_first_day_post(doc, method=None):
+	user = doc.owner
+	if not gameplan.is_guest(user) or first_day_post_count(user, doc.doctype) is None:
+		return
+	Profile = frappe.qb.DocType("GP User Profile")
+	field = getattr(Profile, POST_COUNTER_FIELDS[doc.doctype])
+	frappe.qb.update(Profile).set(field, field + 1).where(Profile.user == user).run()
+
+
+def check_post(html):
+	from gameplan.utils import file_reference_from_url
+
+	soup = BeautifulSoup(html or "", "html.parser")
+	links, mentions = soup.find_all("a", href=True), soup.find_all("span", attrs={"data-type": "mention"})
+	attachments = sum(bool(file_reference_from_url(link["href"])) for link in links)
+	if any(m.get("data-id") == EVERYONE_MENTION for m in mentions):
+		refuse("New accounts cannot mention everyone.")
+	counts = {
+		"images": len(soup.select("img:not([data-emoji])")),
+		"links": len(links) - attachments + len(soup.find_all("iframe")),
+		"mentions": sum(m.get("data-id") != EVERYONE_MENTION for m in mentions),
+	}
+	for key, limit, singular, plural in (
+		("images", MAX_IMAGES_PER_POST, "image", "images"),
+		("links", MAX_LINKS_PER_POST, "link", "links"),
+		("mentions", MAX_MENTIONS_PER_POST, "mention", "mentions"),
+	):
+		if counts[key] > limit:
+			refuse(f"New accounts can add {limit} {singular if limit == 1 else plural} per post.")
+	if attachments + len(soup.find_all(["video", "audio"])) > MAX_ATTACHMENTS_PER_POST:
+		refuse("New accounts cannot attach files or videos.")
+
+
+def post_changed(doc) -> bool:
+	if any(doc.has_value_changed(f) for f in POST_FIELDS[doc.doctype] if f != "options"):
+		return True
+	before = doc.get_doc_before_save()
+	return doc.doctype == "GP Poll" and (
+		not before or [r.title for r in doc.options] != [r.title for r in before.options]
+	)
+
+
+def refuse(message):
+	frappe.throw(message, NewUserLimitError, title="New account limit")

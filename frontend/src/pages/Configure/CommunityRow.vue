@@ -1,8 +1,8 @@
 <template>
   <!-- Phones draw a second line of details under the name, so the row grows to fit;
        desktop keeps its one-line 40px. -->
-  <ListRow class="max-md:h-auto max-md:py-3 md:h-10">
-    <ListCell class="gap-2 max-md:gap-3">
+  <ListRow class="max-lg:h-auto max-lg:py-3 lg:h-10">
+    <ListCell class="gap-2 max-lg:gap-3">
       <CommunityImageUploader v-if="canManage" :community="community" class="shrink-0" />
       <CommunityImage
         v-else
@@ -14,9 +14,12 @@
         <div class="truncate text-base-medium text-ink-gray-7">
           {{ community.title }}
         </div>
-        <!-- Phones fold the Spaces / Members columns into one line under the name; the
+        <!-- Below lg the Visibility / Spaces / Members columns fold into one line under
+             the name, visibility first so truncation never hides it (as in SpaceRow); the
              two counts are still the way into those views, as plain text links. -->
-        <div class="mt-0.5 truncate text-sm text-ink-gray-5 md:hidden">
+        <div class="mt-0.5 truncate text-sm text-ink-gray-5 lg:hidden">
+          <span>{{ visibilityLabel }}</span>
+          <span aria-hidden="true"> · </span>
           <button
             type="button"
             class="hover:text-ink-gray-7"
@@ -32,13 +35,20 @@
           >
             {{ membersLabel }}
           </button>
-          <span aria-hidden="true"> · </span>
-          <span>{{ visibilityLabel(community.is_private) }}</span>
         </div>
       </div>
     </ListCell>
 
-    <ListCell class="max-md:hidden">
+    <ListCell class="max-lg:hidden">
+      <div class="flex min-w-0 items-center gap-1.5 text-sm text-ink-gray-5">
+        <span
+          :class="[visibilityIcon(community.visibility), 'size-3.5 shrink-0']"
+          aria-hidden="true"
+        />
+        <span class="truncate">{{ visibilityLabel }}</span>
+      </div>
+    </ListCell>
+    <ListCell class="max-lg:hidden">
       <Button
         size="xs"
         variant="ghost"
@@ -47,7 +57,7 @@
         @click="emit('view-spaces', community.name)"
       />
     </ListCell>
-    <ListCell class="max-md:hidden">
+    <ListCell class="max-lg:hidden">
       <Button
         size="xs"
         variant="ghost"
@@ -77,7 +87,7 @@ import CommunityImage from '@/components/CommunityImage.vue'
 import { isCommunityJoined, type Community } from '@/data/communities'
 import { useSessionUser } from '@/data/users'
 import { canManageCommunity } from '@/utils/permissions'
-import { visibilityLabel } from '@/utils/visibility'
+import { isMemberAccess, tierLabel, visibilityIcon } from '@/utils/visibility'
 import CommunityImageUploader from './CommunityImageUploader.vue'
 import CommunityOptions from './CommunityOptions.vue'
 import MembershipButton from './MembershipButton.vue'
@@ -85,6 +95,7 @@ import MembershipButton from './MembershipButton.vue'
 const props = defineProps<{
   community: Community
   spacesCount: number
+  publicSpacesCount: number
 }>()
 
 const emit = defineEmits<{
@@ -96,11 +107,16 @@ const emit = defineEmits<{
 const sessionUser = useSessionUser()
 
 const canManage = computed(() => canManageCommunity(props.community, sessionUser))
-// An archived community is read-only, and a private one you are not in never reaches
-// this list, so the only Join offered is for a public community.
+// An archived community is read-only, and a Member Access one you are not in never
+// reaches this list, so the only Join offered is for one open to every signed-in user.
 const showMembershipButton = computed(() => {
   if (sessionUser.isGuest || props.community.archived_at) return false
-  return isCommunityJoined(props.community) || !props.community.is_private
+  return isCommunityJoined(props.community) || !isMemberAccess(props.community.visibility)
+})
+
+const visibilityLabel = computed(() => {
+  const tier = tierLabel(props.community.visibility)
+  return props.publicSpacesCount ? `${tier} · ${props.publicSpacesCount} Public` : tier
 })
 
 const spacesLabel = computed(() => formatCount(props.spacesCount, 'space'))

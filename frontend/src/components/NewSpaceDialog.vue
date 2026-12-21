@@ -1,103 +1,204 @@
 <template>
-  <Dialog title="New Space" v-model:open="show">
-    <p class="text-p-base text-ink-gray-6">
-      Spaces keep discussions, tasks, and pages in one place. Use them to group by community,
-      project, or any topic.
-    </p>
-    <div class="mt-3 space-y-2">
-      <div class="space-x-2 flex items-center w-full">
-        <IconPicker v-model="newSpace.doc.icon" v-slot="{ togglePopover }">
-          <Button @click="togglePopover()">
-            <template #icon>
-              <SpaceIcon v-if="newSpace.doc.icon" :icon="newSpace.doc.icon" class="size-4" />
-              <span v-else class="lucide-plus h-4 w-4" />
-            </template>
-          </Button>
-        </IconPicker>
-        <TextInput
-          class="w-full"
-          placeholder="Space name"
-          id="new-space-name"
-          v-model="newSpace.doc.title"
-          autofocus
+  <Dialog :title="step === 'members' ? 'Add members' : 'New Space'" v-model:open="show">
+    <template v-if="step === 'details'">
+      <p class="text-p-base text-ink-gray-6">
+        Spaces keep discussions, tasks, and pages in one place. Use them to group by community,
+        project, or any topic.
+      </p>
+      <div class="mt-3 space-y-2">
+        <div class="space-x-2 flex items-center w-full">
+          <IconPicker v-model="newSpace.doc.icon" v-slot="{ togglePopover }">
+            <Button @click="togglePopover()">
+              <template #icon>
+                <SpaceIcon v-if="newSpace.doc.icon" :icon="newSpace.doc.icon" class="size-4" />
+                <span v-else class="lucide-plus h-4 w-4" />
+              </template>
+            </Button>
+          </IconPicker>
+          <TextInput
+            class="w-full"
+            placeholder="Space name"
+            id="new-space-name"
+            v-model="newSpace.doc.title"
+            autofocus
+            @keydown.enter.prevent="next"
+          />
+        </div>
+        <div v-if="!lockedCommunityId" class="flex gap-2">
+          <div class="size-7 shrink-0"></div>
+          <div class="w-full">
+            <Combobox
+              placeholder="Community"
+              :options="communityOptions"
+              v-model="selectedCommunity"
+            />
+          </div>
+        </div>
+      </div>
+      <RadioGroup v-model="newSpace.doc.visibility" class="mt-4" label="Who can read" padded>
+        <Radio
+          v-for="option in visibilityOptions"
+          :key="option.value"
+          :value="option.value"
+          :label="option.label"
+          :description="option.description"
+          :disabled="option.disabled"
         />
-      </div>
-      <div v-if="!isCommunityLocked" class="flex gap-2">
-        <div class="size-7 shrink-0"></div>
-        <div class="w-full">
-          <Combobox
-            placeholder="Community"
-            :options="communityOptions"
-            v-model="selectedCommunity"
+      </RadioGroup>
+      <p v-if="visibilityBlockedReason" class="mt-1 px-1.5 text-p-sm text-ink-gray-6">
+        {{ visibilityBlockedReason }}
+      </p>
+      <Alert
+        v-if="newSpace.doc.visibility === VISIBILITY_PUBLIC && publicAccessEnabled()"
+        class="mt-3 w-full"
+        title="This will be Public"
+        description="Anyone on the internet can read this Space and everything in it without logging in, and search engines can list it."
+      />
+    </template>
+
+    <!-- Step 2, for a Member Access Space only: nobody else can read it until added. -->
+    <template v-else>
+      <p class="text-p-base text-ink-gray-6">
+        Only people you add can read {{ (newSpace.doc.title ?? '').trim() }}. You're already a
+        member.
+      </p>
+      <Combobox
+        class="mt-3 w-full"
+        v-model="userToAdd"
+        :options="addableUsers"
+        placeholder="Add people"
+        open-on-click
+      >
+        <template #item-prefix="{ item }">
+          <UserAvatar :user="item.value" size="xs" />
+        </template>
+      </Combobox>
+      <ul v-if="pickedUsers.length" class="mt-3 space-y-2">
+        <li v-for="user in pickedUsers" :key="user" class="flex items-center gap-3">
+          <UserAvatar :user="user" />
+          <div class="min-w-0 flex-1 text-p-base">
+            <div class="truncate text-ink-gray-8">{{ useUser(user).full_name }}</div>
+            <div class="truncate text-sm text-ink-gray-5">{{ useUser(user).email }}</div>
+          </div>
+          <Button
+            variant="ghost"
+            icon="lucide-x"
+            :label="`Remove ${useUser(user).full_name}`"
+            @click="pickedUsers = pickedUsers.filter((picked) => picked !== user)"
           />
-        </div>
-      </div>
-      <div class="flex items-center space-x-2">
-        <div class="w-7 h-7"></div>
-        <div>
-          <FormControl
-            type="checkbox"
-            label="Keep it private &mdash; Only visible to users"
-            v-model="newSpace.doc.is_private"
-          />
-        </div>
-      </div>
-    </div>
+        </li>
+      </ul>
+      <p v-else class="mt-3 text-p-sm text-ink-gray-5">
+        You can skip this and add people later from Manage access.
+      </p>
+    </template>
+
     <div class="mt-4">
       <ErrorMessage :message="newSpace.error" />
     </div>
 
     <template #actions>
-      <div class="flex items-center space-x-2 justify-end">
-        <Button>Cancel</Button>
-        <Button variant="solid" @click="submit" :loading="newSpace.loading">Submit</Button>
+      <div class="flex items-center gap-2">
+        <Button v-if="step === 'members'" @click="step = 'details'">Back</Button>
+        <div class="ms-auto flex items-center gap-2">
+          <Button v-if="step === 'details'" @click="show = false">Cancel</Button>
+          <Button
+            variant="solid"
+            :disabled="!canContinue"
+            :loading="newSpace.loading"
+            @click="next"
+          >
+            {{ primaryLabel }}
+          </Button>
+        </div>
       </div>
     </template>
   </Dialog>
 </template>
 <script setup lang="ts">
 import {
+  Alert,
+  Combobox,
   Dialog,
   ErrorMessage,
-  FormControl,
+  Radio,
+  RadioGroup,
   TextInput,
-  Combobox,
+  useNewDoc,
   type ComboboxOption,
 } from 'frappe-ui'
 import IconPicker from './IconPicker.vue'
 import SpaceIcon from './SpaceIcon.vue'
-import { useNewDoc } from 'frappe-ui'
+import UserAvatar from './UserAvatar.vue'
 import { GPProject, GPTeam } from '@/types/doctypes'
-import { spaces } from '@/data/spaces'
+import { addableSpaceUsers, spaces } from '@/data/spaces'
 import { computed, h, ref, watch } from 'vue'
-import { activeCommunities, communities } from '@/data/communities'
-import { isGameplanAdmin } from '@/data/users'
+import { activeCommunities, communities, getCommunity } from '@/data/communities'
+import { isGameplanAdmin, useSessionUser, useUser } from '@/data/users'
 import { until } from '@vueuse/core'
+import { publicAccessEnabled } from '@/utils/publicAccess'
+import {
+  creatableVisibilityOptions,
+  VISIBILITY_GENERAL,
+  VISIBILITY_MEMBER_ACCESS,
+  VISIBILITY_PUBLIC,
+} from '@/utils/visibility'
 
-const props = defineProps<{
-  // When set, the dialog always creates in this community and hides the community picker.
-  lockedCommunityId?: string
-}>()
+const props = defineProps<{ lockedCommunityId?: string }>()
 
 const show = defineModel<boolean>()
 const newSpace = useNewDoc<GPProject>('GP Project', {
   title: '',
   icon: '',
   team: '',
-  is_private: 0,
+  visibility: VISIBILITY_GENERAL,
 })
 const selectedCommunity = ref<string | null>(null)
+const step = ref<'details' | 'members'>('details')
+const pickedUsers = ref<string[]>([])
+const userToAdd = ref<string | null>(null)
+const sessionUser = useSessionUser()
+const communityId = computed(() => props.lockedCommunityId || selectedCommunity.value || '')
 
-const isCommunityLocked = computed(() => Boolean(props.lockedCommunityId))
-
-watch(show, (value: boolean) => {
-  if (value) {
-    if (props.lockedCommunityId) {
-      selectCommunity(props.lockedCommunityId)
-    } else {
-      selectedCommunity.value = null
-    }
+const visibilityOptions = computed(() =>
+  creatableVisibilityOptions('GP Project', isGameplanAdmin(), getCommunity(communityId.value)),
+)
+const visibilityBlockedReason = computed(
+  () => visibilityOptions.value.find((o) => o.disabledReason)?.disabledReason ?? '',
+)
+watch(visibilityOptions, (opts) => {
+  if (!opts.some((o) => o.value === newSpace.doc.visibility && !o.disabled)) {
+    newSpace.doc.visibility = VISIBILITY_GENERAL
   }
+})
+const needsMembers = computed(() => newSpace.doc.visibility === VISIBILITY_MEMBER_ACCESS)
+const canContinue = computed(() => Boolean((newSpace.doc.title ?? '').trim() && communityId.value))
+const primaryLabel = computed(() =>
+  step.value === 'details' && needsMembers.value
+    ? 'Next'
+    : step.value === 'members' && !pickedUsers.value.length
+      ? 'Skip and create'
+      : 'Create Space',
+)
+const addableUsers = computed(() =>
+  addableSpaceUsers(communityId.value, [sessionUser.name, ...pickedUsers.value]),
+)
+watch(userToAdd, (u) => {
+  if (!u) return
+  pickedUsers.value.push(u)
+  userToAdd.value = null
+})
+function next() {
+  if (!canContinue.value) return
+  if (step.value === 'details' && needsMembers.value) step.value = 'members'
+  else submit()
+}
+watch(show, (open: boolean) => {
+  if (!open) return
+  step.value = 'details'
+  pickedUsers.value = []
+  if (props.lockedCommunityId) selectCommunity(props.lockedCommunityId)
+  else selectedCommunity.value = null
 })
 
 const communityOptions = computed((): ComboboxOption[] => {
@@ -145,14 +246,13 @@ function selectCommunity(communityId: string) {
 }
 
 function submit() {
-  const community = props.lockedCommunityId || selectedCommunity.value
-  if (community) {
-    newSpace.doc.team = community
-  }
+  if (communityId.value) newSpace.doc.team = communityId.value
+  newSpace.doc.members = needsMembers.value
+    ? pickedUsers.value.map((user) => ({ user }) as GPProject['members'][number])
+    : []
   newSpace
     .submit()
     .then(() => {
-      // TODO: useNewDoc should automatically reload related resources
       spaces.reload()
       show.value = false
     })

@@ -1,3 +1,4 @@
+import { isAnonymousVisitor } from '@/utils/publicAccess'
 /**
  * useDraftSync — keep an in-progress draft synced across reloads, tabs, and devices.
  *
@@ -48,7 +49,6 @@ import {
 export type { DraftIdentity, DraftPayload } from './draftStore'
 
 const FIND_DRAFT = 'gameplan.gameplan.doctype.gp_draft.gp_draft.find_my_draft'
-const COMMIT_DRAFT = 'gameplan.gameplan.doctype.gp_draft.gp_draft.commit_draft'
 
 /**
  * How long a composer waits for its stored copies before it opens blank.
@@ -242,6 +242,9 @@ export function useDraftSync(options: UseDraftSyncOptions) {
    */
   const data = ref<DraftPayload | null>(null)
   const saving = ref(false)
+  // True from the moment `commit` starts until its write settles, including the save that
+  // runs before the write. A composer guards its Submit on this, not on the write alone.
+  const committing = ref(false)
   const restored = ref(false)
   // The error from the most recent failed push, cleared by the next success. Callers show
   // it while it is set, and publish() reports it when the draft is still unsynced.
@@ -276,7 +279,7 @@ export function useDraftSync(options: UseDraftSyncOptions) {
     return id.mode === 'Edit' || Boolean(id.referenceName)
   })
 
-  const isEnabled = () => toValue(options.enabled ?? true)
+  const isEnabled = () => !isAnonymousVisitor() && toValue(options.enabled ?? true)
   const isLoading = computed(() => isEnabled() && data.value === null)
 
   const seed = (): DraftPayload => (initialPayload ? initialPayload() : { content: '' })
@@ -332,9 +335,18 @@ export function useDraftSync(options: UseDraftSyncOptions) {
 
   let activePush: Promise<void> | null = null
 
-  async function persistToServer(pushOptions: { allowEmptyBody?: boolean } = {}) {
+  /** `allowEmptyBody`: the person confirmed what is on screen, so an emptied body is saved.
+   *  `whileDormant`: save even though the composer has been switched off, as a post editor is
+   *  the moment Save is pressed. */
+  interface PushOptions {
+    allowEmptyBody?: boolean
+    whileDormant?: boolean
+  }
+
+  async function persistToServer(pushOptions: PushOptions = {}) {
     const payload = data.value
-    if (!payload || readOnly.value || !isEnabled() || !dirty.value) return
+    if (!payload || readOnly.value || !dirty.value) return
+    if (!isEnabled() && !pushOptions.whileDormant) return
     if (!isSaveable(payload, pushOptions)) return
     // The edit is already in IndexedDB. Pushing now would only fail and toast; the
     // reconnect handler below sends it once the network is back.
@@ -408,7 +420,8 @@ export function useDraftSync(options: UseDraftSyncOptions) {
   // Chain behind an in-flight push rather than joining it: that request was built from an
   // older snapshot, so returning its promise would report edits made since as pushed. The
   // chained run is free when nothing changed — persistToServer() bails on `!dirty`.
-  function pushToServer(pushOptions: { allowEmptyBody?: boolean } = {}): Promise<void> {
+  function pushToServer(pushOptions: PushOptions = {}): Promise<void> {
+    if (isAnonymousVisitor()) return Promise.resolve()
     const next = (activePush ?? Promise.resolve()).then(() => persistToServer(pushOptions))
     const push = next.finally(() => {
       if (activePush === push) activePush = null
@@ -450,6 +463,7 @@ export function useDraftSync(options: UseDraftSyncOptions) {
   async function fetchServerDraft(
     local: DraftRecord | null,
   ): Promise<{ doc: ServerDraftDoc | null; known: boolean }> {
+    if (isAnonymousVisitor()) return { doc: null, known: false }
     try {
       if (isSingleton.value) {
         const id = toValue(identity)
@@ -720,35 +734,36 @@ export function useDraftSync(options: UseDraftSyncOptions) {
     return true
   }
 
-  /** Finalize an edit/comment draft after its content has been saved onto the target:
-   *  migrate attachments server-side, delete the row, drop the local copy. */
-  async function commit() {
-    debouncedPush.cancel?.()
-    if (activePush) await activePush
-    const draftName = name.value
-    const onServer = await isOnServer(draftName)
-    const id = toValue(identity)
-    reset()
-    await deleteDraftRecord(draftName)
-    broadcastDraftChange(draftName)
-    if (onServer && id.referenceDoctype && id.referenceName) {
-      try {
-        await call(COMMIT_DRAFT, {
-          name: draftName,
-          reference_doctype: id.referenceDoctype,
-          reference_name: id.referenceName,
-        })
-        // commit_draft deletes the row server-side, so drop it from the list here — the
-        // doctype APIs never saw the write.
-        drafts.removeRow(draftName)
-      } catch (error) {
-        console.error('Failed to commit draft', error)
-      }
-    } else if (onServer) {
-      // No target to migrate into (shouldn't happen for singletons) — just delete.
-      await deleteServerDraft(draftName).catch((error) =>
-        console.error('Failed to delete draft', error),
-      )
+  /**
+   * Save the draft's text onto its target and delete the draft in that same request.
+   *
+   * `write` saves the post or comment and spreads `draftField` into the fields it sends, as
+   * in `comments.insert.submit({ content, ...draftField })`. That names the draft to the
+   * server, which deletes it in the same transaction (`finish_draft`), so a reload right
+   * after the save can never bring the posted text back. If `write` rejects, the draft is
+   * kept as it was.
+   */
+  async function commit<T>(write: (draftField: { draft: string }) => Promise<T>): Promise<T> {
+    committing.value = true
+    try {
+      // Save pending edits first. A save still running after the write would only be
+      // refused, and a local copy marked as saved is what lets a reload during the write
+      // settle on the right state: the server row if the write failed, nothing if it went
+      // through.
+      debouncedPush.cancel?.()
+      await pushToServer({ allowEmptyBody: true, whileDormant: true })
+      const draftName = name.value
+      const onServer = await isOnServer(draftName)
+      const result = await write({ draft: draftName })
+      // The draft is gone, but this composer may have moved on to another one meanwhile.
+      if (name.value === draftName) reset()
+      await deleteDraftRecord(draftName)
+      broadcastDraftChange(draftName)
+      // The row went with the write, so the doctype APIs never saw it go.
+      if (onServer) drafts.removeRow(draftName)
+      return result
+    } finally {
+      committing.value = false
     }
   }
 
@@ -784,6 +799,8 @@ export function useDraftSync(options: UseDraftSyncOptions) {
     flush,
     clear,
     commit,
+    /** `commit` is running: block a second submit. */
+    committing,
     forget,
   }
 }

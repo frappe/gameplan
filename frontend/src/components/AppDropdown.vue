@@ -26,6 +26,7 @@ import { settingsShortcutLabel, showSettingsDialog } from '@/components/Settings
 import AboutDialog from './AboutDialog.vue'
 import GameplanLogo from './GameplanLogo.vue'
 import { openCustomizeSidebarDialog } from './AppRail/customizeSidebar'
+import { isAnonymousVisitor } from '@/utils/publicAccess'
 import { installedApps } from '@/data/apps'
 
 const showAboutDialog = ref(false)
@@ -56,11 +57,13 @@ const dropdownItems = computed(() => [
   {
     icon: 'lucide-layout-grid',
     label: 'Apps',
+    condition: () => !isAnonymousVisitor(),
     submenu: appItems.value,
   },
   {
     icon: 'lucide-settings',
     label: 'Settings',
+    condition: () => !isAnonymousVisitor(),
     onClick: () => showSettingsDialog(),
     slots: {
       suffix: () => h('span', { class: 'text-xs text-ink-gray-4' }, settingsShortcutLabel),
@@ -69,11 +72,13 @@ const dropdownItems = computed(() => [
   {
     icon: 'lucide-settings-2',
     label: 'Customize sidebar',
+    condition: () => !isAnonymousVisitor(),
     onClick: openCustomizeSidebarDialog,
   },
   {
     icon: 'lucide-list-restart',
     label: 'Clear cache',
+    condition: () => !isAnonymousVisitor(),
     onClick: clearCache,
   },
   {

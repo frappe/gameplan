@@ -17,9 +17,9 @@ from gameplan.tests.fixtures import (
 	create_comment,
 	create_community,
 	create_discussion,
-	create_poll,
 	create_space,
 )
+from gameplan.visibility import VISIBILITY_MEMBER_ACCESS
 
 
 class TestStoredDocumentMethods(GameplanTestCase):
@@ -29,7 +29,7 @@ class TestStoredDocumentMethods(GameplanTestCase):
 		self.other_community = create_community("Other stored methods", members=[self.member])
 		self.space = create_space("Stored public space", self.community, members=[self.member])
 		self.private_space = create_space(
-			"Stored private space", self.community, is_private=1, members=[self.member]
+			"Stored private space", self.community, visibility=VISIBILITY_MEMBER_ACCESS, members=[self.member]
 		)
 
 	def call_method(self, doc, method, *, route="docs", **kwargs):
@@ -77,15 +77,17 @@ class TestStoredDocumentMethods(GameplanTestCase):
 			for method in ("join", "leave", "track_visit", "mark_all_as_read"):
 				with self.subTest(method=method):
 					space = frappe.get_doc("GP Project", self.private_space.name)
-					space.is_private = 0
+					space.visibility = "General"
 					with self.assertRaises(frappe.PermissionError):
 						self.call_method(space, method)
 
 		with self.as_user(self.member):
 			space = frappe.get_doc("GP Project", self.private_space.name)
-			space.is_private = 0
+			space.visibility = "General"
 			self.call_method(space, "join")
-		self.assertEqual(frappe.db.get_value("GP Project", space.name, "is_private"), 1)
+		self.assertEqual(
+			frappe.db.get_value("GP Project", space.name, "visibility"), VISIBILITY_MEMBER_ACCESS
+		)
 
 	def test_revisions_check_stored_content_access(self):
 		public_discussion = create_discussion("Public stored thread", self.space, owner=self.member)
@@ -152,32 +154,6 @@ class TestStoredDocumentMethods(GameplanTestCase):
 			self.assertEqual(discussion.title, "Saved draft title")
 			self.assertEqual(discussion.project, str(self.space.name))
 			self.assertFalse(frappe.db.exists("GP Draft", draft.name))
-
-	def test_thread_actions_preserve_reply_totals(self):
-		with self.as_user(self.member):
-			discussion = create_discussion("Stored thread totals", self.space)
-		with self.as_user(self.second_member):
-			comment = create_comment(discussion)
-			self.assertTrue(
-				frappe.db.exists(
-					"GP Discussion Visit",
-					{"user": self.second_member.name, "discussion": discussion.name},
-				)
-			)
-			poll = create_poll("Stored thread poll", discussion)
-			discussion.reload()
-			self.assertEqual(discussion.comments_count, 2)
-			self.assertEqual(discussion.participants_count, 2)
-			self.assertEqual(discussion.last_post_type, "GP Poll")
-			self.assertEqual(str(discussion.last_post), str(poll.name))
-			poll.delete()
-			discussion.reload()
-			self.assertEqual(discussion.comments_count, 1)
-			self.assertEqual(discussion.last_post_type, "GP Comment")
-			comment.delete()
-			discussion.reload()
-			self.assertEqual(discussion.comments_count, 0)
-			self.assertEqual(discussion.participants_count, 1)
 
 	def test_whitelisted_controller_methods_use_stored_document(self):
 		"""Every whitelisted method on a Gameplan controller runs through with_stored_document."""

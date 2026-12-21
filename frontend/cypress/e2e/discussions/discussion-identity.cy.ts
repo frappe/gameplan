@@ -23,10 +23,14 @@ describe('Discussion identity', () => {
         content: '<p>Second post, so the page component has somewhere to go.</p>',
         project: space,
       }),
-    )
-    // The palette's discussion results come from the search index, not from local data.
-    cy.request('POST', '/api/method/gameplan.ui_test_helpers.rebuild_search_index')
-    cy.loginAs('member')
+    ).then(({ body }) => {
+      // The palette's discussion results come from the search index, not from local data.
+      cy.request('POST', '/api/method/gameplan.ui_test_helpers.rebuild_search_index')
+      cy.loginAs('member')
+      // Already read: a post opened unread scrolls to its first unread reply, then tidies its
+      // URL, and that undoes a click made straight after it loads.
+      cy.request('POST', `/api/v2/document/GP%20Discussion/${body.data.name}/method/track_visit`)
+    })
   })
 
   it('shows the post the URL names after jumping to another post and back', () => {

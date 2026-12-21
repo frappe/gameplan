@@ -6,7 +6,7 @@ from frappe.auth import CookieManager, LoginManager
 from frappe.tests.test_api import FrappeAPITestCase
 from frappe.utils import get_test_client, set_request
 
-from gameplan.tests.utils import create_member, create_team
+from gameplan.tests.fixtures import create_community, create_member
 
 
 class TestV16APICompatibility(FrappeAPITestCase):
@@ -38,7 +38,7 @@ class TestV16APICompatibility(FrappeAPITestCase):
 		frappe.db.commit()
 
 	def create_space(self):
-		team = create_team(f"API Boundary {frappe.generate_hash(length=8)}")
+		team = create_community(f"API Boundary {frappe.generate_hash(length=8)}")
 		self.teams.append(team.name)
 		return frappe.get_doc("GP Project", {"team": team.name})
 

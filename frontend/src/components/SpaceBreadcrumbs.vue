@@ -3,9 +3,6 @@
     <template #prefix="{ item }">
       <component :is="item.prefix" v-if="item.prefix" class="me-1.5 size-5 text-ink-gray-6" />
     </template>
-    <template #suffix="{ item }">
-      <span v-if="item.suffix" :class="[item.suffix, 'ms-1.5 size-3.5 text-ink-gray-6']" />
-    </template>
   </Breadcrumbs>
 </template>
 
@@ -36,7 +33,6 @@ const breadcrumbItems = computed(() => {
     {
       label: space.value?.title,
       prefix: h(SpaceIcon, { icon: space.value?.icon }),
-      suffix: space.value?.is_private ? 'lucide-lock' : null,
       route: space.value
         ? { name: 'Space', params: { communityId: space.value.team, spaceId: space.value.name } }
         : undefined,

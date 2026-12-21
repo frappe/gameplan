@@ -14,18 +14,21 @@
       <template #prefix>
         <PageHeaderUpButton :to="spaceRoute" />
       </template>
+      <template v-if="isAnonymousVisitor()" #suffix><PublicLoginButtons /></template>
     </PageHeaderMobile>
     <PageHeader class="hidden sm:flex">
       <SpaceBreadcrumbs
         class="flex print:hidden"
         :spaceId="currentSpaceId"
-        :items="[{ label: discussion.doc?.title || postId, onClick: scrollToTop }]"
+        :items="[{ label: discussion.doc?.title || 'Discussion', onClick: scrollToTop }]"
       />
       <span class="hidden text-md-medium text-ink-gray-8 print:inline">
         {{ [communityTitle, space?.title].filter(Boolean).join(' / ') }}
       </span>
+      <PublicLoginButtons v-if="isAnonymousVisitor()" class="print:hidden" />
     </PageHeader>
     <div class="discussion-container">
+      <!-- Only when nothing is cached: a refresh keeps the current copy on screen. -->
       <div v-if="discussion.loading && !discussion.doc">
         <div
           class="sticky -top-px z-[1] flex w-full items-center bg-surface-base pb-2 pt-2 sm:top-0 sm:pt-14"
@@ -107,7 +110,7 @@
                   class="text-p-base text-ink-gray-5 sm:text-base"
                   :datetime="discussion.doc.creation"
                 >
-                  {{ relativeTimestamp(discussion.doc.creation) }}
+                  {{ postTimestamp(discussion.doc.creation) }}
                 </time>
               </Tooltip>
             </div>
@@ -275,6 +278,7 @@
             autofocus
             open-on-click
           />
+          <MovePublicNotice :from="currentSpaceId" :to="discussionMoveDialog.project" />
           <ErrorMessage
             class="mt-2"
             :message="
@@ -353,6 +357,13 @@
           fieldname="content"
         />
       </template>
+      <!-- Offline and never cached: say so and offer a Retry, not the catch-all below. -->
+      <OfflineContentFallback
+        v-else-if="discussion.isFinished && isOfflineFailure"
+        class="mx-auto mt-14 max-w-2xl px-6"
+        v-bind="loadFailureCopy('this discussion')"
+        @retry="discussion.reload()"
+      />
       <!-- Fetch finished, but there is no doc and no recognised not-found/forbidden error.
            Fail visibly instead of rendering a blank page. Gated on isFinished so the
            pre-fetch tick (useFetch defers its first execute by a microtask) doesn't flash
@@ -421,18 +432,23 @@ import UserProfileLink from './UserProfileLink.vue'
 // Lazy: htmldiff-js + motion-v only load when a viewer opens edit history.
 const RevisionsDialog = defineAsyncComponent(() => import('./RevisionsDialog.vue'))
 import SpaceBreadcrumbs from './SpaceBreadcrumbs.vue'
+import MovePublicNotice from '@/components/MovePublicNotice.vue'
 import LoadError from './LoadError.vue'
+import OfflineContentFallback from './OfflineContentFallback.vue'
 import StickyRowFade from './StickyRowFade.vue'
 import NotFound from '@/pages/NotFound.vue'
+import { isOfflineError, loadFailureCopy } from '@/data/loadFailure'
 import {
   copyToClipboard,
   errorText,
   fullTimestamp,
   hasPendingUpload,
   isEditorContentEmpty,
-  relativeTimestamp,
+  postTimestamp,
 } from '@/utils'
 import { confirmDelete } from '@/utils/confirmDelete'
+import { whenOnline } from '@/data/online'
+import { refuseOffline } from '@/data/offline/requests'
 import { getSpace, useSpace } from '@/data/spaces'
 import { useCommunity } from '@/data/communities'
 import { useGroupedSpaceOptions } from '@/data/groupedSpaces'
@@ -451,6 +467,7 @@ import {
   canEditContent,
   canHighlightComment,
   canMoveOrPinContent,
+  canMoveContentToSpace,
 } from '@/utils/permissions'
 import { captureError } from '@/utils/errorReporting'
 import type { GPPoll } from '@/types/doctypes'
@@ -462,8 +479,11 @@ import {
   postedPollInContent,
   threadPollsKey,
 } from '@/components/PollBlock/poll-draft'
+import { openingPollCacheKey } from '@/data/discussionTimeline'
 import { useCommandPaletteCommands } from './CommandPalette/registry'
 import { useOwnedRouteWrites } from '@/composables/useOwnedRouteWrites'
+import PublicLoginButtons from '@/components/Public/PublicLoginButtons.vue'
+import { isAnonymousVisitor, publicListUrl } from '@/utils/publicAccess'
 
 const props = defineProps<{
   postId: string
@@ -555,6 +575,7 @@ function isMissingOrForbidden(error: unknown): boolean {
   const type = (error as { type?: string } | null)?.type
   return type === 'DoesNotExistError' || type === 'PermissionError'
 }
+const isOfflineFailure = computed(() => isOfflineError(discussion.error))
 const showTitleInMobileHeader = ref(false)
 const mobileHeaderTitle = computed(() =>
   showTitleInMobileHeader.value ? discussion.doc?.title || 'Discussion' : 'Discussion',
@@ -593,6 +614,8 @@ const showRevisionsDialog = ref(false)
 // one renders inside the post, so the post's own editor needs it provided here.
 const openingPolls = useList<GPPoll>({
   doctype: 'GP Poll',
+  url: publicListUrl('GP Poll'),
+  cacheKey: isAnonymousVisitor() ? undefined : openingPollCacheKey(props.postId),
   fields: POLL_FIELDS,
   filters: { discussion: props.postId, opening_post: 1 },
   limit: 1,
@@ -702,6 +725,7 @@ async function scrollToUnread() {
 
   let doc = discussion.doc
   if (
+    !isAnonymousVisitor() &&
     route.name === 'Discussion' &&
     !route.query.comment &&
     !route.query.poll &&
@@ -723,13 +747,18 @@ async function scrollToUnread() {
     }
   }
 
-  if (route.name === 'Discussion' && route.params.postId === doc?.name) {
-    discussion.trackVisit
-      .submit()
-      .then(() => {
-        refreshUnreadCountForProjects([doc.project])
-      })
-      .catch(() => {})
+  if (
+    !props.readOnlyMode &&
+    !isAnonymousVisitor() &&
+    route.name === 'Discussion' &&
+    route.params.postId === doc?.name
+  ) {
+    whenOnline(() =>
+      discussion.trackVisit
+        .submit()
+        .then(() => refreshUnreadCountForProjects([doc.project]))
+        .catch(() => {}),
+    )
   }
 }
 
@@ -853,6 +882,7 @@ function cancelEdit() {
   if (isPostDirty()) {
     dialog.danger({
       title: 'Discard changes',
+      worksOffline: true,
       message: 'You have unsaved changes. Are you sure you want to discard them?',
       confirmLabel: 'Discard changes',
       cancelLabel: 'Keep editing',
@@ -864,7 +894,7 @@ function cancelEdit() {
 }
 
 function updatePost() {
-  if (!editingPost.value || !canSavePost.value) return
+  if (!editingPost.value || !canSavePost.value || refuseOffline()) return
   // Saving without the poll block deletes the poll and its votes, and a stray Backspace is
   // enough to remove the block, so ask first, as editing a reply does.
   const poll = postedPollInContent(discussion.doc?.content)
@@ -886,15 +916,11 @@ function savePost() {
   const title = postDraftData.value?.title
   const previousTitle = discussion.doc?.title
   if (discussion.doc && title) discussion.doc.title = title
-  discussion.setValue
-    .submit({
-      title,
-      content: postDraftData.value?.content,
-    })
+  const content = postDraftData.value?.content
+  postDraft
+    .commit((draftField) => discussion.setValue.submit({ title, content, ...draftField }))
     .then(
-      async () => {
-        // Content is saved onto the post; migrate the draft's attachments and delete it.
-        await postDraft.commit()
+      () => {
         tags.reload()
         // No poll reload here: a new poll's block mounts with an id the list lacks, and
         // PollBlockView reloads it then, as it does for a poll in a comment.
@@ -903,7 +929,7 @@ function savePost() {
         // The save failed: put the old title back, unless something newer replaced it.
         const doc = discussion.doc
         if (doc && doc.title === title && previousTitle !== undefined) doc.title = previousTitle
-        toast.error('Could not save the discussion')
+        toast.error(errorText(discussion.setValue.error, 'Could not save the post'))
       },
     )
   editingPost.value = false
@@ -969,7 +995,10 @@ const currentSpaceId = computed(() => {
 })
 
 const spaceOptions = useGroupedSpaceOptions({
-  filterFn: (space) => !space.archived_at && space.name !== discussion.doc?.project,
+  filterFn: (target) =>
+    !target.archived_at &&
+    target.name !== discussion.doc?.project &&
+    canMoveContentToSpace(space.value, target, useSessionUser()),
 })
 
 // Edit and close/re-open change the post itself, so they follow the same business
