@@ -232,6 +232,12 @@ body {
   @apply my-1;
 }
 
+.ProseMirror[contenteditable='false']
+  > [data-type='poll']
+  + p:last-child:has(> br.ProseMirror-trailingBreak:only-child) {
+  display: none;
+}
+
 .footnote-back-link {
   @apply ml-1 inline-flex size-5 items-center justify-center rounded-1 align-[-0.3em] text-ink-gray-5 hover:bg-surface-gray-2 hover:text-ink-gray-8;
 }

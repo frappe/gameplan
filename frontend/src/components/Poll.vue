@@ -481,10 +481,13 @@ const dropdownOptions = computed(() => [
   },
 ])
 
+let ownMenuItems: PollMenuItem[] | null = null
 watch(
   endPollOptions,
   (items) => {
-    if (commentMenu) commentMenu.value = items
+    if (!commentMenu) return
+    commentMenu.value = items
+    ownMenuItems = commentMenu.value
   },
   { immediate: true },
 )
@@ -502,7 +505,7 @@ onMounted(() => {
   stopPollUpdates = onDocEvent('doc_update', handlePollUpdate)
 })
 onUnmounted(() => {
-  if (commentMenu) commentMenu.value = []
+  if (commentMenu && commentMenu.value === ownMenuItems) commentMenu.value = []
   stopPollUpdates?.()
   unsubscribeFromPoll?.()
 })

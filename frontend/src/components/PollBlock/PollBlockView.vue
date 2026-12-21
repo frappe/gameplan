@@ -1,5 +1,5 @@
 <template>
-  <NodeViewWrapper class="not-prose my-3" contenteditable="false">
+  <NodeViewWrapper data-type="poll" class="not-prose my-3" contenteditable="false">
     <div
       v-if="node.attrs.poll"
       class="rounded-6 border border-outline-gray-2 px-4 pt-4 sm:min-w-[50%] sm:max-w-fit"
@@ -48,7 +48,7 @@
           label="Anonymous"
           :model-value="draft.anonymous"
           :disabled="draft.multiple_answers"
-          @update:model-value="setAnonymous(Boolean($event))"
+          @update:model-value="update({ anonymous: Boolean($event) })"
         />
         <FormControl
           type="checkbox"
@@ -58,7 +58,7 @@
           @update:model-value="update({ multiple_answers: Boolean($event) })"
         />
         <Button variant="ghost" icon-left="lucide-clock" @click="showEndTime = true">
-          {{ draft.stopped_at ? `Ends ${endTimeLabel(draft.stopped_at)}` : 'Set end time' }}
+          {{ endLabel }}
         </Button>
         <Button class="ms-auto" @click="deleteNode()">Remove poll</Button>
       </div>
@@ -75,10 +75,10 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onMounted, ref, useTemplateRef } from 'vue'
 import { NodeViewWrapper, nodeViewProps } from '@tiptap/vue-3'
-import { Button, FormControl, TextInput, dayjsLocal } from 'frappe-ui'
+import { Button, FormControl, TextInput } from 'frappe-ui'
 import Poll from '../Poll.vue'
 import PollEndDialog from '../PollEndDialog.vue'
-import { endTimeLabel, toSiteTime } from '@/utils'
+import { endTimeLabel } from '@/utils'
 import { threadPollsKey, type PollDraft } from './poll-draft'
 
 type InputRef = { focus: () => void } | null
@@ -96,6 +96,10 @@ const poll = computed(() => {
   const rows = thread?.embeddedPolls?.data ?? thread?.polls.data
   return rows?.find((p) => String(p.name) === String(props.node.attrs.poll))
 })
+const endLabel = computed(() => {
+  if (draft.value?.stopped_at) return `Ends ${endTimeLabel(draft.value.stopped_at)}`
+  return draft.value?.anonymous ? 'Ends 7 days after posting' : 'Set end time'
+})
 
 onMounted(() => {
   // A frame later: the toolbar that inserted the block hands focus back to the editor
@@ -112,17 +116,6 @@ onMounted(() => {
 function update(patch: Partial<PollDraft>) {
   if (!draft.value) return
   props.updateAttributes({ draft: { ...draft.value, ...patch } })
-}
-
-const ANONYMOUS_POLL_DAYS = 7
-
-function setAnonymous(anonymous: boolean) {
-  if (!anonymous || draft.value?.stopped_at) return update({ anonymous })
-  const inAWeek = dayjsLocal()
-    .add(ANONYMOUS_POLL_DAYS, 'day')
-    .startOf('hour')
-    .format('YYYY-MM-DD HH:mm:ss')
-  update({ anonymous, stopped_at: toSiteTime(inAWeek) })
 }
 
 function setEndTime(siteTime: string | null) {
