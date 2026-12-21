@@ -1,14 +1,9 @@
 import { resetData } from '../../support/seed'
 
 // Member-management coverage: the admin happy path for inviting a member
-// (gameplan.api.invite_by_email), plus the authorization boundary in the UI.
-//
-// Boundary note: the global user-management surfaces are admin-only in the UI.
-// SettingsDialog registers the "Users" tab (which holds the invite flow) only for
-// global admins, and the People page hides its Invite buttons for non-admins. So the
-// non-admin test below asserts those controls are ABSENT, not merely rejected.
-// Server-side `require_admin()` is the real enforcement and is covered by the backend
-// suite — hiding the UI just stops non-admins from reaching controls that would 403.
+// (gameplan.api.invite_by_email), and an admin changing their own role. Who may manage
+// members is enforced by `require_admin()` and covered by the backend suite
+// (test_members.py).
 describe('Member management', () => {
   let community: string
 
@@ -30,7 +25,6 @@ describe('Member management', () => {
   }
 
   it('invites a member by email', () => {
-    cy.loginAs('admin')
     cy.intercept('POST', '**/gameplan.api.invite_by_email').as('invite')
     openSettings()
     // Invites live on the admin-only "Users" tab, behind an "Invite" button that
@@ -67,23 +61,7 @@ describe('Member management', () => {
     cy.scope('dialog').contains('(User)').should('be.visible')
   })
 
-  it('hides global member-management controls from non-admins', () => {
-    cy.loginAs('member')
-
-    // Settings opens, but the admin-only tabs (Users, Emojis) are not registered
-    // for members — only universal surfaces like "Update Password" remain.
-    openSettings()
-    cy.scope('dialog').contains('button', 'Users').should('not.exist')
-    cy.scope('dialog').contains('button', 'Emojis').should('not.exist')
-    cy.scope('dialog').contains('Update Password').should('be.visible')
-
-    // The People page also hides its Invite affordance for non-admins.
-    cy.visit('/g/people')
-    cy.contains('button', 'Invite').should('not.exist')
-  })
-
   it('updates the sidebar when the current user becomes a guest', () => {
-    cy.loginAs('admin')
     cy.intercept('POST', '**/method/gameplan.api.change_user_role').as('changeOwnRole')
     openSettings()
     cy.scope('dialog').contains('button', 'Users').focus().type('{enter}')

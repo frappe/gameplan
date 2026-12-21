@@ -8,23 +8,19 @@ describe('Command palette', () => {
   let generalSpace: string
 
   beforeEach(() => {
-    resetData('unread_discussion').then((seeded) => {
+    resetData('unread_discussion', 'member').then((seeded) => {
       community = String(seeded.community)
       generalSpace = String(seeded.space)
     })
-    // Two tests let the real search endpoint answer. Rebuilding the index ties its
-    // results to the world we just seeded instead of whatever was indexed before.
-    cy.request('POST', '/api/method/gameplan.ui_test_helpers.rebuild_search_index')
     // Spaces are grouped under their community's *title*, and the seed yields ids,
     // so read the title back instead of repeating a literal in the assertions.
     cy.then(() => cy.request(`/api/v2/document/GP%20Team/${community}`)).then((response) => {
       communityTitle = String(response.body.data.title)
     })
     cy.clearLocalStorage()
-    cy.loginAs('member')
   })
 
-  it('ignores stale server search responses and keeps the active row stable', () => {
+  it('opens on the first row and ignores stale server search responses', () => {
     // The palette debounces its server search, so typing "mar" and then "k" fires two
     // requests. The first one belongs to a query the user has already moved past, and
     // its answer must never reach the list.
@@ -73,7 +69,10 @@ describe('Command palette', () => {
     })
 
     visitCommunityDiscussions()
+    // A mouse resting where the list will open must not steal the active row.
+    cy.get('body').trigger('mousemove', { clientX: 640, clientY: 250 })
     openCommandPalette()
+    assertFirstOptionActive()
 
     commandPaletteInput().type('mar')
     // Only type the "k" once the stale request is actually in flight; typing sooner
@@ -98,62 +97,30 @@ describe('Command palette', () => {
     })
   })
 
-  it('opens with the first row active even when the mouse is centered', () => {
-    visitCommunityDiscussions()
-    cy.get('body').trigger('mousemove', { clientX: 640, clientY: 250 })
-
-    openCommandPalette()
-
-    assertFirstOptionActive()
-  })
-
-  it('keeps the first result active while typing a query', () => {
+  it('groups live results under their headings and runs a command with Enter', () => {
+    // The real search endpoint answers here. Rebuilding the index ties its results to
+    // the world just seeded instead of whatever was indexed before.
+    cy.task('requestAsUser', {
+      user: 'Administrator',
+      path: '/api/method/gameplan.ui_test_helpers.rebuild_search_index',
+    })
     visitCommunityDiscussions()
     openCommandPalette()
+
+    // Typing a query moves the active row back to the first result.
     commandPaletteInput().type('{downArrow}')
     cy.get('[role="option"]').then(($options) => {
       cy.get('[role="option"][aria-selected="true"]').should('have.attr', 'id', $options[1].id)
     })
-
     commandPaletteInput().type(communityTitle)
-
     assertFirstOptionActive()
     cy.get('[role="option"][aria-selected="true"]').should(
       'not.contain',
       `Search for "${communityTitle}"`,
     )
-  })
-
-  it('keeps the mark-all-as-read dialog open when selected with Enter', () => {
-    visitCommunityDiscussions()
-    openCommandPalette()
-    commandPaletteInput().type('read all')
-    cy.contains('[role="option"]', 'Mark all as read').should('have.attr', 'aria-selected', 'true')
-
-    commandPaletteInput().type('{enter}')
-
-    cy.contains('[role="dialog"]', 'Mark all as read').should('be.visible')
-    commandPaletteInput().should('not.exist')
-  })
-
-  it('groups Settings tabs and spaces under their parent headings', () => {
-    visitCommunityDiscussions()
-    openCommandPalette()
-    commandPaletteInput().type('settings')
-
-    resultGroup('Settings').within(() => {
-      cy.contains('[role="option"]', 'Profile').should('exist')
-      cy.contains('[role="option"]', 'Preferences').should('exist')
-      cy.contains('[role="option"]', 'Notifications').should('exist')
-    })
 
     // Every space carries its community title in its search text, so searching the
     // community name matches both seeded spaces and leaves the grouping to assert.
-    commandPaletteInput().clear().type(communityTitle)
-    cy.get('[role="option"][aria-selected="true"]').should(
-      'not.contain',
-      `Search for "${communityTitle}"`,
-    )
     resultGroup(communityTitle).within(() => {
       cy.contains('[role="option"]', 'General').should('exist')
       cy.contains('[role="option"]', 'Product').should('exist')
@@ -161,6 +128,20 @@ describe('Command palette', () => {
       cy.contains('[role="option"]', communityTitle).should('not.exist')
     })
     cy.contains('[role="option"]', `Search for "${communityTitle}"`).should('exist')
+
+    commandPaletteInput().clear().type('settings')
+    resultGroup('Settings').within(() => {
+      cy.contains('[role="option"]', 'Profile').should('exist')
+      cy.contains('[role="option"]', 'Preferences').should('exist')
+      cy.contains('[role="option"]', 'Notifications').should('exist')
+    })
+
+    // A command that opens a dialog closes the palette and leaves the dialog open.
+    commandPaletteInput().clear().type('read all')
+    cy.contains('[role="option"]', 'Mark all as read').should('have.attr', 'aria-selected', 'true')
+    commandPaletteInput().type('{enter}')
+    cy.contains('[role="dialog"]', 'Mark all as read').should('be.visible')
+    commandPaletteInput().should('not.exist')
   })
 
   function visitCommunityDiscussions() {

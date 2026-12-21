@@ -246,6 +246,10 @@ scheduler_events = {
 
 # before_tests = "gameplan.install.before_tests"
 
+# Frappe v17 gives new users a random ID. The backend tests name their users by email, so ask
+# for the old IDs while tests run. It changes nothing outside them.
+email_as_user_id_in_tests = True
+
 # Overriding Methods
 # ------------------------------
 #

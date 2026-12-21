@@ -7,15 +7,16 @@ run and extend the tests.
 
 Each layer owns a different kind of check. Put a test in the layer that owns it.
 
-| Layer                              | What it runs on        | Owns                                                                  |
-| ---------------------------------- | ---------------------- | --------------------------------------------------------------------- |
-| Backend (Frappe integration tests) | Real database          | Business rules, permissions, edge cases, API contracts                |
-| Cypress E2E                        | Real browser + backend | User journeys, one happy path per feature, UI/routing/mobile behavior |
-| Vitest (planned, not set up yet)   | Node                   | Pure frontend logic only (no DOM, no network)                         |
+| Layer                              | What it runs on        | Owns                                                                          |
+| ---------------------------------- | ---------------------- | ----------------------------------------------------------------------------- |
+| Backend (Frappe integration tests) | Real database          | Business rules, permissions, edge cases, API contracts                        |
+| Frontend unit (`node --test`)      | Node 24                | Pure frontend state machines, sync/concurrency, service worker, layout math   |
+| Cypress E2E                        | Real browser + backend | User journeys, one happy path per feature, UI/routing/mobile/realtime flows   |
 
-Frontend coverage is collected from the Cypress layer, not from Vitest — see
-§ 2 "Coverage". There is still no unit-test runner; `src/utils` and `src/composables`
-together are ~970 of 32k frontend lines, which is why one has not earned its keep.
+Frontend unit tests live in `frontend/tests/*.test.mjs` and run in under a second
+with Node's built-in test runner (`cd frontend && yarn test:unit`), with zero
+external test-runner dependencies. Frontend coverage is still collected from the
+Cypress layer on `develop` — see § 2 "Coverage".
 
 The rule:
 
@@ -44,8 +45,10 @@ gameplan/tests/
 
 ### Personas
 
-`GameplanTestCase` creates the standard cast fresh in every test and rolls it back in
-`tearDown`. Each is available on `self`.
+`GameplanTestCase` creates and commits the standard persona cast once per class in
+`setUpClass`, and rolls each test's own database changes back in `tearDown`. Each
+persona is available on `self`. Tests that mutate a persona's roles or user doc must
+call `self.restore_users_after_test(...)` so cached roles stay clean.
 
 | Persona         | Email                      | Role            | Represents                             |
 | --------------- | -------------------------- | --------------- | -------------------------------------- |
@@ -139,7 +142,7 @@ access to, a guest **can** edit their own content, **delete** their own content,
 to any post or comment, comment on discussions, create and vote in polls, and record
 space visits. A guest **cannot** edit or delete anyone else's content, and gets
 nothing at all outside the spaces they were granted. The full spec lives in
-`features/test_guest_participation.py`, `features/test_polls.py`, and
+`permissions/test_guest_permissions.py`, `features/test_polls.py`, and
 `features/test_spaces.py`.
 
 ### When a test fails
@@ -354,6 +357,10 @@ proves the responding site is the one `baseUrl` names, logs in as Administrator,
 all Gameplan data, resets the persona users, and seeds the scenario. It yields the ids
 of the seeded records.
 
+A user's ID is random on current Frappe, not the email. In a spec, use `userId(persona)`
+from `support/personas.ts` wherever the app shows or stores a user ID. Backend tests keep
+email IDs through the `email_as_user_id_in_tests` hook.
+
 The site check is the `assertConfiguredSite` Node task in `cypress.config.ts`: it asks
 the server for its own site name rather than trusting the URL, so host aliasing, a
 `--site`-pinned server or a stale `default_site` cannot silently route the wipe at a
@@ -362,10 +369,9 @@ site with real data. It is memoized per origin, so it costs one request per run.
 ```ts
 import { resetData } from "../support/seed";
 
-resetData("space_with_discussion").then(({ space, discussion }) => {
-  // ... use the seeded ids
+resetData("space_with_discussion", "member").then(({ space, discussion }) => {
+  // ... use the seeded ids (already logged in as member)
 });
-cy.loginAs("member");
 ```
 
 Every scenario's community includes `member` and `member2`, so both personas can reach it
@@ -522,21 +528,17 @@ cd frontend && yarn test
 
 ## 4. CI
 
-- **Server tests** run the full backend suite three times: on MariaDB
-  (`server-tests.yml`), on SQLite (`server-tests-sqlite.yml`), and on MariaDB against
-  Frappe `version-16` (`server-tests-v16.yml`). The MariaDB lane runs nightly at
-  02:30 UTC and on demand, through Pilot; the other two run through `bench`.
-- **Backend coverage** is collected only in the canonical MariaDB lane
-  (`server-tests.yml`), which runs with `--coverage`. SQLite and v16 stay cheaper
-  compatibility lanes rather than measuring the same Python lines three times.
-- **Frontend coverage** rides on `ui-test.yml`, which builds with
-  `GAMEPLAN_COVERAGE=1` so Cypress drives an instrumented bundle.
-- The server lane writes its report to the job summary. The UI lane posts a sticky
-  PR comment and a job summary (`ui-test-report.yml` handles fork PRs, where the
-  token is read-only). Runs on `develop` republish each lane's README badge. See § 2 "Coverage" for what the
-  numbers do and do not count, and why they are not comparable to each other.
-- **UI tests** (`ui-test.yml`) run Cypress and produce JUnit results. A markdown
-  report is built from the JUnit XML and posted as a sticky comment on the PR
-  (`ui-test-report.yml` handles fork PRs, where the token is read-only).
+- **Backend tests** (`server-tests.yml`) run on MariaDB through Pilot on pull requests
+  touching backend/test code and nightly at 02:30 UTC (with `--coverage`; the README
+  badge republishes on `develop`).
+- **Compatibility lanes** (`server-tests-sqlite.yml` and `server-tests-v16.yml`,
+  including the v16 existing-site migration check) run nightly and on demand so PRs do
+  not provision three extra benches.
+- **Frontend unit tests** (`frontend-unit-tests.yml`) run `node --test frontend/tests/*.test.mjs`
+  on every pull request and push touching frontend or service-worker code.
+- **UI tests** (`ui-test.yml`) run Cypress on pull requests and pushes (ignoring root
+  markdown/docs) and post a sticky PR comment from JUnit XML (`ui-test-report.yml`
+  handles fork PRs). Frontend coverage (`GAMEPLAN_COVERAGE=1`) runs only on pushes to
+  `develop` so PR runs skip bundle instrumentation overhead.
 - Cypress does not retry failed tests in run mode (`retries.runMode: 0`), so a
   journey that passes only on a later attempt cannot report green.

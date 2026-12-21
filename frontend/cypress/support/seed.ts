@@ -1,4 +1,4 @@
-import { unloadApp } from './personas'
+import { expectSignedInAs, rememberUserIds, unloadApp, type PersonaName } from './personas'
 
 // Seed helper for the backend reset API (gameplan.ui_test_helpers.reset).
 // Imported per-spec (not globally) so specs opt in to the new seeding flow.
@@ -13,6 +13,8 @@ export type Scenario =
   | 'public_space'
 
 export interface SeedIds {
+  /** Each persona's User ID by email; read one with `userId(persona)`. */
+  users: Record<string, string>
   community?: string
   space?: string
   /** The empty auto-created General space, when the scenario's `space` is a named one. */
@@ -29,22 +31,25 @@ export interface SeedIds {
 }
 
 /**
- * Reset all Gameplan data and optionally seed a named scenario.
+ * Reset all Gameplan data, optionally seed a named scenario, and sign in as a persona.
  *
- * One call replaces the old login + clear_data + insert_many seeding dance:
- * it logs in as Administrator, wipes ALL Gameplan data, resets the persona
- * users, and seeds the requested scenario. The returned ids let a spec target
- * the seeded records, and `cy.loginAs` switches to the persona under test.
+ * One call replaces the old login + clear_data + insert_many seeding dance: it wipes ALL
+ * Gameplan data as Administrator, resets the persona users, seeds the requested scenario,
+ * and leaves the browser signed in as `asPersona` (Administrator unless told otherwise).
+ * The returned ids let a spec target the seeded records.
  *
  * @example
- * resetData('space_with_discussion').then(({ space, discussion }) => {
+ * resetData('space_with_discussion', 'member').then(({ space, discussion }) => {
  *   // ... use space and discussion ids
  * })
- * cy.loginAs('member')
  *
  * @param scenario - Optional scenario name to seed after the reset
+ * @param asPersona - The persona the browser is signed in as afterwards
  */
-export function resetData(scenario?: Scenario): Cypress.Chainable<SeedIds> {
+export function resetData(
+  scenario?: Scenario,
+  asPersona: PersonaName = 'admin',
+): Cypress.Chainable<SeedIds> {
   // Fail closed before the wipe. `reset` deletes every Gameplan row and every framework
   // `User` bar the personas on whichever site answers `baseUrl` — and host aliasing, a
   // `--site`-pinned server or a stale `default_site` can point that at a site with real
@@ -54,6 +59,8 @@ export function resetData(scenario?: Scenario): Cypress.Chainable<SeedIds> {
   // before the destructive call, not merely once per spec file. It is memoized per origin
   // in the Node task, so it costs one request per Cypress run, not one per test.
   cy.task('assertConfiguredSite')
+  // Unloading aborts the previous page's requests, so none of them can land after the
+  // login below and hand the old session's cookie back (see `switchUser`).
   unloadApp()
   // Seed outside the browser so late responses cannot replace the request's session.
   return cy
@@ -62,7 +69,13 @@ export function resetData(scenario?: Scenario): Cypress.Chainable<SeedIds> {
       path: '/api/method/gameplan.ui_test_helpers.reset',
       body: { scenario },
     })
-    .then(({ message }) => cy.switchUser('admin').then(() => message))
+    .then(({ message }) => {
+      // The page is already unloaded, so this is `switchUser` without a second unload.
+      rememberUserIds(message.users)
+      cy.clearCookies()
+      cy.loginAs(asPersona)
+      return expectSignedInAs(asPersona).then(() => message)
+    })
 }
 
 export interface Invitation {
@@ -84,8 +97,8 @@ export type InvitableRole = 'Gameplan Member' | 'Gameplan Guest'
  * Mint a pending invitation and return its key, so a spec can drive the
  * accept journey without going through the admin invite UI first.
  *
- * Requires an Administrator session (call after `resetData`, before switching
- * personas with `cy.loginAs`).
+ * Signs the browser in as Administrator first, so switch personas afterwards (with
+ * `cy.loginAs` before the first visit, `cy.switchUser` after it).
  */
 export function createInvitation(
   email: string,

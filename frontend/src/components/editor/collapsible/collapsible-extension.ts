@@ -13,7 +13,7 @@ import CollapsibleNodeView from './CollapsibleNodeView.vue'
  * natively wherever the stored HTML is rendered without the editor — email
  * digests, search previews. `details`, `summary` and the `open` attribute are all
  * in frappe's sanitizer allowlist, so this shape survives a save untouched;
- * `gameplan/tests/platform/test_collapsible_html.py` pins that, since a dropped
+ * `gameplan/tests/platform/test_html_sanitization.py` pins that, since a dropped
  * tag or attribute fails silently rather than raising.
  *
  * The three nodes are separate on purpose: `collapsible` owns the open/closed

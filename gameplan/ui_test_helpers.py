@@ -15,6 +15,7 @@ from contextlib import contextmanager
 from functools import wraps
 
 import frappe
+from frappe.query_builder import Table
 from frappe.tests.utils import whitelist_for_tests
 from frappe.utils import cint, get_user_by_email
 
@@ -79,18 +80,20 @@ def whitelist(fn):
 
 @whitelist
 def reset(scenario: str | None = None):
-	"""Wipe Gameplan data, reset personas, optionally build a scenario. Returns its ids."""
-	_delete_gameplan_data()
-	_reset_personas()
+	"""Wipe Gameplan data, reset personas, optionally build a scenario.
 
-	if scenario is None:
-		return {}
-
-	if scenario not in SCENARIOS:
+	Returns the scenario's ids, and `users`: each persona's User ID by email. New users get
+	a random ID on Frappe v17, so a spec cannot assume that the two are the same.
+	"""
+	if scenario and scenario not in SCENARIOS:
 		valid = ", ".join(sorted(SCENARIOS))
 		frappe.throw(f"Unknown scenario '{scenario}'. Valid scenarios: {valid}")
 
-	return SCENARIOS[scenario]()
+	_delete_gameplan_data()
+	_reset_personas()
+
+	ids = SCENARIOS[scenario]() if scenario else {}
+	return {**ids, "users": {email: get_user_by_email(email) for email, _, _ in PERSONAS}}
 
 
 def _delete_gameplan_data():
@@ -102,9 +105,13 @@ def _delete_gameplan_data():
 			frappe.db.delete(doctype.name)
 
 	administrator = frappe.get_doc("User", "Administrator")
-	for role in list(administrator.roles):
-		if role.role.startswith("Gameplan "):
-			administrator.remove(role)
+	gameplan_roles = [role for role in administrator.roles if role.role.startswith("Gameplan ")]
+	# Saving a User is slow and `reset` runs before nearly every spec, so skip the save when a
+	# previous reset already left Administrator with exactly this role.
+	if [role.role for role in gameplan_roles] == ["Gameplan Admin"]:
+		return
+	for role in gameplan_roles:
+		administrator.remove(role)
 	administrator.append_roles("Gameplan Admin")
 	administrator.save(ignore_permissions=True)
 
@@ -129,13 +136,27 @@ def _reset_personas():
 				send_welcome_email=0,
 			)
 		user.enabled = 1
-		user.new_password = "admin"
-		# Personas use a shared trivial password; the site's password policy would reject it.
-		user.flags.ignore_password_policy = True
+		# Hashing a password is deliberately slow, and no spec changes a persona's password,
+		# so only a persona without one gets it.
+		if not name or not _has_password(name):
+			user.new_password = "admin"
+			# Personas share a trivial password; the site's password policy would reject it.
+			user.flags.ignore_password_policy = True
 		# A previous spec may change roles. Each persona must regain only its test role.
 		user.set("roles", [])
 		user.append_roles(role)
 		user.save(ignore_permissions=True)
+
+
+def _has_password(user):
+	auth = Table("__Auth")
+	return bool(
+		frappe.qb.from_(auth)
+		.select(auth.name)
+		.where((auth.doctype == "User") & (auth.name == user) & (auth.fieldname == "password"))
+		.limit(1)
+		.run()
+	)
 
 
 # -- scenario builders -------------------------------------------------------
@@ -387,15 +408,17 @@ SCENARIOS = {
 
 @whitelist
 def rebuild_search_index():
-	"""Rebuild the search index from scratch, discarding rows from earlier scenarios.
+	"""Rebuild the search index, discarding rows from earlier scenarios.
 
-	A bare `build_index()` would not: `reset()` has just deleted every Gameplan row, and
-	`build_index` only clears `search_fts` when it is creating the index file, so each
-	scenario's rows would pile up on the last one's. See `rebuild_index`.
+	The rows are cleared in place. `rebuild_index` deletes the index file instead, and a
+	background index job that still has the old file open then corrupts the new one.
 	"""
-	from gameplan.search_sqlite import rebuild_index
+	from gameplan.search_sqlite import GameplanSearch
 
-	rebuild_index()
+	search = GameplanSearch()
+	if search.index_exists():
+		search._with_connection(search._clear_rows)
+	search.build_index()
 
 
 @whitelist

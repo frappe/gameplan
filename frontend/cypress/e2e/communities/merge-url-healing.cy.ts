@@ -63,8 +63,6 @@ describe('Community merge URL healing', () => {
       .then(() => {
         return mergeCommunity(middleCommunity, finalCommunity)
       })
-
-    cy.loginAs('admin')
   })
 
   it('heals stale discussion, page, and task URLs from the content record', () => {

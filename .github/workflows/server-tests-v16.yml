@@ -1,10 +1,11 @@
 name: Server Tests (Frappe v16)
 
+# Nightly, not per PR: server-tests.yml is the backend suite that runs on pull
+# requests. This Frappe v16 variant runs once a night so PRs do not start extra benches.
 on:
+  schedule:
+    - cron: "30 3 * * *"
   workflow_dispatch:
-  pull_request:
-  push:
-    branches: [develop]
 
 permissions:
   contents: read

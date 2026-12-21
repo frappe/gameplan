@@ -1,16 +1,11 @@
 # Copyright (c) 2026, Frappe Technologies Pvt Ltd and Contributors
 # See license.txt
 
-"""The events Gameplan publishes so open tabs update themselves.
+"""Realtime broadcasts Gameplan publishes so open tabs stay in sync.
 
-These replace `refetch_resource`, which named a frappe-ui `createResource` cache key and
-asked the client to reload whatever sat under it. Once the frontend moved to `useCall`,
-those keys resolved to nothing and every push became a silent no-op — the notification
-badge and the shared user list stopped updating live and no test noticed, because the
-old tests only checked that a cache key had been published.
-
-So these assert at `frappe.realtime.publish_realtime`: the event name and the room it
-lands in, which is what determines whether a browser actually hears it.
+Gameplan members are Website Users, who do not join Frappe's desk-only site room.
+Every event here is asserted at `frappe.realtime.publish_realtime` for its event name,
+target room (`user`, `website` room, or document room), `after_commit`, and payload.
 """
 
 from unittest.mock import patch
@@ -26,6 +21,7 @@ from gameplan.realtime import (
 	notify_users_changed,
 )
 from gameplan.tests.base import GameplanTestCase
+from gameplan.tests.fixtures import create_community, create_discussion, create_space, create_task
 
 
 def events_named(publish_realtime, event):
@@ -43,178 +39,183 @@ class TestRealtimeEvents(GameplanTestCase):
 			read=read,
 		).insert(ignore_permissions=True)
 
-	def test_a_new_notification_tells_its_recipient(self):
-		with patch("frappe.realtime.publish_realtime") as publish_realtime:
-			frappe.get_doc(
-				doctype="GP Notification",
-				to_user=self.second_member.name,
-				from_user=self.member.name,
-				type="Mention",
-				message="Hello",
-			).insert(ignore_permissions=True)
-
-		[call] = events_named(publish_realtime, NOTIFICATION_COUNT_CHANGED)
-		self.assertEqual(call.kwargs.get("user"), self.second_member.name)
-
-	def test_re_lighting_a_cleared_notification_tells_its_recipient_again(self):
-		"""A reaction rewrites the post's existing notification row instead of adding one.
-
-		`HasReactions.notify_reactions` resets `read` on that row, so the count moves on an
-		UPDATE. An insert-only hook left the badge stale in every open tab until a reload.
-		"""
-		notification = self.notification_for(self.second_member, read=1)
-
-		with patch("frappe.realtime.publish_realtime") as publish_realtime:
-			notification.read = 0
-			notification.flags.ignore_permissions = True
-			notification.save()
-
-		[call] = events_named(publish_realtime, NOTIFICATION_COUNT_CHANGED)
-		self.assertEqual(call.kwargs.get("user"), self.second_member.name)
-
-	def test_marking_one_notification_read_tells_that_user(self):
-		"""The bell's per-row mark-as-read is a PUT, so the other tabs only hear about it
-		if updates publish too."""
-		notification = self.notification_for(self.second_member, read=0)
-
-		with patch("frappe.realtime.publish_realtime") as publish_realtime:
-			notification.read = 1
-			notification.flags.ignore_permissions = True
-			notification.save()
-
-		[call] = events_named(publish_realtime, NOTIFICATION_COUNT_CHANGED)
-		self.assertEqual(call.kwargs.get("user"), self.second_member.name)
-
-	def test_an_edit_that_leaves_the_count_alone_announces_nothing(self):
-		"""Re-lighting an already-unread row rewrites its message; the count has not moved."""
-		notification = self.notification_for(self.second_member, read=0)
-
-		with patch("frappe.realtime.publish_realtime") as publish_realtime:
-			notification.message = "2 people reacted to your post"
-			notification.flags.ignore_permissions = True
-			notification.save()
-
-		self.assertEqual(events_named(publish_realtime, NOTIFICATION_COUNT_CHANGED), [])
-
-	def test_the_notification_event_reports_that_user_s_own_unread_count(self):
-		"""The browser tells its own echo apart from a real change by the count reported.
-
-		A tab that marks a notification read reloads the badge itself, so the echo of that
-		write reports a number the tab already shows and can be dropped. Nothing else can
-		make that call: clicking a notification also navigates, and `track_visit` clears
-		the rest of that thread milliseconds later — a change any time-based guard would
-		swallow along with the echo. So the count has to be the recipient's own, counted
-		after the change.
-		"""
-		self.notification_for(self.second_member, read=0)
-		self.notification_for(self.second_member, read=1)
+	def test_notification_events_follow_unread_count_changes_for_the_recipient(self):
+		# Seed one unread and one read row for second_member, plus an unread row for member
+		# to prove counts are scoped per recipient.
+		existing = self.notification_for(self.second_member, read=0)
+		cleared = self.notification_for(self.second_member, read=1)
 		self.notification_for(self.member, read=0)
 
 		with patch("frappe.realtime.publish_realtime") as publish_realtime:
 			self.notification_for(self.second_member, read=0)
-
 		[call] = events_named(publish_realtime, NOTIFICATION_COUNT_CHANGED)
 		self.assertEqual(call.kwargs.get("user"), self.second_member.name)
 		self.assertEqual(call.kwargs.get("message"), {"count": 2})
 
-	def test_clearing_notifications_reports_the_count_left_behind(self):
-		self.notification_for(self.member, read=0)
-		self.notification_for(self.member, read=0)
+		# Re-lighting a cleared reaction row moves the count on UPDATE.
+		with patch("frappe.realtime.publish_realtime") as publish_realtime:
+			cleared.read = 0
+			cleared.flags.ignore_permissions = True
+			cleared.save()
+		[call] = events_named(publish_realtime, NOTIFICATION_COUNT_CHANGED)
+		self.assertEqual(call.kwargs.get("user"), self.second_member.name)
+		self.assertEqual(call.kwargs.get("message"), {"count": 3})
+
+		# Editing an already-unread row without changing `read` announces nothing.
+		with patch("frappe.realtime.publish_realtime") as publish_realtime:
+			existing.message = "2 people reacted to your post"
+			existing.flags.ignore_permissions = True
+			existing.save()
+		self.assertEqual(events_named(publish_realtime, NOTIFICATION_COUNT_CHANGED), [])
+
+		# Marking one row read and clearing all rows both announce the remaining count.
+		with patch("frappe.realtime.publish_realtime") as publish_realtime:
+			existing.read = 1
+			existing.flags.ignore_permissions = True
+			existing.save()
+		[call] = events_named(publish_realtime, NOTIFICATION_COUNT_CHANGED)
+		self.assertEqual(call.kwargs.get("user"), self.second_member.name)
+		self.assertEqual(call.kwargs.get("message"), {"count": 2})
 
 		with patch("frappe.realtime.publish_realtime") as publish_realtime:
-			GPNotification.clear_notifications(user=self.member.name)
-
+			GPNotification.clear_notifications(user=self.second_member.name)
 		[call] = events_named(publish_realtime, NOTIFICATION_COUNT_CHANGED)
+		self.assertEqual(call.kwargs.get("user"), self.second_member.name)
 		self.assertEqual(call.kwargs.get("message"), {"count": 0})
 
-	def test_clearing_notifications_tells_that_user(self):
-		with patch("frappe.realtime.publish_realtime") as publish_realtime:
-			GPNotification.clear_notifications(user=self.member.name)
+	def test_user_list_changes_broadcast_to_the_website_room_when_name_or_enabled_moves(self):
+		self.restore_users_after_test(self.second_member)
+		website_room = frappe.realtime.get_website_room()
+		user = frappe.get_doc("User", self.second_member.name)
 
-		[call] = events_named(publish_realtime, NOTIFICATION_COUNT_CHANGED)
-		self.assertEqual(call.kwargs.get("user"), self.member.name)
+		def assert_broadcasts(action):
+			with patch("frappe.realtime.publish_realtime") as publish_realtime:
+				action()
+			[call] = events_named(publish_realtime, USERS_CHANGED)
+			self.assertEqual(call.kwargs.get("room"), website_room)
+			self.assertIsNone(call.kwargs.get("user"))
 
-	def test_the_user_list_change_reaches_website_users_not_just_desk_users(self):
-		"""Gameplan members are Website Users, and only System Users join the site room.
+		assert_broadcasts(notify_users_changed)
 
-		A roomless `publish_realtime` lands in the site room ("all"), so it would reach
-		nobody here — the same silent-no-op shape this whole module exists to prevent.
-		"""
-		with patch("frappe.realtime.publish_realtime") as publish_realtime:
-			notify_users_changed()
-
-		[call] = events_named(publish_realtime, USERS_CHANGED)
-		self.assertEqual(call.kwargs.get("room"), frappe.realtime.get_website_room())
-		self.assertIsNone(call.kwargs.get("user"))
-
-	def test_renaming_a_user_reaches_every_session_not_just_their_own(self):
-		"""A rename changes what *other* people render: their avatars, their mention lists,
-		every byline. Those sessions hold a cached user list with no other reason to
-		refetch, so `on_user_update` has to announce the change to all of them.
-		"""
-		user = frappe.get_doc("User", self.member.name)
-
-		with patch("frappe.realtime.publish_realtime") as publish_realtime:
+		def rename():
 			user.first_name = "Renamed"
 			user.save(ignore_permissions=True)
 
-		[call] = events_named(publish_realtime, USERS_CHANGED)
-		self.assertEqual(call.kwargs.get("room"), frappe.realtime.get_website_room())
-		self.assertIsNone(call.kwargs.get("user"))
-
-	def test_disabling_a_user_reaches_every_session_not_just_their_own(self):
-		"""A disabled member drops out of the shared user list everyone else renders from,
-		and the session that flipped the switch is usually an admin's, not theirs."""
-		user = frappe.get_doc("User", self.second_member.name)
-
-		with patch("frappe.realtime.publish_realtime") as publish_realtime:
+		def disable():
 			user.enabled = 0
 			user.save(ignore_permissions=True)
 
-		[call] = events_named(publish_realtime, USERS_CHANGED)
-		self.assertEqual(call.kwargs.get("room"), frappe.realtime.get_website_room())
-		self.assertIsNone(call.kwargs.get("user"))
-
-	def test_re_enabling_a_user_announces_itself_too(self):
-		"""The way back matters as much as the way out: without this the restored member
-		stays missing from every open session's user list."""
-		user = frappe.get_doc("User", self.second_member.name)
-		user.enabled = 0
-		user.save(ignore_permissions=True)
-
-		with patch("frappe.realtime.publish_realtime") as publish_realtime:
+		def enable():
 			user.enabled = 1
 			user.save(ignore_permissions=True)
 
-		[call] = events_named(publish_realtime, USERS_CHANGED)
-		self.assertEqual(call.kwargs.get("room"), frappe.realtime.get_website_room())
-
-	def test_a_user_edit_that_changes_neither_name_nor_enabled_announces_nothing(self):
-		"""`on_user_update` runs on every User save, including ones nobody else can see."""
-		user = frappe.get_doc("User", self.member.name)
+		assert_broadcasts(rename)
+		assert_broadcasts(disable)
+		assert_broadcasts(enable)
 
 		with patch("frappe.realtime.publish_realtime") as publish_realtime:
 			user.bio = "Writes things down"
 			user.save(ignore_permissions=True)
-
 		self.assertEqual(events_named(publish_realtime, USERS_CHANGED), [])
 
-	def test_every_event_is_held_until_the_transaction_commits(self):
-		"""A rolled-back request must not tell the browser about a change that never landed."""
+	def test_unread_and_user_events_wait_for_commit_and_dedupe_recipients(self):
+		users = [self.member.name, self.second_member.name, self.member.name, None, ""]
+
 		with patch("frappe.realtime.publish_realtime") as publish_realtime:
-			notify_unread_counts_changed(self.member.name)
+			notify_unread_counts_changed(users)
 			notify_users_changed()
 
 		for call in publish_realtime.call_args_list:
 			self.assertTrue(call.kwargs.get("after_commit"), f"{call.args[0]} is not after_commit")
 
-	def test_one_call_notifies_each_distinct_user_once(self):
-		users = [self.member.name, self.second_member.name, self.member.name, None, ""]
-
-		with patch("frappe.realtime.publish_realtime") as publish_realtime:
-			notify_unread_counts_changed(users)
-
 		notified = sorted(
 			call.kwargs.get("user") for call in events_named(publish_realtime, UNREAD_COUNTS_CHANGED)
 		)
 		self.assertEqual(notified, sorted([self.member.name, self.second_member.name]))
+
+
+class TestRealtimeActivity(GameplanTestCase):
+	def setUp(self):
+		super().setUp()
+		self.community = create_community("Acme", members=[self.member, self.second_member])
+		self.space = create_space("Engineering", self.community)
+		self.other_space = create_space("Design", self.community)
+		self.discussion = create_discussion("Welcome thread", self.space, owner=self.member)
+		self.task = create_task("Ship it", self.space, owner=self.member)
+
+	def capture_activity(self, action):
+		with patch("frappe.publish_realtime") as publish_realtime:
+			action()
+		return [
+			call for call in publish_realtime.call_args_list if call.args and call.args[0] == "new_activity"
+		]
+
+	def test_discussion_timeline_actions_broadcast_to_the_document_room_after_commit(self):
+		def run_as_member(fn):
+			with self.as_user(self.member):
+				fn(frappe.get_doc("GP Discussion", self.discussion.name))
+
+		actions = [
+			("close", "Discussion Closed", lambda d: d.close_discussion()),
+			("reopen", "Discussion Reopened", lambda d: d.reopen_discussion()),
+			("pin", "Discussion Pinned", lambda d: d.pin_discussion()),
+			("unpin", "Discussion Unpinned", lambda d: d.unpin_discussion()),
+			(
+				"rename",
+				"Discussion Title Changed",
+				lambda d: (setattr(d, "title", "Renamed thread"), d.save()),
+			),
+			("move", "Discussion Moved", lambda d: d.move_to_project(self.other_space.name)),
+		]
+
+		for label, expected_action, fn in actions:
+			with self.subTest(action=label):
+				[call] = self.capture_activity(lambda fn=fn: run_as_member(fn))
+				self.assertEqual(call.kwargs.get("doctype"), "GP Discussion")
+				self.assertEqual(str(call.kwargs.get("docname")), str(self.discussion.name))
+				self.assertIsNone(call.kwargs.get("user"))
+				self.assertTrue(call.kwargs.get("after_commit"))
+				self.assertIsInstance(call.args[1]["reference_name"], str)
+				self.assertEqual(
+					call.args[1],
+					{
+						"reference_doctype": "GP Discussion",
+						"reference_name": str(self.discussion.name),
+						"action": expected_action,
+					},
+				)
+
+		# An unrelated body edit and an invalid activity action broadcast nothing.
+		self.assertEqual(
+			self.capture_activity(
+				lambda: run_as_member(lambda d: (setattr(d, "content", "<p>Updated</p>"), d.save()))
+			),
+			[],
+		)
+
+		def log_unknown():
+			with self.assertRaisesRegex(Exception, "^Invalid action to log activity for this document$"):
+				frappe.get_doc("GP Discussion", self.discussion.name).log_activity("Discussion Vaporised")
+
+		self.assertEqual(self.capture_activity(log_unknown), [])
+
+	def test_task_timeline_broadcasts_one_event_per_logged_activity_in_the_task_room(self):
+		def change_two_fields():
+			with self.as_user(self.member):
+				task = frappe.get_doc("GP Task", self.task.name)
+				task.status = "In Progress"
+				task.priority = "High"
+				task.save()
+
+		calls = self.capture_activity(change_two_fields)
+		activities = frappe.get_all(
+			"GP Activity", filters={"reference_doctype": "GP Task", "reference_name": self.task.name}
+		)
+
+		self.assertEqual(len(calls), 2)
+		self.assertEqual(len(calls), len(activities))
+		for call in calls:
+			self.assertEqual(call.kwargs.get("doctype"), "GP Task")
+			self.assertEqual(str(call.kwargs.get("docname")), str(self.task.name))
+			self.assertEqual(call.args[1]["reference_doctype"], "GP Task")
+			self.assertEqual(call.args[1]["reference_name"], str(self.task.name))
