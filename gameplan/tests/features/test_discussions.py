@@ -563,3 +563,19 @@ class TestDiscussionFeed(DiscussionFeedTestCase):
 		self.assertEqual(rows[str(unanswered.name)].last_comment_content, "The opening post")
 		self.assertIsNone(rows[str(comment_moved_away.name)].last_comment_content)
 		self.assertIsNone(rows[str(poll_moved_away.name)].last_poll_title)
+
+	def test_a_reply_preview_skips_quotes_unless_the_reply_is_only_a_quote(self):
+		answered = self.post(self.member, "Answered")
+		self.comment(
+			answered,
+			self.second_member,
+			'<blockquote data-rich-quote-id="q1"><p>What happened last time?</p></blockquote>'
+			"<p>It shipped late</p>",
+		)
+		quoted = self.post(self.member, "Quoted")
+		self.comment(quoted, self.second_member, "<blockquote><p>Agreed</p></blockquote>")
+
+		rows = self.rows_by_name(self.member, filters={"project": self.space.name})
+
+		self.assertEqual(rows[str(answered.name)].last_comment_content, "It shipped late")
+		self.assertEqual(rows[str(quoted.name)].last_comment_content, "Agreed")
