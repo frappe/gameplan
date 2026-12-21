@@ -76,6 +76,18 @@
       </template>
     </div>
 
+    <PublicPager
+      v-if="isAnonymousVisitor() && comments.data != null"
+      class="mb-6"
+      :previous="replyPageStart > 0"
+      :next="Boolean(comments.hasNextPage || polls.hasNextPage)"
+    />
+    <div v-if="readOnlyMode && isAnonymousVisitor()" class="mb-20">
+      <Alert title="Log in to participate" :icon="false">
+        <template #actions><PublicLoginButtons /></template>
+      </Alert>
+    </div>
+
     <!-- In an installed PWA the collapsed button clears the home indicator: the 1rem
          the bottom nav uses on other pages, or the safe-area inset where that is larger. -->
     <div
@@ -122,7 +134,7 @@
               @click="openCommentBox"
             >
               <UserAvatar class="me-3" :user="$user().name" size="sm" />
-              Add a comment
+              {{ inPublicSpace ? 'Add a public comment' : 'Add a comment' }}
             </button>
           </div>
           <div
@@ -207,12 +219,12 @@
               :submitButtonProps="{
                 variant: 'solid',
                 onClick: submitComment,
-                loading: comments.insert.loading,
+                loading: isPosting,
                 disabled: !canSubmit,
               }"
               :discardButtonProps="{
                 onClick: discardComment,
-                disabled: comments.insert.loading,
+                disabled: isPosting,
               }"
               :error="postErrorText"
               :editable="!isDraftLoading"
@@ -220,7 +232,7 @@
               :min-height="activeComposerEditorMinHeightStyle"
               v-model:toolbar-expanded="composerToolbarExpanded"
               can-attach-poll
-              placeholder="Add a comment..."
+              :placeholder="inPublicSpace ? 'Add a public comment...' : 'Add a comment...'"
             />
           </div>
         </div>
@@ -249,7 +261,7 @@ import Comment from './Comment.vue'
 import Activity from './Activity.vue'
 import Poll from './Poll.vue'
 import UserAvatar from './UserAvatar.vue'
-import { shellScrollContainer } from 'frappe-ui'
+import { Alert, shellScrollContainer } from 'frappe-ui'
 import { onDocEvent, subscribeToDoc } from '@/socket'
 import { GPActivity, GPBookmark, GPComment, GPPoll } from '@/types/doctypes'
 import type { Editor } from '@tiptap/vue-3'
@@ -274,6 +286,15 @@ import {
   pollDraftInContent,
   threadPollsKey,
 } from '@/components/PollBlock/poll-draft'
+import {
+  isAnonymousVisitor,
+  publicListUrl,
+  publicPageStart,
+  PUBLIC_PAGE_SIZE,
+} from '@/utils/publicAccess'
+import PublicLoginButtons from '@/components/Public/PublicLoginButtons.vue'
+import PublicPager from '@/components/Public/PublicPager.vue'
+import { notableAudience, VISIBILITY_PUBLIC } from '@/utils/visibility'
 
 interface Props {
   doctype: string
@@ -325,6 +346,8 @@ const props = withDefaults(defineProps<Props>(), {
   hideNewComment: false,
 })
 
+const inPublicSpace = computed(() => notableAudience(props.space?.visibility) === VISIBILITY_PUBLIC)
+
 const emit = defineEmits<{
   'composer-resize': []
   reopen: []
@@ -335,6 +358,7 @@ const emit = defineEmits<{
 
 const router = useRouter()
 const route = useRoute()
+const replyPageStart = publicPageStart(route.query.page)
 let unsubscribeFromDoc: (() => void) | null = null
 let stopActivityUpdates: (() => void) | null = null
 const sessionUser = useSessionUser()
@@ -358,9 +382,11 @@ const draft = useDraftSync({
     referenceDoctype: props.doctype,
     referenceName: props.name,
   }),
+  enabled: () => !props.readOnlyMode && !isAnonymousVisitor(),
   initialPayload: () => ({ content: '' }),
 })
 const draftData = draft.data
+const isPosting = draft.committing
 const isDraftLoading = draft.isLoading
 const newMessagesFrom = ref(props.newCommentsFrom)
 const highlightedItem = ref<{ doctype: string; name: string } | null>(null)
@@ -380,7 +406,8 @@ const composerStorageKey = computed(() => {
 
 const comments = useList<GPComment>({
   doctype: 'GP Comment',
-  cacheKey: commentsCacheKey(props.doctype, props.name),
+  url: publicListUrl('GP Comment'),
+  cacheKey: isAnonymousVisitor() ? undefined : commentsCacheKey(props.doctype, props.name),
   fields: COMMENT_FIELDS,
   transform(data) {
     return data.map((d) => ({ ...d, doctype: 'GP Comment' }))
@@ -389,22 +416,25 @@ const comments = useList<GPComment>({
     reference_doctype: props.doctype,
     reference_name: props.name,
   },
-  orderBy: 'creation asc',
-  limit: 99999,
+  orderBy: 'creation asc, name asc',
+  start: replyPageStart,
+  limit: isAnonymousVisitor() ? PUBLIC_PAGE_SIZE : 99999,
   onSuccess() {
     // Reconnect and socket refreshes must preserve the reader's scroll position.
     if (positionedFor === String(props.name)) return
     if (route.query.comment) {
       if (route.query.comment === 'first_post') {
-        router.replace({ query: {} })
+        router.replace({ query: route.query.page ? { page: route.query.page } : {} })
         positionedFor = String(props.name)
         return
       }
-      const comment = comments.data?.find((c) => c.name === route.query.comment)
+      const comment = comments.data?.find((c) => String(c.name) === route.query.comment)
       if (!comment) return
       scrollToItem(comment)
     } else {
-      if (route.query.fromSearch || !comments.data?.length) return
+      // Signed-in readers land on the newest reply. Logged-out readers have no read
+      // history, so they start at the top of the post like any public page.
+      if (route.query.fromSearch || isAnonymousVisitor() || !comments.data?.length) return
       scrollToEnd()
     }
     positionedFor = String(props.name)
@@ -412,6 +442,7 @@ const comments = useList<GPComment>({
 })
 
 const bookmarks = useList<GPBookmark>({
+  immediate: !isAnonymousVisitor(),
   doctype: 'GP Bookmark',
   fields: ['name', 'comment'],
   filters: { discussion: props.name },
@@ -422,7 +453,8 @@ let positionedFor: string | null = null
 
 const activities = useList<GPActivity>({
   doctype: 'GP Activity',
-  cacheKey: activitiesCacheKey(props.doctype, props.name),
+  immediate: !isAnonymousVisitor(),
+  cacheKey: isAnonymousVisitor() ? undefined : activitiesCacheKey(props.doctype, props.name),
   fields: ACTIVITY_FIELDS,
   filters: {
     reference_doctype: props.doctype,
@@ -451,34 +483,55 @@ const reloadActivities = useDebounceFn(() => activities.reload(), 100)
 watch(
   () => props.activityVersion,
   (next, prev) => {
-    if (prev !== undefined && next !== prev) reloadActivities()
+    if (prev !== undefined && next !== prev && !isAnonymousVisitor()) reloadActivities()
   },
 )
 
 const polls = useList<GPPoll>({
   doctype: 'GP Poll',
-  cacheKey: pollsCacheKey(props.name),
+  url: publicListUrl('GP Poll'),
+  cacheKey: isAnonymousVisitor() ? undefined : pollsCacheKey(props.name),
   fields: POLL_FIELDS,
   // The opening post's poll renders inside the post (DiscussionView), not in the thread.
-  filters: {
+  filters: () => ({
     discussion: props.name,
     opening_post: 0,
-  },
-  orderBy: 'creation asc',
-  limit: 99999,
+    comment: isAnonymousVisitor() ? ['is', 'not set'] : undefined,
+  }),
+  orderBy: 'creation asc, name asc',
+  start: replyPageStart,
+  limit: isAnonymousVisitor() ? PUBLIC_PAGE_SIZE : 99999,
   transform(data) {
     return data.map((d) => ({ ...d, doctype: 'GP Poll' }))
   },
-  onSuccess() {
-    if (route.query.poll) {
-      const poll = polls.data?.find((p) => p.name === route.query.poll)
-      scrollToItem(poll?.comment ? comments.data?.find((c) => c.name === poll.comment) : poll)
-    }
-  },
+  onSuccess: scrollToLinkedPoll,
 })
+
+const embeddedPolls = isAnonymousVisitor()
+  ? useList<GPPoll>({
+      doctype: 'GP Poll',
+      url: publicListUrl('GP Poll'),
+      fields: POLL_FIELDS,
+      filters: () => ({
+        discussion: props.name,
+        comment: ['in', (comments.data ?? []).filter((c) => !c.deleted_at).map((c) => c.name)],
+      }),
+      limit: PUBLIC_PAGE_SIZE,
+      onSuccess: scrollToLinkedPoll,
+    })
+  : undefined
+
+function scrollToLinkedPoll(data: GPPoll[]) {
+  if (!route.query.poll) return
+  const poll = data.find((p) => String(p.name) === route.query.poll)
+  scrollToItem(
+    poll?.comment ? comments.data?.find((c) => String(c.name) === String(poll.comment)) : poll,
+  )
+}
 
 provide(threadPollsKey, {
   polls,
+  embeddedPolls,
   space: () => props.space,
   readOnlyMode: () => props.readOnlyMode,
 })
@@ -674,18 +727,23 @@ function resetCommentState() {
 }
 
 async function submitComment() {
-  if (!canSubmit.value || comments.insert.loading || refuseOffline()) return
+  if (!canSubmit.value || isPosting.value || refuseOffline()) return
   discardError.value = null
 
-  const comment = await comments.insert.submit({
-    reference_doctype: props.doctype,
-    reference_name: props.name,
-    content: draftData.value?.content,
-  })
-  if (comments.insert.error || !comment?.name) return
+  const content = draftData.value?.content
+  const comment = await draft
+    .commit((draftField) =>
+      comments.insert.submit({
+        reference_doctype: props.doctype,
+        reference_name: props.name,
+        content,
+        ...draftField,
+      }),
+    )
+    .catch(() => null)
+  if (!comment?.name) return
   if (pollDraft.value) polls.reload()
 
-  await draft.commit()
   resetCommentState()
   tags.reload()
 }
@@ -728,7 +786,7 @@ async function scrollToItem(item: any) {
   }
   setTimeout(() => {
     highlightedItem.value = null
-    router.replace({ query: {} })
+    router.replace({ query: route.query.page ? { page: route.query.page } : {} })
   }, 10000)
 }
 
@@ -872,8 +930,9 @@ onMounted(() => {
     scrollToComment: scrollToCommentById,
     highlightComment,
   })
-  unsubscribeFromDoc = subscribeToDoc(props.doctype, String(props.name))
+  if (!isAnonymousVisitor()) unsubscribeFromDoc = subscribeToDoc(props.doctype, String(props.name))
   stopActivityUpdates = onDocEvent('new_activity', (data) => {
+    if (isAnonymousVisitor()) return
     // The payload stringifies the id (activity.py) but doctypes that autoname to an
     // integer hand this component a number, so a strict compare never matches and the
     // timeline silently stops updating. Compare as strings.

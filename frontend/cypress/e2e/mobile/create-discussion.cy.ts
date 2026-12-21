@@ -6,11 +6,10 @@ describe('Mobile discussion creation', () => {
 
   beforeEach(() => {
     cy.viewport('iphone-6')
-    resetData('onboarded').then((ids) => {
+    resetData('onboarded', 'member').then((ids) => {
       community = String(ids.community)
       space = String(ids.space)
     })
-    cy.loginAs('member')
   })
 
   it('creates a discussion and posts a comment', () => {
@@ -22,7 +21,7 @@ describe('Mobile discussion creation', () => {
     cy.visit(`/g/community/${community}/space/${space}/discussions`)
     cy.get('[data-slot="mobile-nav"]').should('be.visible')
     // The desktop header's "New discussion" button stays in the DOM, hidden at this width.
-    cy.get('[aria-label="New discussion"]:visible').should('have.length', 1).click()
+    cy.contains('button:visible, a:visible', /^\s*New\s*$/).click()
 
     cy.get('textarea[placeholder="Title"]')
       .should('be.visible')

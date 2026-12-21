@@ -1,10 +1,12 @@
 <template>
   <PageHeaderMobile class="sm:hidden" :title="feedTitle">
-    <template #prefix>
+    <template v-if="!publicVisitor" #prefix>
       <PageHeaderBackButton :fallback-route="{ name: 'Home' }" />
     </template>
     <template #suffix>
+      <PublicLoginButtons v-if="publicVisitor" />
       <Button
+        v-else
         variant="solid"
         icon-left="lucide-plus"
         label="New"
@@ -15,18 +17,26 @@
   <PageHeader class="hidden sm:flex">
     <span class="min-w-0 truncate px-0.5 py-1 text-lg-medium text-ink-gray-9">All discussions</span>
     <Button
+      v-if="!publicVisitor"
       variant="solid"
       icon-left="lucide-plus"
       label="New discussion"
       :route="{ name: 'LegacyNewDiscussion' }"
     />
+    <PublicLoginButtons v-else />
   </PageHeader>
   <div class="body-container pt-5 pb-40">
-    <LastPostReminder class="mb-3" />
+    <template v-if="!publicVisitor">
+      <LastPostReminder class="mb-3" />
+      <DiscussionFeedBar v-model="currentFeed" :counts="{ unread: unreadCount }" />
+    </template>
 
-    <DiscussionFeedBar v-model="currentFeed" :counts="{ unread: unreadCount }" />
-
-    <KeepAlive>
+    <LoadError
+      v-if="communityDataError"
+      :message="errorText(communityDataError, 'Could not load discussions.')"
+      @retry="reloadCommunityData"
+    />
+    <KeepAlive v-else>
       <DiscussionList
         class="-mx-3"
         :filters="filters"
@@ -34,7 +44,7 @@
         :showPinned="false"
         showCommunity
         :cacheKey="`AllDiscussions-${feedType}`"
-        :key="JSON.stringify(filters)"
+        :key="`${JSON.stringify(filters)}-${$route.query.page ?? 1}`"
         :empty-state="feedEmptyStates[feedType]"
       />
     </KeepAlive>
@@ -48,16 +58,21 @@ import { useRouter } from 'vue-router'
 import DiscussionFeedBar from '@/components/DiscussionFeedBar.vue'
 import DiscussionList from '@/components/DiscussionList.vue'
 import LastPostReminder from '@/components/LastPostReminder.vue'
+import LoadError from '@/components/LoadError.vue'
+import PublicLoginButtons from '@/components/Public/PublicLoginButtons.vue'
 import { activeCommunities } from '@/data/communities'
 import { feedEmptyStates, feedTitles, type FeedType } from '@/data/discussionFeeds'
 import { discussionOrderBy } from '@/data/discussionSort'
-import { getSpaceUnreadCount, spaces } from '@/data/spaces'
+import { communityDataError, getSpaceUnreadCount, reloadCommunityData, spaces } from '@/data/spaces'
+import { errorText } from '@/utils'
+import { isPublicVisitor } from '@/utils/publicAccess'
 
 const props = withDefaults(defineProps<{ feedType?: FeedType }>(), {
   feedType: 'recent',
 })
 
 const router = useRouter()
+const publicVisitor = isPublicVisitor()
 
 const feedTitle = computed(() => feedTitles[props.feedType])
 

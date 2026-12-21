@@ -107,6 +107,10 @@ self.addEventListener("fetch", (event) => {
 
   if (isApiRequest(url)) return;
 
+  // Video and audio load in byte ranges. The server answers 206, which Cache Storage refuses
+  // to store, so the browser fetches these itself.
+  if (request.headers.has("range")) return;
+
   if (url.pathname.startsWith("/assets/")) {
     event.respondWith(cacheFirst(request));
     return;
@@ -501,7 +505,8 @@ function isRecent(response) {
 }
 
 function isCacheableResponse(response) {
-  return response && response.ok && response.type === "basic";
+  // Only a whole file: Cache Storage rejects a partial (206) response.
+  return response && response.status === 200 && response.type === "basic";
 }
 
 function isHtmlResponse(response) {

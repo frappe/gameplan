@@ -7,17 +7,23 @@ import {
   type RouteRecordRaw,
 } from 'vue-router'
 import { until } from '@vueuse/core'
-import { call } from 'frappe-ui'
 import { session } from './data/session'
 import { users, usersReady } from './data/users'
 import { communities, getCommunity } from './data/communities'
-import { spaces, getSpace } from './data/spaces'
+import { spaces, getSpace, fetchSpace, communityDataError } from './data/spaces'
 import type { Space } from './data/spaces'
 import { communityState } from './data/communityState'
 import { isFeedType, type FeedType } from './data/discussionFeeds'
 import { currentShowAllDiscussions } from './data/sidebarPreferences'
 import { tasksAndPagesEnabled } from './data/tasksAndPages'
 import { settingsBackgroundPath } from './components/Settings'
+import {
+  fetchDoc,
+  isAnonymousVisitor,
+  isPublicVisitor,
+  loginUrl,
+  publicAccessEnabled,
+} from './utils/publicAccess'
 import {
   isLeavingOverlay,
   isSettingsRoute,
@@ -126,10 +132,7 @@ const routes: RouteRecordRaw[] = [
     path: '/',
     alias: '',
     component: RouteGuard,
-    async beforeEnter() {
-      await ensureCommunityDataLoaded()
-      return getHomeRoute()
-    },
+    meta: { public: true },
   },
   {
     path: '/home',
@@ -174,7 +177,7 @@ const routes: RouteRecordRaw[] = [
     path: '/community/:communityId/discussions',
     component: () => import('@/pages/Discussions.vue'),
     props: true,
-    meta: { communityScope: true, prefetch: true },
+    meta: { communityScope: true, public: true, prefetch: true },
   },
   {
     name: 'DiscussionsTab',
@@ -204,8 +207,9 @@ const routes: RouteRecordRaw[] = [
     name: 'AllDiscussions',
     path: '/discussions',
     component: () => import('@/pages/AllDiscussions.vue'),
-    meta: { prefetch: true },
+    meta: { public: true, prefetch: true },
     async beforeEnter() {
+      if (isAnonymousVisitor()) return
       if (currentShowAllDiscussions.value) return
       return redirectToCommunityFeed('recent')
     },
@@ -276,7 +280,7 @@ const routes: RouteRecordRaw[] = [
     path: '/search',
     name: 'Search',
     component: () => import('@/pages/Search.vue'),
-    meta: { prefetch: true },
+    meta: { public: true, prefetch: true },
   },
   {
     path: '/onboarding',
@@ -306,7 +310,7 @@ const routes: RouteRecordRaw[] = [
     path: '/404',
     name: 'NotFound',
     component: () => import('@/pages/NotFound.vue'),
-    meta: { communitySidebar: true },
+    meta: { communitySidebar: true, public: true },
   },
   {
     path: '/offline-unavailable',
@@ -328,14 +332,14 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/pages/Space.vue'),
     redirect: { name: 'SpaceDiscussions' },
     props: true,
-    meta: { communityScope: true, prefetch: true },
+    meta: { communityScope: true, public: true, prefetch: true },
     children: [
       {
         name: 'SpaceDiscussions',
         path: 'discussions',
         component: () => import('@/pages/SpaceDiscussions.vue'),
         props: true,
-        meta: { communityScope: true, prefetch: true },
+        meta: { communityScope: true, public: true, prefetch: true },
       },
       {
         name: 'SpaceDiscussionsTab',
@@ -389,7 +393,7 @@ const routes: RouteRecordRaw[] = [
     path: '/community/:communityId/space/:spaceId/discussion/:postId/:slug?',
     component: () => import('@/pages/SpaceDiscussion.vue'),
     props: true,
-    meta: { communityScope: true, hideMobileNav: true, prefetch: 'last' },
+    meta: { communityScope: true, hideMobileNav: true, public: true, prefetch: 'last' },
   },
   {
     name: 'NewDiscussion',
@@ -505,6 +509,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/space/:spaceId',
     component: RouteGuard,
+    meta: { public: true },
     async beforeEnter(to) {
       const space = await findSpace(routeParam(to.params.spaceId))
 
@@ -524,6 +529,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/space/:spaceId/discussions',
     component: RouteGuard,
+    meta: { public: true },
     async beforeEnter(to) {
       const space = await findSpace(routeParam(to.params.spaceId))
 
@@ -626,6 +632,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/space/:spaceId/discussion/:postId/:slug?',
     component: RouteGuard,
+    meta: { public: true },
     async beforeEnter(to) {
       const space = await findSpace(routeParam(to.params.spaceId))
 
@@ -856,19 +863,50 @@ router.beforeEach(async (to, from) => {
   loadRouteLocation(to).catch(() => {})
   saveAndRestoreScrollPosition(to, from)
 
-  if (to.meta.public) return true
+  if (to.name === 'InvitationInvalid') return true
+  if (to.name === 'Login' && session.isLoggedIn) return { name: 'Home' }
+  if (to.name !== 'Login' && !session.isLoggedIn && !isPublicRoute(to)) return sendToLogin(to)
 
-  if (to.name === 'Login' && session.isLoggedIn) {
-    return { name: 'Home' }
+  if (
+    !session.isLoggedIn &&
+    from.matched.length &&
+    to.name === 'Discussion' &&
+    !to.query.page &&
+    ((to.query.comment && to.query.comment !== 'first_post') || to.query.poll)
+  ) {
+    window.location.href = router.resolve(to).href
+    return false
   }
 
-  if (to.name !== 'Login' && !session.isLoggedIn) {
-    // `href` carries the router base (/g), so login returns the guest to this page.
-    window.location.href =
-      '/login?redirect-to=' + encodeURIComponent(router.resolve(to.fullPath).href)
-    return { name: 'Login' }
+  if (!session.isLoggedIn && to.name !== 'Login') {
+    const result = await resolveRoute(to, from)
+    if (!(result && typeof result === 'object' && 'name' in result && result.name === 'NotFound')) {
+      return result
+    }
+    if (communityDataError.value) return { name: 'NotFound', query: { redirect: to.fullPath } }
+    return sendToLogin(to)
   }
 
+  return resolveRoute(to, from)
+})
+
+function isPublicRoute(to: RouteLocationNormalized) {
+  return (
+    publicAccessEnabled() &&
+    to.matched.length > 0 &&
+    to.matched.every((record) => record.meta?.public === true)
+  )
+}
+
+function sendToLogin(to: RouteLocationNormalized) {
+  window.location.href = loginUrl(router.resolve(to.fullPath).href)
+  return { name: 'Login' }
+}
+
+async function resolveRoute(
+  to: RouteLocationNormalized,
+  from: RouteLocationNormalized,
+): Promise<RouteLocationRaw | false | undefined> {
   // Wait only for the first load. Gating on `users.isFinished` would also block every
   // navigation behind a background reload of the user list (see `usersReady`).
   if (!usersReady.value) {
@@ -904,14 +942,15 @@ router.beforeEach(async (to, from) => {
     }
     return
   }
-  settingsBackgroundPath.value = null
-
   let isCommunityScopedRoute = to.matched.some((route) => route.meta?.communityScope)
   if (!isCommunityScopedRoute) {
     communityState.scope(null)
   }
 
   if (['/', '/community'].includes(to.path)) {
+    if (to.path === '/' && isPublicVisitor()) {
+      return { name: 'AllDiscussions', query: to.query, hash: to.hash }
+    }
     return getHomeRoute()
   }
 
@@ -928,7 +967,7 @@ router.beforeEach(async (to, from) => {
 
   // A missing space is not redirected: Space.vue and SpaceDiscussion.vue show "Space not
   // found" in place, under the community's sidebar, once the community below checks out.
-  let space = to.params.spaceId ? getSpace(routeParam(to.params.spaceId)) : null
+  let space = to.params.spaceId ? await findSpace(routeParam(to.params.spaceId)) : null
 
   if (space?.team && space.team !== communityId) {
     return redirectCurrentRouteToCommunity(to, space.team)
@@ -948,6 +987,34 @@ router.beforeEach(async (to, from) => {
   }
 
   communityState.scope(communityId)
+}
+
+router.afterEach((to, from, failure) => {
+  if (!failure && !to.matched.some((record) => record.meta?.settingsOverlay)) {
+    settingsBackgroundPath.value = null
+  }
+  if (!from.matched.length) return
+  document.querySelectorAll('[data-public-seo]').forEach((element) => element.remove())
+  const indexable =
+    isPublicVisitor() &&
+    (to.path === '/' || ['Discussions', 'SpaceDiscussions', 'Discussion'].includes(String(to.name)))
+  const appendHead = <K extends 'meta' | 'link'>(
+    tag: K,
+    props: Partial<HTMLElementTagNameMap[K]>,
+  ) => {
+    const el = Object.assign(document.createElement(tag), props)
+    el.setAttribute('data-public-seo', '')
+    document.head.append(el)
+  }
+  appendHead('meta', { name: 'robots', content: indexable ? 'index, follow' : 'noindex, follow' })
+  if (indexable) {
+    const path = router.resolve({
+      ...to,
+      query: to.query.page ? { page: to.query.page } : {},
+      hash: '',
+    }).href
+    appendHead('link', { rel: 'canonical', href: new URL(path, window.location.origin).href })
+  }
 })
 
 export default router
@@ -993,6 +1060,9 @@ export function prefetchPages() {
 
 async function ensureCommunityDataLoaded() {
   await Promise.all([waitForResource(communities), waitForResource(spaces)])
+  if (isAnonymousVisitor()) {
+    await until(() => !communities.hasNextPage || Boolean(communities.error)).toBe(true)
+  }
   // Offline, the home route is picked from the cached lists, so wait for any that are cached.
   // A network error counts as offline too: navigator.onLine can lag after a reload.
   if (isNetworkUnreliable()) {
@@ -1088,7 +1158,7 @@ function redirectCurrentRouteToCommunity(to: RouteLocationNormalized, communityI
 async function getCanonicalContentRoute(
   to: RouteLocationNormalized,
   from: RouteLocationNormalized,
-): Promise<RouteLocationRaw | undefined> {
+): Promise<RouteLocationRaw | false | undefined> {
   const descriptor = getContentRouteDescriptor(to)
   if (!descriptor) return
 
@@ -1198,7 +1268,7 @@ async function getProjectContentDoc(doctype: ContentRouteDescriptor['doctype'], 
 
 async function fetchProjectContentDoc(doctype: ContentRouteDescriptor['doctype'], name: string) {
   try {
-    return await call<ProjectContentDoc>('frappe.client.get', { doctype, name })
+    return await fetchDoc<ProjectContentDoc>(doctype, name)
   } catch (error) {
     if (isNetworkError(error)) return undefined
     return null
@@ -1223,5 +1293,5 @@ function isCurrentContentRoute(
 
 async function findSpace(spaceId: string): Promise<Space | null> {
   await ensureCommunityDataLoaded()
-  return getSpace(spaceId)
+  return getSpace(spaceId) ?? (await fetchSpace(spaceId))
 }

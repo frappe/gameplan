@@ -1,0 +1,8 @@
+<title>{{ (seo.title if seo else "Gameplan") | e }}</title>
+<meta name="robots" content="{{ 'index, follow' if seo else 'noindex, follow' }}" data-public-seo />
+{% if seo %}
+<link rel="canonical" href="{{ seo.url | e }}" data-public-seo />
+<meta name="description" content="{{ seo.description | e }}" data-public-seo />
+{% for k, v in [("og:title", seo.title), ("og:description", seo.description), ("og:url", seo.url), ("og:type", "article" if seo.discussion else "website")] %}<meta property="{{ k }}" content="{{ v | e }}" data-public-seo />
+{% endfor %}{% if seo.image_url %}{% for attr, k, v in [("property", "og:image", seo.image_url), ("property", "og:image:width", "1200"), ("property", "og:image:height", "630"), ("property", "og:image:alt", seo.title), ("name", "twitter:card", "summary_large_image"), ("name", "twitter:title", seo.title), ("name", "twitter:description", seo.description), ("name", "twitter:image", seo.image_url), ("name", "twitter:image:alt", seo.title)] %}<meta {{ attr }}="{{ k }}" content="{{ v | e }}" data-public-seo />
+{% endfor %}{% endif %}{% endif %}

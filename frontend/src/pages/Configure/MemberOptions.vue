@@ -59,7 +59,7 @@ function removeMember() {
 
   dialog.confirm({
     title: 'Remove member',
-    message: `${user.value.full_name} will lose access to private spaces and discussions in this community.`,
+    message: `${user.value.full_name} will lose access to Members only Spaces in this Community.`,
     confirmLabel: 'Remove',
     onConfirm: async () => {
       await teams.runDocMethod.submit({

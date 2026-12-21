@@ -1,0 +1,42 @@
+name: Frontend Unit Tests
+
+# Node's built-in test runner over frontend/tests. The tests import only Node
+# built-ins, so this job needs no install step, bench or database, and finishes in
+# seconds. It replaces the step that used to run them inside the Cypress job.
+on:
+  pull_request:
+    paths:
+      - "frontend/**"
+      - "gameplan/www/gameplan-sw.js"
+      - ".github/workflows/frontend-unit-tests.yml"
+  push:
+    branches: [develop]
+    paths:
+      - "frontend/**"
+      - "gameplan/www/gameplan-sw.js"
+      - ".github/workflows/frontend-unit-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: frontend-unit-tests-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Frontend Unit Tests (node --test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Clone
+        uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: Run tests
+        run: node --test frontend/tests/*.test.mjs

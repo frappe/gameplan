@@ -6,8 +6,9 @@
 test_permission_matrix.py walks saved content that lives in a space. Two things
 fall outside that shape and are covered here:
 
-- **Personal content** (a page with no space) is owner-only, and never inherits
-  anything from a community.
+- **Personal content** (a page or task with no space) is owner-only, and never
+  inherits anything from a community. A comment someone else wrote on a personal
+  task can be read and reacted to by the task's owner, but not deleted.
 - **Unsaved content**, which is the surface the create-time gate runs against:
   the per-doctype `has_permission` hooks are called with a doc that has no name
   yet, so they must resolve the space from the in-memory field alone.
@@ -24,18 +25,23 @@ from gameplan.gameplan.doctype.gp_task.gp_task import has_permission as task_has
 from gameplan.permissions import users_who_can_view_content
 from gameplan.tests.base import GameplanTestCase
 from gameplan.tests.fixtures import (
+	create_comment,
 	create_community,
 	create_discussion,
 	create_page,
 	create_space,
+	create_task,
 	grant_guest_access,
 )
+from gameplan.visibility import VISIBILITY_MEMBER_ACCESS
 
 
 class TestPersonalContent(GameplanTestCase):
 	def test_private_page_is_owner_only_and_space_page_inherits_space(self):
 		community = create_community("Page Permission Community", members=[self.member, self.second_member])
-		private_space = create_space("Page Private Space", community, is_private=1, members=[self.member])
+		private_space = create_space(
+			"Page Private Space", community, visibility=VISIBILITY_MEMBER_ACCESS, members=[self.member]
+		)
 		private_page = create_page("Private Page", owner=self.member)
 		space_page = create_page("Space Page", private_space, owner=self.member)
 
@@ -58,6 +64,73 @@ class TestPersonalContent(GameplanTestCase):
 			with self.subTest(action=action):
 				self.assert_allowed(page, action, self.admin)
 				self.assert_not_allowed(page, action, self.second_member)
+
+	def test_page_edits_are_checked_when_the_page_is_saved(self):
+		community = create_community("Page Edit Community", members=[self.member, self.second_member])
+		space = create_space(
+			"Page Edit Space",
+			community,
+			visibility=VISIBILITY_MEMBER_ACCESS,
+			members=[self.member, self.second_member],
+		)
+		grant_guest_access(self.guest, space)
+		with self.as_user(self.member):
+			private_page = frappe.get_doc(doctype="GP Page", title="Notes", content="<p>Mine</p>").insert()
+		with self.as_user(self.second_member):
+			space_page = frappe.get_doc(
+				doctype="GP Page", title="Handbook", project=space.name, content="<p>Shared</p>"
+			).insert()
+		self.assertIsNone(private_page.project)
+		self.assertEqual(private_page.owner, self.member.name)
+		self.assertEqual(str(space_page.project), str(space.name))
+
+		for page, user, allowed in (
+			(private_page, self.member, True),
+			(private_page, self.admin, True),
+			(private_page, self.second_member, False),
+			(space_page, self.member, True),
+			(space_page, self.guest, False),
+		):
+			content = f"<p>Edited by {user.name}</p>"
+			with self.subTest(page=page.title, user=user.name), self.as_user(user):
+				doc = frappe.get_doc("GP Page", page.name)
+				doc.content = content
+				if allowed:
+					doc.save()
+				else:
+					with self.assertRaises(frappe.PermissionError):
+						doc.save()
+			stored = frappe.db.get_value("GP Page", page.name, "content")
+			self.assertEqual(stored == content, allowed)
+
+	def test_the_owner_of_a_personal_task_may_react_to_but_not_delete_a_comment_on_it(self):
+		task = create_task("Personal task with a comment", owner=self.member)
+		comment = create_comment(task, content="Written by the admin", owner=self.admin)
+
+		self.assert_allowed(comment, "read", self.member)
+		# `write` is what react() checks.
+		self.assert_allowed(comment, "write", self.member)
+		self.assert_not_allowed(comment, "delete", self.member)
+		for action in ("read", "write"):
+			self.assert_not_allowed(comment, action, self.second_member)
+
+	def test_the_evaluated_permission_dict_survives_the_content_hooks(self):
+		"""frappe.permissions.get_doc_permissions calls each hook with ptype=None.
+
+		It is reachable over HTTP (frappe.client.get_doc_permissions, and desk form load),
+		and a falsy answer there collapses the whole dict to `{None: 0}`: the document
+		reads as having no permissions at all.
+		"""
+		community = create_community("Permission Dict Community", members=[self.member])
+		discussion = create_discussion(
+			"Permission dict", create_space("Dict Space", community), owner=self.member
+		)
+
+		for doc in (discussion, create_page("Permission dict page", owner=self.member)):
+			with self.subTest(doctype=doc.doctype):
+				permissions = frappe.permissions.get_doc_permissions(doc, user=self.member.name)
+				self.assertTrue(permissions.get("read"))
+				self.assertTrue(permissions.get("write"))
 
 
 class TestContentAudience(GameplanTestCase):

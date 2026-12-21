@@ -1,9 +1,16 @@
 name: Server Tests
 
-# Nightly, not per PR: a full run takes about 15 minutes, and running it on every
-# PR and push filled the shared Actions queue. One run at a time: a new run waits
-# for the running one, and only the newest waiting run is kept.
+# The one backend suite that runs on pull requests, and only when backend or test
+# code changes. The SQLite and Frappe v16 variants run nightly instead, so a PR
+# starts one bench, not three. A new push to a PR cancels that PR's running job;
+# nightly and manual runs queue behind each other instead.
 on:
+  pull_request:
+    paths:
+      - "gameplan/**"
+      - "pyproject.toml"
+      - ".github/workflows/server-tests.yml"
+      - ".github/helper/**"
   schedule:
     - cron: "30 2 * * *"
   workflow_dispatch:
@@ -12,8 +19,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: server-tests
-  cancel-in-progress: false
+  group: server-tests-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # frappe develop turns a permission error on an integer document ID into an
 # AttributeError (frappe/__init__.py has_permission), which fails 8 tests. The fix

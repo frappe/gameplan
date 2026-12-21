@@ -56,7 +56,9 @@ export function revalidateOnReconnect<T extends Revalidatable>(resource: T): T {
  *   server answers with, so a lost permission still clears the cached copy;
  * - `cacheLoaded`, resolving to the cached copy (or null) once the cache has been read;
  * - revalidation on reconnect, except for `immediate: false` resources: those are actions or
- *   on-demand calls, and replaying one could repeat a write.
+ *   on-demand calls, and replaying one could repeat a write. A list that starts past its
+ *   first row is skipped too: useList appends what a later page fetches, so a reload would
+ *   show that page twice.
  */
 function offlineAware<F extends (options: any) => any>(
   use: F,
@@ -69,7 +71,7 @@ function offlineAware<F extends (options: any) => any>(
         .then((stored) => (typeof stored === 'string' ? JSON.parse(stored) : null))
         .catch(() => null)
     }
-    return options.immediate === false ? resource : revalidateOnReconnect(resource)
+    return options.immediate === false || options.start ? resource : revalidateOnReconnect(resource)
   }) as F
 }
 

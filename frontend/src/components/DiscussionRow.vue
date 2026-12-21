@@ -30,13 +30,17 @@
           </Tooltip>
           <!-- One run of text, so a long author or space name pushes the post out of view
                and the line ends in a single ellipsis, not a stub of the post's first letter. -->
-          <p class="min-w-0 truncate">
+          <!-- A visitor on the public site browses one mixed list, so on a phone the
+               space leads, where truncation cannot cut it off. -->
+          <p v-if="showSpaceName && placeFirst" class="min-w-0 truncate">
+            <span>{{ placeLabel }}</span>
+            <span aria-hidden="true">&nbsp;·&nbsp;</span>
+            <span>{{ $user(post.by).full_name.trim() }}</span>
+            <span>:&nbsp;{{ post.content }}</span>
+          </p>
+          <p v-else class="min-w-0 truncate">
             <span>{{ $user(post.by).full_name.trim() }}</span>
             <span v-if="showSpaceName">&nbsp;in {{ placeLabel }}</span>
-            <span
-              v-if="showSpaceName && isSpacePrivate(discussion.project)"
-              class="lucide-lock ms-0.5 inline-block h-3 w-3 align-[-1px] text-ink-gray-6"
-            />
             <span>:&nbsp;{{ post.content }}</span>
           </p>
         </div>
@@ -109,9 +113,11 @@ import { ListRow, ListCell } from 'frappe-ui/list'
 import UserAvatarWithHover from './UserAvatarWithHover.vue'
 import PushPin from './icons/PushPin.vue'
 import { getCommunity } from '@/data/communities'
-import { getSpace, useSpace } from '@/data/spaces'
+import { getSpace } from '@/data/spaces'
 import { Discussion } from '@/data/discussions'
 import { fullTimestamp, relativeTimestamp } from '@/utils'
+import { isPublicVisitor } from '@/utils/publicAccess'
+import { useIsMobile } from '@/utils/useIsMobile'
 
 const props = defineProps<{
   discussion: Discussion
@@ -130,7 +136,7 @@ const emit = defineEmits<{ remove: [] }>()
 
 const placeLabel = computed(() => {
   if (!props.showCommunityName) return props.discussion.project_title
-  const communityId = getSpace(props.discussion.project)?.team
+  const communityId = getSpace(props.discussion.project)?.team ?? props.discussion.team
   const communityTitle = communityId ? getCommunity(communityId)?.title : undefined
   return [communityTitle, props.discussion.project_title].filter(Boolean).join(' / ')
 })
@@ -139,7 +145,7 @@ const linkTo = computed(() => {
   return {
     name: 'Discussion',
     params: {
-      communityId: getSpace(props.discussion.project)?.team,
+      communityId: getSpace(props.discussion.project)?.team ?? props.discussion.team,
       spaceId: props.discussion.project,
       postId: props.discussion.name,
       slug: props.discussion.slug,
@@ -176,7 +182,6 @@ const timestamp = computed(() => {
   return { at, tooltip: props.showCreatedAt ? `Started ${date}` : date }
 })
 
-function isSpacePrivate(spaceId: string) {
-  return useSpace(spaceId).value?.is_private
-}
+const isMobile = useIsMobile()
+const placeFirst = computed(() => isPublicVisitor() && isMobile.value)
 </script>

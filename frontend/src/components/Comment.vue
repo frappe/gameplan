@@ -120,13 +120,7 @@
 import { ref, computed, defineAsyncComponent } from 'vue'
 import { Dropdown, Tooltip } from 'frappe-ui'
 import { useDoctype, useList } from 'frappe-ui'
-import {
-  copyToClipboard,
-  errorText,
-  fullTimestamp,
-  hasPendingUpload,
-  postTimestamp,
-} from '@/utils'
+import { copyToClipboard, errorText, fullTimestamp, hasPendingUpload, postTimestamp } from '@/utils'
 import UserProfileLink from './UserProfileLink.vue'
 import CommentEditor from './editor/CommentEditor.vue'
 import Reactions from './Reactions.vue'
@@ -144,6 +138,7 @@ import type { Space } from '@/data/spaces'
 import { canDeleteContent, canEditContent } from '@/utils/permissions'
 import { postedPollInContent } from '@/components/PollBlock/poll-draft'
 import { captureError } from '@/utils/errorReporting'
+import { isAnonymousVisitor } from '@/utils/publicAccess'
 import { confirmDelete } from '@/utils/confirmDelete'
 
 interface Props {
@@ -243,11 +238,13 @@ const saveComment = async (content: string) => {
   updateError.value = null
 
   try {
-    await props.comments.setValue.submit({
-      name: props.comment.name,
-      content,
-    })
-    await draft.commit()
+    await draft.commit((draftField) =>
+      props.comments.setValue.submit({
+        name: props.comment.name,
+        content,
+        ...draftField,
+      }),
+    )
     isEditing.value = false
     tags.reload()
   } catch (error) {
@@ -293,7 +290,8 @@ const dropdownOptions = computed(() => [
     label: 'Revisions',
     icon: 'lucide-rotate-ccw',
     onClick: () => (showRevisionsDialog.value = true),
-    condition: () => Boolean(props.comment.edited_at),
+    condition: () =>
+      !props.readOnlyMode && !isAnonymousVisitor() && Boolean(props.comment.edited_at),
   },
   {
     label: 'Copy link',
@@ -304,7 +302,10 @@ const dropdownOptions = computed(() => [
     label: isBookmarked.value ? 'Remove bookmark' : 'Bookmark',
     icon: isBookmarked.value ? 'lucide-bookmark-minus' : 'lucide-bookmark',
     onClick: () => runBookmark(isBookmarked.value ? 'remove_bookmark' : 'add_bookmark'),
-    condition: () => Boolean(props.bookmarks) && (isBookmarked.value || !props.comment.deleted_at),
+    condition: () =>
+      !isAnonymousVisitor() &&
+      Boolean(props.bookmarks) &&
+      (isBookmarked.value || !props.comment.deleted_at),
   },
   {
     label: 'Accept as answer',

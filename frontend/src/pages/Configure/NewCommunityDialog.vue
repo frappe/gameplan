@@ -11,11 +11,15 @@
         autofocus
         @keydown.enter.prevent="submit"
       />
-      <FormControl
-        v-model="isPrivate"
-        type="checkbox"
-        label="Keep it private &mdash; Only visible to members"
-      />
+      <RadioGroup v-model="visibility" label="Who can read" padded>
+        <Radio
+          v-for="option in visibilityOptions"
+          :key="option.value"
+          :value="option.value"
+          :label="option.label"
+          :description="option.description"
+        />
+      </RadioGroup>
       <ErrorMessage :message="communities.insert.error" />
     </div>
 
@@ -28,7 +32,7 @@
           :loading="communities.insert.loading"
           @click="submit"
         >
-          Create
+          Create Community
         </Button>
       </div>
     </template>
@@ -37,23 +41,30 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Button, Dialog, ErrorMessage, FormControl, TextInput } from 'frappe-ui'
+import { Button, Dialog, ErrorMessage, Radio, RadioGroup, TextInput } from 'frappe-ui'
 import { communities } from '@/data/communities'
 import type { GPTeam } from '@/types/doctypes'
+import { isGameplanAdmin } from '@/data/users'
+import {
+  creatableVisibilityOptions,
+  type CommunityVisibility,
+  VISIBILITY_GENERAL,
+} from '@/utils/visibility'
 
 const show = defineModel<boolean>()
 const emit = defineEmits<{
   (event: 'created', communityId: string): void
 }>()
 const title = ref('')
-const isPrivate = ref(false)
+const visibility = ref<CommunityVisibility>(VISIBILITY_GENERAL)
+const visibilityOptions = computed(() => creatableVisibilityOptions('GP Team', isGameplanAdmin()))
 
 const canSubmit = computed(() => Boolean(title.value.trim()) && !communities.insert.loading)
 
 watch(show, (value) => {
   if (!value) return
   title.value = ''
-  isPrivate.value = false
+  visibility.value = VISIBILITY_GENERAL
 })
 
 async function submit() {
@@ -62,7 +73,7 @@ async function submit() {
 
   const community = (await communities.insert.submit({
     title: nextTitle,
-    is_private: isPrivate.value ? 1 : 0,
+    visibility: visibility.value,
   })) as unknown as GPTeam | undefined
 
   await communities.reload()

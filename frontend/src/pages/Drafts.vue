@@ -134,7 +134,7 @@
                     <div v-if="draft.space_title" class="inline-flex shrink-0 items-center">
                       <span>{{ placeLabel(draft) }}</span>
                       <span
-                        v-if="draft.is_private"
+                        v-if="isMemberAccess(draft.visibility)"
                         class="lucide-lock h-3 w-3 text-ink-gray-6 ms-0.5"
                       />
                       <span>:&nbsp;</span>
@@ -191,6 +191,7 @@ import { drafts, listLocalDrafts, type DraftRow } from '@/data/drafts'
 import { broadcastDraftChange, deleteDraftRecord, onDraftChange } from '@/data/draftStore'
 import { whenOnline, refuseOffline } from '@/data/online'
 import { captureError } from '@/utils/errorReporting'
+import { isMemberAccess } from '@/utils/visibility'
 
 interface DeleteDraftsResponse {
   deleted: string[]

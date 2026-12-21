@@ -1,6 +1,6 @@
 import frappe
 
-__version__ = "0.1.59"
+__version__ = "0.1.66"
 
 
 def is_guest(user=None):
@@ -13,6 +13,16 @@ def is_guest(user=None):
 	if "Gameplan Member" in roles or "Gameplan Admin" in roles:
 		return False
 	return "Gameplan Guest" in roles
+
+
+def is_anonymous(user=None):
+	"""Return True if nobody is signed in.
+
+	Not the same question as is_guest(). A Gameplan Guest is a signed-in outside
+	collaborator who holds the Gameplan Guest role. Someone who is not signed in holds no
+	Gameplan role at all, so is_guest() returns False for them.
+	"""
+	return (user or frappe.session.user) == "Guest"
 
 
 def is_admin(user=None):

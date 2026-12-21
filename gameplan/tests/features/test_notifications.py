@@ -15,12 +15,14 @@ first one:
 
 So a plain reply does NOT create a notification; it lands in the reply author's
 co-members' unread records instead (see
-`test_plain_reply_reaches_the_owner_through_unread_records_not_the_bell`). The email
+`test_plain_replies_reach_the_owner_through_unread_records_not_the_bell`). The email
 digest mirrors the same split: `get_unread_notifications` vs `get_unread_discussions`.
 """
 
+from unittest.mock import patch
+
 import frappe
-from frappe.utils import cint, get_fullname
+from frappe.utils import get_fullname
 
 from gameplan.api import mark_all_notifications_as_read, unread_notifications
 from gameplan.gameplan.doctype.gp_notification.gp_notification import GPNotification
@@ -35,6 +37,13 @@ from gameplan.tests.fixtures import (
 	create_space,
 	grant_guest_access,
 )
+from gameplan.visibility import (
+	VISIBILITY_GENERAL,
+	VISIBILITY_MEMBER_ACCESS,
+)
+
+THUMBS_UP = "👍"
+HEART = "💖"
 
 
 def mention_html(user, label="Someone", body="Hey"):
@@ -55,6 +64,14 @@ def _make_notification(to_user, **kwargs):
 	)
 
 
+def add(emoji):
+	return [{"emoji": emoji, "operation": "add"}]
+
+
+def remove(emoji):
+	return [{"emoji": emoji, "operation": "remove"}]
+
+
 class NotificationTestCase(GameplanTestCase):
 	"""Personas plus a community/space both members can reach.
 
@@ -70,9 +87,10 @@ class NotificationTestCase(GameplanTestCase):
 		self.notifications_before = set(frappe.get_all("GP Notification", pluck="name"))
 		self.community = create_community("Acme", members=[self.member, self.second_member])
 		self.space = create_space("Engineering", self.community)
+		self.discussion = create_discussion("Welcome thread", self.space, owner=self.member)
 
 	def notifications_for(self, user, **filters):
-		"""The GP Notification rows this test created for `user`."""
+		"""The GP Notification rows this test created for `user`, oldest first."""
 		rows = frappe.get_all(
 			"GP Notification",
 			filters={"to_user": _name(user), **filters},
@@ -88,6 +106,7 @@ class NotificationTestCase(GameplanTestCase):
 				"task",
 				"read",
 			],
+			order_by="name asc",
 		)
 		return [row for row in rows if row.name not in self.notifications_before]
 
@@ -96,149 +115,138 @@ class NotificationTestCase(GameplanTestCase):
 		with self.as_user(user):
 			return unread_notifications()
 
+	def clear_bell(self, user):
+		with self.as_user(user):
+			mark_all_notifications_as_read()
+
+	def react(self, doc, user, operations):
+		with self.as_user(user):
+			frappe.get_doc(doc.doctype, doc.name).react(operations=operations)
+
 
 class TestMentionNotifications(NotificationTestCase):
-	def test_mention_in_a_discussion_notifies_the_mentioned_user(self):
+	def test_a_mention_notifies_the_mentioned_user_once(self):
 		with self.as_user(self.member):
 			discussion = create_discussion(
 				"Mention thread", self.space, content=mention_html(self.second_member, "Second Member")
 			)
-
-		rows = self.notifications_for(self.second_member)
-		self.assertEqual(len(rows), 1)
-		self.assertEqual(rows[0].type, "Mention")
-		self.assertEqual(rows[0].from_user, self.member.name)
-		self.assertEqual(str(rows[0].discussion), str(discussion.name))
-		self.assertEqual(rows[0].read, 0)
-		self.assertIn("mentioned you", rows[0].message)
-
-	def test_mention_in_a_comment_notifies_the_mentioned_user_and_links_the_discussion(self):
-		discussion = create_discussion("Plain thread", self.space, owner=self.member)
-		with self.as_user(self.member):
-			comment = create_comment(discussion, content=mention_html(self.second_member, "Second Member"))
-
-		rows = self.notifications_for(self.second_member)
-		self.assertEqual(len(rows), 1)
-		self.assertEqual(str(rows[0].comment), str(comment.name))
-		# The discussion link is what makes the bell row navigable (Notifications.vue).
-		self.assertEqual(str(rows[0].discussion), str(discussion.name))
-
-	def test_mentioning_yourself_creates_no_notification(self):
-		with self.as_user(self.member):
-			create_discussion("Self mention", self.space, content=mention_html(self.member, "Member"))
-
-		self.assertEqual(self.notifications_for(self.member), [])
-
-	def test_editing_a_post_does_not_duplicate_an_existing_mention(self):
-		with self.as_user(self.member):
-			discussion = create_discussion(
-				"Mention thread", self.space, content=mention_html(self.second_member, "Second Member")
-			)
+			# Editing a post does not duplicate an existing mention.
 			discussion.content = mention_html(self.second_member, "Second Member", body="Hey, edited")
 			discussion.save()
 
-		self.assertEqual(len(self.notifications_for(self.second_member)), 1)
+		[row] = self.notifications_for(self.second_member)
+		self.assertEqual(row.type, "Mention")
+		self.assertEqual(row.from_user, self.member.name)
+		self.assertEqual(str(row.discussion), str(discussion.name))
+		self.assertEqual(row.read, 0)
+		self.assertIn("mentioned you", row.message)
 
-	def test_everyone_mention_notifies_the_other_members_but_not_the_author(self):
-		with self.as_user(self.member):
-			create_discussion("Everyone thread", self.space, content=mention_html("_everyone_", "Everyone"))
+		# A mention in a reply links the comment and its discussion; the discussion link is
+		# what makes the bell row navigable (Notifications.vue).
+		with self.as_user(self.second_member):
+			comment = create_comment(self.discussion, content=mention_html(self.member, "Member"))
+		[row] = self.notifications_for(self.member)
+		self.assertEqual(row.from_user, self.second_member.name)
+		self.assertEqual(str(row.comment), str(comment.name))
+		self.assertEqual(str(row.discussion), str(self.discussion.name))
 
-		rows = self.notifications_for(self.second_member)
-		self.assertEqual(len(rows), 1)
-		self.assertIn("mentioned everyone", rows[0].message)
-		self.assertEqual(self.notifications_for(self.member), [])
+		# Mentioning yourself creates no notification.
+		with self.as_user(self.outsider):
+			create_discussion("Self mention", self.space, content=mention_html(self.outsider, "Outsider"))
+		self.assertEqual(self.notifications_for(self.outsider), [])
 
-	def test_everyone_mention_skips_users_who_cannot_see_the_space(self):
+	def test_everyone_mentions_reach_only_the_people_who_can_see_the_space(self):
 		"""An @everyone in a private space must not reach the whole site.
 
 		The notification row carries the discussion, and the bell list joins its title,
-		so notifying a user who cannot open the space both leaks the title and hands
-		them a dead link.
-		"""
-		private_space = create_space(
-			"Secret Plans", self.community, is_private=1, members=[self.member, self.second_member]
-		)
-		with self.as_user(self.member):
-			create_discussion(
-				"Everyone thread", private_space, content=mention_html("_everyone_", "Everyone")
-			)
-
-		self.assertEqual(len(self.notifications_for(self.second_member)), 1)
-		self.assertEqual(self.notifications_for(self.outsider), [])
-
-	def test_everyone_mention_in_a_private_community_reaches_only_that_community(self):
-		"""A private COMMUNITY confines @everyone even when the space itself is public.
-
-		`is_private` on the space is only half the rule: a public space inside a private
-		community is still invisible to non-members (can_view_space falls through to
-		can_view_community), so the batched audience resolver has to apply the community
-		check too. Everything else here exercises a private space, which short-circuits
-		before that branch is ever reached.
+		so notifying a user who cannot open the space both leaks the title and hands them
+		a dead link. A private COMMUNITY confines @everyone even when the space itself is
+		public: a General space inside a Member Access community is still invisible to
+		non-members (can_view_space falls through to can_view_community), so the batched
+		audience resolver has to apply the community check too.
 		"""
 		private_community = create_community(
-			"Black Ops", is_private=1, members=[self.member, self.second_member]
+			"Black Ops", visibility=VISIBILITY_MEMBER_ACCESS, members=[self.member, self.second_member]
 		)
-		space = create_space("Recon", private_community)
-		self.assertEqual(cint(space.is_private), 0, "the space must stay public — the community is the gate")
+		spaces = {
+			"general space": self.space,
+			"private space": create_space(
+				"Secret Plans",
+				self.community,
+				visibility=VISIBILITY_MEMBER_ACCESS,
+				members=[self.member, self.second_member],
+			),
+			"general space in a private community": create_space("Recon", private_community),
+		}
+		self.assertEqual(
+			spaces["general space in a private community"].visibility,
+			VISIBILITY_GENERAL,
+			"the space must stay General — the community is the gate",
+		)
 
-		with self.as_user(self.member):
-			create_discussion("Everyone thread", space, content=mention_html("_everyone_", "Everyone"))
+		for label, space in spaces.items():
+			with self.subTest(label):
+				self.notifications_before = set(frappe.get_all("GP Notification", pluck="name"))
+				with self.as_user(self.member):
+					create_discussion(
+						"Everyone thread", space, content=mention_html("_everyone_", "Everyone")
+					)
 
-		rows = self.notifications_for(self.second_member)
-		self.assertEqual(len(rows), 1)
-		self.assertIn("mentioned everyone", rows[0].message)
-		self.assertEqual(self.notifications_for(self.outsider), [])
+				[row] = self.notifications_for(self.second_member)
+				self.assertIn("mentioned everyone", row.message)
+				self.assertEqual(self.notifications_for(self.member), [])
+				outsider_rows = self.notifications_for(self.outsider)
+				if label == "general space":
+					self.assertEqual(len(outsider_rows), 1)
+				else:
+					self.assertEqual(outsider_rows, [])
 
-	def test_mentioning_a_user_who_cannot_see_the_space_creates_no_notification(self):
+	def test_mentions_respect_who_can_see_the_post(self):
 		"""The mention autocomplete offers every active user, not just space members."""
-		private_space = create_space("Secret Plans", self.community, is_private=1, members=[self.member])
-		with self.as_user(self.member):
-			create_discussion("Secret thread", private_space, content=mention_html(self.outsider, "Outsider"))
-
-		self.assertEqual(self.notifications_for(self.outsider), [])
-
-	def test_mentioning_a_granted_guest_notifies_them(self):
-		private_space = create_space("Guest Plans", self.community, is_private=1, members=[self.member])
+		private_space = create_space(
+			"Secret Plans", self.community, visibility=VISIBILITY_MEMBER_ACCESS, members=[self.member]
+		)
 		grant_guest_access(self.guest, private_space)
 		with self.as_user(self.member):
 			discussion = create_discussion(
-				"Guest thread",
+				"Secret thread",
 				private_space,
-				content=mention_html(self.guest, "Guest"),
+				content=mention_html(self.outsider, "Outsider") + mention_html(self.guest, "Guest"),
 			)
-
-		rows = self.notifications_for(self.guest)
-		self.assertEqual(len(rows), 1)
-		self.assertEqual(str(rows[0].discussion), str(discussion.name))
-
-	def test_mentioning_someone_on_a_personal_task_does_not_leak_it(self):
-		with self.as_user(self.member):
+			# Mentioning someone on a personal task does not leak it.
 			frappe.get_doc(
 				doctype="GP Task",
 				title="Private task",
 				description=mention_html(self.second_member, "Second Member"),
 			).insert()
 
+		self.assertEqual(self.notifications_for(self.outsider), [])
 		self.assertEqual(self.notifications_for(self.second_member), [])
+		[row] = self.notifications_for(self.guest)
+		self.assertEqual(str(row.discussion), str(discussion.name))
 
-	def test_rich_quote_notifies_the_quoted_author(self):
-		discussion = create_discussion("Plain thread", self.space, owner=self.second_member)
+	def test_a_rich_quote_notifies_the_quoted_author(self):
+		with self.as_user(self.second_member):
+			create_comment(self.discussion, content=quote_html(self.member))
+		[row] = self.notifications_for(self.member)
+		self.assertEqual(row.type, "Rich Quote")
+		self.assertIn("quoted you", row.message)
+
+		# A mentioned quoted author is notified only once, as a mention.
 		with self.as_user(self.member):
-			create_comment(discussion, content=quote_html(self.second_member))
+			create_comment(
+				self.discussion,
+				content=quote_html(self.second_member) + mention_html(self.second_member, "Second Member"),
+			)
+		[row] = self.notifications_for(self.second_member)
+		self.assertEqual(row.type, "Mention")
 
-		rows = self.notifications_for(self.second_member)
-		self.assertEqual(len(rows), 1)
-		self.assertEqual(rows[0].type, "Rich Quote")
-		self.assertIn("quoted you", rows[0].message)
+		# Quoting yourself creates no notification.
+		with self.as_user(self.outsider):
+			create_comment(self.discussion, content=quote_html(self.outsider))
+		self.assertEqual(self.notifications_for(self.outsider), [])
 
-	def test_quoting_yourself_creates_no_notification(self):
-		discussion = create_discussion("Plain thread", self.space, owner=self.member)
-		with self.as_user(self.member):
-			create_comment(discussion, content=quote_html(self.member))
-
-		self.assertEqual(self.notifications_for(self.member), [])
-
-	def test_a_mention_of_a_deleted_user_does_not_block_the_post(self):
+	def test_a_mention_or_quote_of_a_deleted_user_does_not_block_the_post(self):
 		"""A mention outlives the account it names, and GP Notification.to_user is a Link.
 
 		Publishing a draft written before the mentioned user was deleted used to fail with
@@ -248,99 +256,13 @@ class TestMentionNotifications(NotificationTestCase):
 			discussion = create_discussion(
 				"Ghost mention", self.space, content=mention_html("ghost@example.com", "Ghost")
 			)
+			comment = create_comment(self.discussion, content=quote_html("ghost@example.com"))
 
 		self.assertTrue(frappe.db.exists("GP Discussion", discussion.name))
-		self.assertEqual(self.notifications_for("ghost@example.com"), [])
-
-	def test_a_rich_quote_of_a_deleted_author_does_not_block_the_post(self):
-		discussion = create_discussion("Plain thread", self.space, owner=self.member)
-		with self.as_user(self.member):
-			comment = create_comment(discussion, content=quote_html("ghost@example.com"))
-
 		self.assertTrue(frappe.db.exists("GP Comment", comment.name))
 		self.assertEqual(self.notifications_for("ghost@example.com"), [])
 
-	def test_a_mentioned_quoted_author_is_notified_only_once(self):
-		discussion = create_discussion("Plain thread", self.space, owner=self.second_member)
-		content = quote_html(self.second_member) + mention_html(self.second_member, "Second Member")
-		with self.as_user(self.member):
-			create_comment(discussion, content=content)
-
-		rows = self.notifications_for(self.second_member)
-		self.assertEqual(len(rows), 1)
-		self.assertEqual(rows[0].type, "Mention")
-
-
-class TestEveryoneMentionQueryCount(NotificationTestCase):
-	"""Resolving an @everyone audience must cost a fixed number of queries.
-
-	Asking `can_view_content` once per user costs 2-3 queries each, so an @everyone on
-	a 500-member site put ~1,500 synchronous queries inline in the request that created
-	the discussion. `gameplan.permissions.users_who_can_view_content` replaced that with
-	a handful of set-based reads; without a guard the per-user form can quietly come
-	back — it is the obvious way to write this and nothing else fails when it does.
-
-	Only the audience *resolution* is pinned. Writing the notification rows is
-	genuinely one insert per recipient and is supposed to scale.
-	"""
-
-	# The six reads users_who_can_view_content needs, whatever the member list holds:
-	# the active-user roster, GP Project (name/team/is_private), the GP Project and
-	# GP Team membership rows, GP Guest Access, and GP Team.is_private.
-	AUDIENCE_QUERY_BUDGET = 6
-
-	def test_everyone_audience_query_count_does_not_grow_with_the_member_list(self):
-		discussion = create_discussion("Everyone thread", self.space, owner=self.member)
-		doc = frappe.get_doc("GP Discussion", discussion.name)
-
-		# Resolve once before every measurement: the first call to see a newly created
-		# user pays for frappe's own per-user role cache (frappe.get_roles, ~8 queries
-		# each) and for any cold doctype meta. Neither is Gameplan's fan-out, and
-		# counting them would measure frappe's cache, not this resolver.
-		doc._everyone_audience()
-		with self.assertQueryCount(self.AUDIENCE_QUERY_BUDGET):
-			small_audience = doc._everyone_audience()
-
-		extra_members = [
-			create_member(f"everyone_scale_{index}@example.com", f"Scale {index}") for index in range(20)
-		]
-		community = frappe.get_doc("GP Team", self.community.name)
-		for user in extra_members:
-			community.append("members", {"user": user.name})
-		community.save(ignore_permissions=True)
-
-		doc._everyone_audience()
-		with self.assertQueryCount(self.AUDIENCE_QUERY_BUDGET):
-			large_audience = doc._everyone_audience()
-
-		# The resolver really did answer for 20 more people at the same query cost —
-		# otherwise a budget this size could be met by simply returning nothing.
-		self.assertEqual(len(large_audience), len(small_audience) + len(extra_members))
-
-
-class TestReplyNotifications(NotificationTestCase):
-	def setUp(self):
-		super().setUp()
-		self.discussion = create_discussion("Welcome thread", self.space, owner=self.member)
-
-	def test_reply_mentioning_the_discussion_owner_notifies_them(self):
-		with self.as_user(self.second_member):
-			create_comment(self.discussion, content=mention_html(self.member, "Member"))
-
-		rows = self.notifications_for(self.member)
-		self.assertEqual(len(rows), 1)
-		self.assertEqual(rows[0].from_user, self.second_member.name)
-		self.assertEqual(str(rows[0].discussion), str(self.discussion.name))
-
-	def test_reply_quoting_the_discussion_owner_notifies_them(self):
-		with self.as_user(self.second_member):
-			create_comment(self.discussion, content=quote_html(self.member))
-
-		rows = self.notifications_for(self.member)
-		self.assertEqual(len(rows), 1)
-		self.assertEqual(rows[0].type, "Rich Quote")
-
-	def test_plain_reply_reaches_the_owner_through_unread_records_not_the_bell(self):
+	def test_plain_replies_reach_the_owner_through_unread_records_not_the_bell(self):
 		"""Settled product decision: replies are not bell notifications.
 
 		The bell means someone addressed you specifically. Plain replies instead reach
@@ -359,227 +281,290 @@ class TestReplyNotifications(NotificationTestCase):
 			)
 		)
 
-	def test_owners_own_reply_notifies_nobody(self):
+		# The owner's own reply notifies nobody.
 		with self.as_user(self.member):
 			create_comment(self.discussion, content="<p>Following up on my own post</p>")
-
 		self.assertEqual(self.notifications_for(self.member), [])
 		self.assertEqual(self.notifications_for(self.second_member), [])
 
 
+class TestEveryoneMentionQueryCount(NotificationTestCase):
+	"""Resolving an @everyone audience must cost a fixed number of queries.
+
+	Asking `can_view_content` once per user costs 2-3 queries each, so an @everyone on
+	a 500-member site put ~1,500 synchronous queries inline in the request that created
+	the discussion. `gameplan.permissions.users_who_can_view_content` replaced that with
+	a handful of set-based reads; without a guard the per-user form can quietly come
+	back — it is the obvious way to write this and nothing else fails when it does.
+
+	Only the audience *resolution* is pinned. Writing the notification rows is
+	genuinely one insert per recipient and is supposed to scale.
+	"""
+
+	# Seven reads, including one batch role query, regardless of audience size:
+	# the active-user roster, GP Project (name/team/visibility), the GP Project and
+	# GP Team membership rows, GP Guest Access, GP Team.visibility, and Has Role.
+	AUDIENCE_QUERY_BUDGET = 7
+
+	def test_everyone_audience_query_count_does_not_grow_with_the_member_list(self):
+		discussion = create_discussion("Everyone thread", self.space, owner=self.member)
+		doc = frappe.get_doc("GP Discussion", discussion.name)
+
+		# Warm document metadata before measuring the audience queries.
+		doc._everyone_audience()
+		with patch.object(frappe.db, "sql", wraps=frappe.db.sql) as queries:
+			small_audience = doc._everyone_audience()
+		self.assertEqual(queries.call_count, self.AUDIENCE_QUERY_BUDGET)
+
+		extra_members = [
+			create_member(f"everyone_scale_{index}@example.com", f"Scale {index}") for index in range(20)
+		]
+		community = frappe.get_doc("GP Team", self.community.name)
+		for user in extra_members:
+			community.append("members", {"user": user.name})
+		community.save(ignore_permissions=True)
+
+		doc._everyone_audience()
+		with patch.object(frappe.db, "sql", wraps=frappe.db.sql) as queries:
+			large_audience = doc._everyone_audience()
+		self.assertEqual(queries.call_count, self.AUDIENCE_QUERY_BUDGET)
+
+		# The resolver really did answer for 20 more people at the same query cost —
+		# otherwise a budget this size could be met by simply returning nothing.
+		self.assertEqual(len(large_audience), len(small_audience) + len(extra_members))
+
+
 class TestReactionNotifications(NotificationTestCase):
+	"""A reaction on your post notifies you, one row per post.
+
+	`notify_reactions` runs on every save of the post, reuses one notification row per
+	post, and works out what actually changed in the reactions table.
+	"""
+
 	def setUp(self):
 		super().setUp()
-		self.discussion = create_discussion("Welcome thread", self.space, owner=self.member)
+		self.comment = create_comment(self.discussion, owner=self.member)
+		self.poll = create_poll("Ship on Friday?", self.discussion, owner=self.member)
 
-	def _react(self, doc, user, emoji="👍"):
-		with self.as_user(user):
-			frappe.get_doc(doc.doctype, doc.name).react(operations=[{"emoji": emoji, "operation": "add"}])
+	def rows_about(self, post):
+		"""The owner's reaction rows for `post`: a reply's or poll's row names it, and the
+		thread's own row names neither."""
+		field = {"GP Comment": "comment", "GP Poll": "poll"}.get(post.doctype)
+		return [
+			row
+			for row in self.notifications_for(self.member)
+			if (str(row[field]) == str(post.name) if field else not (row.comment or row.poll))
+		]
 
-	def test_reaction_notifies_the_post_owner(self):
-		self._react(self.discussion, self.second_member)
-
-		rows = self.notifications_for(self.member)
-		self.assertEqual(len(rows), 1)
-		self.assertEqual(rows[0].type, "Reaction")
-		self.assertEqual(rows[0].message, f"{get_fullname(self.second_member.name)} reacted to your post")
-		self.assertEqual(str(rows[0].discussion), str(self.discussion.name))
-
-	def test_reacting_to_your_own_post_creates_no_notification(self):
-		self._react(self.discussion, self.member)
-
+	def test_the_message_names_everyone_else_who_reacted(self):
+		# Reacting to your own post creates no notification.
+		for post in (self.discussion, self.poll):
+			self.react(post, self.member, add(THUMBS_UP))
 		self.assertEqual(self.notifications_for(self.member), [])
 
-	def test_your_own_reaction_is_not_counted_in_the_message(self):
-		self._react(self.discussion, self.second_member)
-		self._react(self.discussion, self.member, emoji="💖")
+		second, admin = get_fullname(self.second_member.name), get_fullname(self.admin.name)
+		for post, noun in ((self.discussion, "post"), (self.comment, "reply"), (self.poll, "poll")):
+			with self.subTest(post.doctype):
+				self.react(post, self.second_member, add(THUMBS_UP))
+				[row] = self.rows_about(post)
+				self.assertEqual(row.type, "Reaction")
+				# Your own reaction is not counted in the message.
+				self.assertEqual(row.message, f"{second} reacted to your {noun}")
 
-		rows = self.notifications_for(self.member)
-		self.assertEqual(len(rows), 1)
-		self.assertEqual(rows[0].message, f"{get_fullname(self.second_member.name)} reacted to your post")
+				self.react(post, self.admin, add(HEART))
+				[row] = self.rows_about(post)
+				self.assertEqual(row.message, f"{admin} and {second} reacted to your {noun}")
+				self.assertEqual(
+					frappe.parse_json(row.reacted_by), [self.admin.name, self.second_member.name]
+				)
 
-	def test_reaction_on_a_poll_notifies_its_author(self):
-		poll = create_poll("Ship on Friday?", self.discussion, owner=self.member)
+	def test_only_an_added_reaction_relights_the_bell(self):
+		"""A reaction has to leave the post owner's bell unread, every time.
 
-		self._react(poll, self.second_member)
+		`read = 0` is not a default that happens to hold — on a reused row it is the only
+		thing that raises the badge again for the second, third and tenth reactor after
+		the owner has cleared it once. A withdrawal is not news, though: the owner already
+		saw that reaction, and re-raising it says "1 person reacted to your post" about a
+		reaction that no longer exists. Swapping one emoji for another in a single batch
+		(the debounced tap-tap the frontend sends) leaves the table the same size but *is*
+		a new reaction, and has to notify.
+		"""
+		self.clear_bell(self.member)
+		self.react(self.discussion, self.second_member, add(THUMBS_UP))
+		self.assertEqual(self.unread_count(self.member), 1)
 
-		rows = self.notifications_for(self.member)
-		self.assertEqual(len(rows), 1)
-		self.assertEqual(rows[0].type, "Reaction")
-		self.assertEqual(rows[0].message, f"{get_fullname(self.second_member.name)} reacted to your poll")
-		self.assertEqual(str(rows[0].poll), str(poll.name))
-		self.assertEqual(str(rows[0].discussion), str(self.discussion.name))
+		self.clear_bell(self.member)
+		self.react(self.discussion, self.admin, add(HEART))
+		[row] = self.notifications_for(self.member)
+		self.assertEqual(self.unread_count(self.member), 1)
 
-	def test_reacting_to_your_own_poll_creates_no_notification(self):
-		poll = create_poll("Ship on Friday?", self.discussion, owner=self.member)
+		self.clear_bell(self.member)
+		self.react(self.discussion, self.admin, remove(HEART))
+		self.assertEqual(self.unread_count(self.member), 0)
+		self.assertEqual(frappe.db.get_value("GP Notification", row.name, "read"), 1)
 
-		self._react(poll, self.member)
+		self.react(self.discussion, self.second_member, remove(THUMBS_UP) + add(HEART))
+		self.assertEqual(self.unread_count(self.member), 1)
 
-		self.assertEqual(self.notifications_for(self.member), [])
+		# A save that leaves the reactions alone does not notify, and neither does the
+		# owner reacting to their own post once someone else's reaction made a row.
+		self.clear_bell(self.member)
+		with self.as_user(self.member):
+			discussion = frappe.get_doc("GP Discussion", self.discussion.name)
+			discussion.title = "Welcome thread (edited)"
+			discussion.save()
+		self.react(self.discussion, self.member, add(THUMBS_UP))
+		self.assertEqual(self.unread_count(self.member), 0)
+		self.assertEqual(len(self.notifications_for(self.member)), 1)
 
-	def test_poll_reaction_does_not_notify_an_author_who_cannot_see_the_space(self):
+	def test_modified_is_the_newest_reaction_and_marking_read_keeps_it(self):
+		"""The bell sorts and dates rows by `modified`, so it must track news, not reads."""
+		self.react(self.discussion, self.second_member, add(THUMBS_UP))
+		[row] = self.notifications_for(self.member)
+		backdated = "2026-01-01 10:00:00"
+		frappe.db.set_value("GP Notification", row.name, "modified", backdated, update_modified=False)
+
+		with self.as_user(self.member):
+			notification = frappe.get_doc("GP Notification", row.name)
+			notification.read = 1
+			notification.save()
+		self.assertEqual(str(frappe.db.get_value("GP Notification", row.name, "modified")), backdated)
+
+		self.react(self.discussion, self.second_member, add("🎉"))
+		row = frappe.db.get_value("GP Notification", row.name, ["modified", "read"], as_dict=True)
+		self.assertGreater(str(row.modified), backdated)
+		self.assertEqual(row.read, 0)
+
+	def test_each_post_gets_its_own_row_pointing_at_it(self):
+		"""A reaction notification has to name the post that was reacted to.
+
+		The bell renders each row as a link, so the row carries the post in its own link
+		field — `comment`, `poll` or `discussion` — and a reply additionally carries the
+		thread it lives in. The same fields double as the lookup key for the reused row,
+		so a key that is not specific enough would make a reaction on a thread and one on
+		a reply inside it land on one row, the second silently overwriting the first —
+		whichever order they arrive in.
+		"""
+
+		def links(user):
+			# Link fields come back as "" or None depending on the backend.
+			return {
+				tuple(str(row[field]) if row[field] else None for field in ("discussion", "comment", "poll"))
+				for row in self.notifications_for(user)
+			}
+
+		other_comment = create_comment(self.discussion, content="Second reply", owner=self.member)
+		for post in (self.comment, self.discussion, self.poll, other_comment):
+			self.react(post, self.second_member, add(THUMBS_UP))
+
+		thread = str(self.discussion.name)
+		self.assertEqual(len(self.notifications_for(self.member)), 4)
+		self.assertEqual(
+			links(self.member),
+			{
+				(thread, None, None),
+				(thread, str(self.comment.name), None),
+				(thread, None, str(self.poll.name)),
+				(thread, str(other_comment.name), None),
+			},
+		)
+
+		# The reverse order: the thread's row exists first, and the reply and poll still
+		# get rows of their own rather than claiming it.
+		discussion = create_discussion("Second thread", self.space, owner=self.second_member)
+		comment = create_comment(discussion, owner=self.second_member)
+		poll = create_poll("Lunch?", discussion, owner=self.second_member)
+		for post in (discussion, comment, poll):
+			self.react(post, self.member, add(THUMBS_UP))
+		thread = str(discussion.name)
+		self.assertEqual(
+			links(self.second_member),
+			{(thread, None, None), (thread, str(comment.name), None), (thread, None, str(poll.name))},
+		)
+
+	def test_a_reaction_does_not_notify_an_author_who_cannot_see_the_post(self):
 		private_space = create_space(
-			"Secret Plans", self.community, is_private=1, members=[self.member, self.second_member]
+			"Secret Plans",
+			self.community,
+			visibility=VISIBILITY_MEMBER_ACCESS,
+			members=[self.member, self.second_member],
 		)
 		discussion = create_discussion("Secret thread", private_space, owner=self.member)
 		poll = create_poll("Secret poll", discussion, owner=self.outsider)
 
-		self._react(poll, self.second_member)
+		self.react(poll, self.second_member, add(THUMBS_UP))
 
 		self.assertEqual(self.notifications_for(self.outsider), [])
 
-	def test_poll_and_discussion_reactions_create_distinct_notifications(self):
-		poll = create_poll("Ship on Friday?", self.discussion, owner=self.member)
-		self._react(poll, self.second_member)
-		self._react(poll, self.admin, emoji="💖")
 
-		self._react(self.discussion, self.second_member)
-
-		rows = self.notifications_for(self.member)
-		self.assertEqual(len(rows), 2)
-		poll_row = next(row for row in rows if row.poll)
-		discussion_row = next(row for row in rows if not row.poll)
-		self.assertEqual(str(poll_row.poll), str(poll.name))
-		self.assertEqual(str(poll_row.discussion), str(self.discussion.name))
-		self.assertEqual(
-			poll_row.message,
-			f"{get_fullname(self.admin.name)} and {get_fullname(self.second_member.name)} reacted to your poll",
-		)
-		self.assertEqual(frappe.parse_json(poll_row.reacted_by), [self.admin.name, self.second_member.name])
-		self.assertEqual(str(discussion_row.discussion), str(self.discussion.name))
-		self.assertEqual(
-			discussion_row.message, f"{get_fullname(self.second_member.name)} reacted to your post"
-		)
-
-	def test_comment_and_discussion_reactions_create_distinct_notifications(self):
-		comment = create_comment(self.discussion, owner=self.member)
-		self._react(comment, self.second_member)
-
-		self._react(self.discussion, self.second_member)
-
-		rows = self.notifications_for(self.member)
-		self.assertEqual(len(rows), 2)
-		comment_row = next(row for row in rows if row.comment)
-		discussion_row = next(row for row in rows if not row.comment)
-		self.assertEqual(str(comment_row.comment), str(comment.name))
-		self.assertEqual(str(comment_row.discussion), str(self.discussion.name))
-		self.assertEqual(
-			comment_row.message, f"{get_fullname(self.second_member.name)} reacted to your reply"
-		)
-		self.assertEqual(str(discussion_row.discussion), str(self.discussion.name))
-		self.assertEqual(
-			discussion_row.message, f"{get_fullname(self.second_member.name)} reacted to your post"
-		)
-
-	def test_modified_is_the_newest_reaction_and_marking_read_keeps_it(self):
-		"""The bell sorts and dates rows by `modified`, so it must track news, not reads."""
-		self._react(self.discussion, self.second_member)
-		name = self.notifications_for(self.member)[0].name
-		backdated = "2026-01-01 10:00:00"
-		frappe.db.set_value("GP Notification", name, "modified", backdated, update_modified=False)
-
-		with self.as_user(self.member):
-			notification = frappe.get_doc("GP Notification", name)
-			notification.read = 1
-			notification.save()
-		self.assertEqual(str(frappe.db.get_value("GP Notification", name, "modified")), backdated)
-
-		self._react(self.discussion, self.second_member, emoji="🎉")
-		row = frappe.db.get_value("GP Notification", name, ["modified", "read"], as_dict=True)
-		self.assertGreater(str(row.modified), backdated)
-		self.assertEqual(row.read, 0)
-
-
-class TestUnreadNotificationsCount(NotificationTestCase):
-	def test_anonymous_caller_is_denied(self):
+class TestNotificationCountAndClearing(NotificationTestCase):
+	def test_the_unread_count_is_the_session_users_unread_rows(self):
 		with self.as_user("Guest"), self.assertRaises(frappe.PermissionError):
 			frappe.is_whitelisted(unread_notifications)
 
-	def test_counts_only_the_session_users_unread_rows(self):
-		before = {
-			user.name: self.unread_count(user) for user in (self.member, self.second_member, self.outsider)
-		}
+		users = (self.member, self.second_member, self.outsider)
+		before = {user.name: self.unread_count(user) for user in users}
 		_make_notification(self.member.name, read=0)
 		_make_notification(self.member.name, read=0)
 		_make_notification(self.member.name, read=1)
 		_make_notification(self.second_member.name, read=0)
 
-		# Two of member's four rows are unread and one belongs to member2; the count is
+		# Two of member's three rows are unread and one belongs to member2; the count is
 		# per session user and ignores rows already marked read.
 		self.assertEqual(self.unread_count(self.member), before[self.member.name] + 2)
 		self.assertEqual(self.unread_count(self.second_member), before[self.second_member.name] + 1)
 		self.assertEqual(self.unread_count(self.outsider), before[self.outsider.name])
 
-	def test_a_new_mention_increments_the_count(self):
-		before = self.unread_count(self.second_member)
-
-		space = create_space("Product", self.community)
+		# A new mention increments the count.
 		with self.as_user(self.member):
-			create_discussion(
-				"Mention thread", space, content=mention_html(self.second_member, "Second Member")
-			)
+			create_discussion("Mention thread", self.space, content=mention_html(self.outsider, "Outsider"))
+		self.assertEqual(self.unread_count(self.outsider), before[self.outsider.name] + 1)
 
-		self.assertEqual(self.unread_count(self.second_member), before + 1)
-
-
-class TestMarkNotificationsAsRead(NotificationTestCase):
-	def test_mark_all_notifications_as_read_clears_the_count(self):
-		_make_notification(self.member.name, read=0)
-		_make_notification(self.member.name, read=0)
+	def test_mark_all_notifications_as_read_clears_only_the_session_users_rows(self):
+		mine = [_make_notification(self.member.name, read=0) for _ in range(2)]
+		theirs = _make_notification(self.second_member.name, read=0)
 
 		with self.as_user(self.member):
 			mark_all_notifications_as_read()
 
 		# Nothing of member's is left unread, whatever the table held before.
 		self.assertEqual(self.unread_count(self.member), 0)
-
-	def test_mark_all_notifications_as_read_leaves_other_users_alone(self):
-		mine = _make_notification(self.member.name, read=0)
-		theirs = _make_notification(self.second_member.name, read=0)
-
-		with self.as_user(self.member):
-			mark_all_notifications_as_read()
-
-		self.assertEqual(frappe.db.get_value("GP Notification", mine.name, "read"), 1)
+		for row in mine:
+			self.assertEqual(frappe.db.get_value("GP Notification", row.name, "read"), 1)
 		self.assertEqual(frappe.db.get_value("GP Notification", theirs.name, "read"), 0)
 
-	def test_clear_notifications_marks_matching_rows_read(self):
-		discussion = create_discussion("Clear D1", self.space, content="x")
-		matching = _make_notification(self.member.name, discussion=discussion.name, read=0)
-		unrelated = _make_notification(self.member.name, read=0)
+	def test_clear_notifications_marks_only_the_matching_rows_read(self):
+		other = create_discussion("Other thread", self.space)
+		comment = create_comment(other, content="Unrelated notification")
+		poll = create_poll("Clear this poll", other)
 
-		GPNotification.clear_notifications(discussion=discussion.name, user=self.member.name)
+		for label, scope, matching, unrelated in (
+			(
+				"discussion",
+				{"discussion": self.discussion.name},
+				{"discussion": self.discussion.name},
+				{},
+			),
+			(
+				# Autoincrement names must not let an empty link value match everything.
+				"discussion with empty links elsewhere",
+				{"discussion": self.discussion.name},
+				{"discussion": self.discussion.name},
+				{"discussion": "", "comment": comment.name},
+			),
+			("poll", {"poll": poll.name}, {"poll": poll.name}, {"discussion": other.name}),
+		):
+			with self.subTest(label):
+				matching_row = _make_notification(self.second_member.name, read=0, **matching)
+				unrelated_row = _make_notification(self.second_member.name, read=0, **unrelated)
 
-		# Only the discussion-scoped row is cleared; the unrelated one stays unread.
-		self.assertEqual(frappe.db.get_value("GP Notification", matching.name, "read"), 1)
-		self.assertEqual(frappe.db.get_value("GP Notification", unrelated.name, "read"), 0)
+				GPNotification.clear_notifications(user=self.second_member.name, **scope)
 
-	def test_clear_notifications_handles_empty_link_values_for_autoincrement_names(self):
-		user = create_member("test_notification_empty_link@example.com")
-		discussion = create_discussion("Notification Empty Link Discussion", self.space)
-		comment = create_comment(discussion, content="Unrelated notification")
-		matching = _make_notification(user.name, discussion=discussion.name, read=0)
-		unrelated = _make_notification(user.name, discussion="", comment=comment.name, read=0)
-
-		GPNotification.clear_notifications(discussion=discussion.name, user=user.name)
-
-		self.assertEqual(frappe.db.get_value("GP Notification", matching.name, "read"), 1)
-		self.assertEqual(frappe.db.get_value("GP Notification", unrelated.name, "read"), 0)
-
-	def test_clear_notifications_marks_only_the_matching_poll_notification_read(self):
-		discussion = create_discussion("Poll notification thread", self.space)
-		poll = create_poll("Clear this poll", discussion)
-		matching = _make_notification(self.member.name, poll=poll.name, read=0)
-		unrelated = _make_notification(self.member.name, discussion=discussion.name, read=0)
-
-		GPNotification.clear_notifications(poll=poll.name, user=self.member.name)
-
-		self.assertEqual(frappe.db.get_value("GP Notification", matching.name, "read"), 1)
-		self.assertEqual(frappe.db.get_value("GP Notification", unrelated.name, "read"), 0)
+				self.assertEqual(frappe.db.get_value("GP Notification", matching_row.name, "read"), 1)
+				self.assertEqual(frappe.db.get_value("GP Notification", unrelated_row.name, "read"), 0)
 
 	def test_deleting_a_poll_clears_its_notification_link(self):
-		discussion = create_discussion("Delete poll notification thread", self.space)
-		poll = create_poll("Delete this poll", discussion, owner=self.member)
+		poll = create_poll("Delete this poll", self.discussion, owner=self.member)
 		notification = _make_notification(self.member.name, poll=poll.name, read=0)
 
 		with self.as_user(self.member):

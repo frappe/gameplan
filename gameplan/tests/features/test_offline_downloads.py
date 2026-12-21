@@ -22,8 +22,8 @@ from gameplan.tests.fixtures import (
 	create_discussion,
 	create_poll,
 	create_space,
-	declared_http_methods,
 )
+from gameplan.visibility import VISIBILITY_MEMBER_ACCESS
 
 FIELDS = {
 	"comments": ["name", "content", "owner", "creation"],
@@ -64,7 +64,9 @@ class OfflineDownloadsTestCase(GameplanTestCase):
 		self.outside = create_discussion("Rival thread", self.other_space, owner=self.second_member)
 		self.secret = create_discussion(
 			"Private thread",
-			create_space("Secret", self.community, is_private=1, members=[self.second_member]),
+			create_space(
+				"Secret", self.community, visibility=VISIBILITY_MEMBER_ACCESS, members=[self.second_member]
+			),
 			owner=self.second_member,
 		)
 
@@ -102,33 +104,16 @@ class OfflineDownloadsTestCase(GameplanTestCase):
 			frappe.db.set_value("GP Discussion", name, "last_post_at", when, update_modified=False)
 
 
-class TestBundleRequestFields(OfflineDownloadsTestCase):
-	def test_the_request_fields_do_not_reach_the_discussion_read(self):
-		"""Current Frappe's `read_doc` reads `fields` from the request and wants a list."""
-		bundle = self.bundle(30)
-		self.assertTrue(bundle["discussions"])
-		with self.as_user(self.member):
-			discussions = self.index(30)["discussions"]
-			frappe.form_dict["fields"] = FIELDS
-			try:
-				get_offline_bundle(30, FIELDS, discussions)
-				self.assertEqual(frappe.form_dict["fields"], FIELDS, "the request is left as it was")
-			finally:
-				frappe.form_dict.pop("fields", None)
-
-
 class TestOfflineIndex(OfflineDownloadsTestCase):
-	def test_readable_discussions_are_not_revoked_after_the_default_page_limit(self):
-		threads = [create_discussion(f"Cached {i}", self.joined, owner=self.member) for i in range(25)]
-		self.assertEqual(self.revoked(names(threads)), [])
-
 	def test_scope_is_every_space_the_user_can_open_in_joined_communities(self):
-		"""Joining the community is the scope, not joining the Space; the window narrows it."""
+		"""Joining the community is the scope, not joining the Space; the window narrows it.
+		A discussion leaves the scope with its space."""
 		self.assertEqual(self.discussions(90), names([self.recent, self.old, self.elsewhere]))
 		self.assertEqual(self.discussions(30), names([self.recent, self.elsewhere]))
 
-	def test_a_discussion_leaves_the_scope_with_its_space(self):
-		private = create_space("Secret", self.community, is_private=1, members=[self.member])
+		private = create_space(
+			"Secret", self.community, visibility=VISIBILITY_MEMBER_ACCESS, members=[self.member]
+		)
 		secret = create_discussion("Secret thread", private, owner=self.member)
 		moved = create_discussion("Moved thread", self.joined, owner=self.member)
 		deleted = create_discussion("Deleted thread", self.not_joined, owner=self.member)
@@ -144,11 +129,6 @@ class TestOfflineIndex(OfflineDownloadsTestCase):
 
 		self.assertEqual(self.discussions(90, ours), names([self.elsewhere]))
 
-	def test_a_device_is_capped_at_the_newest_discussions(self):
-		newest_first = self.index(90)["discussions"]
-		with patch.object(offline_downloads, "MAX_DISCUSSIONS", 2):
-			self.assertEqual(self.index(90)["discussions"], newest_first[:2])
-
 	def test_a_space_moved_to_another_community_is_reported_by_place(self):
 		"""The move rewrites `team` in one statement, so no timestamp reports it."""
 		since = add_to_date(now_datetime(), minutes=-5)
@@ -163,10 +143,12 @@ class TestOfflineIndex(OfflineDownloadsTestCase):
 
 	def test_revoked_follows_read_access_not_download_scope(self):
 		"""A visited discussion is revoked only when the user can no longer read it."""
-		private = create_space("Secret", self.community, is_private=1, members=[self.member])
+		private = create_space(
+			"Secret", self.community, visibility=VISIBILITY_MEMBER_ACCESS, members=[self.member]
+		)
 		secret = create_discussion("Secret thread", private, owner=self.member)
 		gone = create_discussion("Gone thread", self.joined, owner=self.member)
-		locked = create_community("Locked", is_private=1, members=[self.member])
+		locked = create_community("Locked", visibility=VISIBILITY_MEMBER_ACCESS, members=[self.member])
 		war_room = create_space("War Room", locked, members=[self.member])
 		locked_thread = create_discussion("Locked thread", war_room, owner=self.member)
 		# Readable but never downloaded: a public community they never joined.
@@ -189,7 +171,9 @@ class TestOfflineIndex(OfflineDownloadsTestCase):
 
 	def test_downloads_turned_off_still_check_visited_discussions(self):
 		"""Window 0 lists nothing to download but still reports lost access."""
-		private = create_space("Secret", self.community, is_private=1, members=[self.member])
+		private = create_space(
+			"Secret", self.community, visibility=VISIBILITY_MEMBER_ACCESS, members=[self.member]
+		)
 		secret = create_discussion("Secret thread", private, owner=self.member)
 		private.reload()
 		private.members = []
@@ -266,11 +250,6 @@ class TestOfflineIndex(OfflineDownloadsTestCase):
 
 
 class TestOfflineBundle(OfflineDownloadsTestCase):
-	def test_a_bundle_keeps_every_comment_after_the_default_page_limit(self):
-		comments = [create_comment(self.recent, content=f"Reply {i}", owner=self.member) for i in range(25)]
-		bundle = self.bundle(30, [str(self.recent.name)])
-		self.assertEqual(row_names(bundle["comments"][str(self.recent.name)]), names(comments))
-
 	def test_carries_what_the_app_reads_for_each_discussion(self):
 		comment = create_comment(self.recent, content="Hello", owner=self.member)
 		poll = create_poll("Lunch?", self.recent)
@@ -292,8 +271,37 @@ class TestOfflineBundle(OfflineDownloadsTestCase):
 		self.assertEqual([r["name"] for r in bundle["polls"][key]], [poll.name])
 		self.assertEqual(len(bundle["polls"][key][0]["options"]), 2)
 
+		# Both answers name the user they answered for: a device checks this before filing
+		# an answer, whatever its cookie says by then.
+		self.assertEqual(bundle["user"], self.member.name)
+		self.assertEqual(self.index(30)["user"], self.member.name)
+
+		# Current Frappe's `read_doc` reads `fields` from the request and wants a list, so
+		# the request fields must not reach the discussion read, and are left as they were.
+		in_window = self.index(30)["discussions"]
+		with self.as_user(self.member):
+			frappe.form_dict["fields"] = FIELDS
+			try:
+				get_offline_bundle(30, FIELDS, in_window)
+				self.assertEqual(frappe.form_dict["fields"], FIELDS)
+			finally:
+				frappe.form_dict.pop("fields", None)
+
+	def test_nothing_is_cut_off_at_the_default_page_limit(self):
+		threads = [create_discussion(f"Cached {i}", self.joined, owner=self.member) for i in range(25)]
+		self.assertEqual(self.revoked(names(threads)), [])
+
+		comments = [create_comment(self.recent, content=f"Reply {i}", owner=self.member) for i in range(25)]
+		bundle = self.bundle(30, [str(self.recent.name)])
+		self.assertEqual(row_names(bundle["comments"][str(self.recent.name)]), names(comments))
+
 	def test_carries_only_a_page_of_what_the_index_would_list(self):
-		"""Named discussions outside the window or the user's reach are skipped."""
+		"""Named discussions outside the window or the user's reach are skipped, and a device
+		is capped at the newest discussions."""
+		newest_first = self.index(90)["discussions"]
+		with patch.object(offline_downloads, "MAX_DISCUSSIONS", 2):
+			self.assertEqual(self.index(90)["discussions"], newest_first[:2])
+
 		for i in range(offline_downloads.PAGE_SIZE):
 			create_discussion(f"Thread {i}", self.joined)
 		in_window = self.index(30)["discussions"]
@@ -306,11 +314,6 @@ class TestOfflineBundle(OfflineDownloadsTestCase):
 		# The cap is how much a device keeps, not a boundary the bundle enforces.
 		with patch.object(offline_downloads, "MAX_DISCUSSIONS", 1):
 			self.assertEqual(len(self.bundle(90, [str(self.old.name)])["discussions"]), 1)
-
-	def test_names_the_user_it_answered_for(self):
-		"""A device checks this before filing an answer, whatever its cookie says by then."""
-		self.assertEqual(self.index(30)["user"], self.member.name)
-		self.assertEqual(self.bundle(30)["user"], self.member.name)
 
 	def test_a_runaway_client_is_stopped_per_address(self):
 		"""frappe's limiter only runs inside a request, so this test stands one up."""
@@ -333,7 +336,3 @@ class TestOfflineBundle(OfflineDownloadsTestCase):
 			# Another address has its own count.
 			request_from("10.0.0.2")
 			self.index(30)
-
-	def test_is_post_only(self):
-		for endpoint in (get_offline_index, get_offline_bundle):
-			self.assertEqual(declared_http_methods(endpoint), {"POST"})

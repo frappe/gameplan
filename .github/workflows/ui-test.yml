@@ -2,8 +2,14 @@ name: UI Test
 
 on:
   pull_request:
+    paths-ignore:
+      - "*.md"
+      - "docs/**"
   push:
     branches: [main, develop]
+    paths-ignore:
+      - "*.md"
+      - "docs/**"
 
 # GitHub downgrades this token to read-only for fork-originated runs regardless of
 # what is declared here, so write access only applies to trusted same-repo PRs (which
@@ -11,6 +17,12 @@ on:
 permissions:
   contents: read
   pull-requests: write
+
+# A new push to a PR cancels that PR's running job. Pushes to a branch queue instead,
+# so every merge to develop finishes and can publish its coverage badge.
+concurrency:
+  group: ui-test-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -34,6 +46,11 @@ jobs:
       fail-fast: false
 
     name: UI Tests (Cypress)
+
+    # "1" only on a push to develop: that run collects frontend coverage for the
+    # badge. Every other run, PRs included, builds the uninstrumented bundle.
+    env:
+      COLLECT_COVERAGE: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/develop') && '1' || '' }}
 
     services:
       mariadb:
@@ -88,6 +105,7 @@ jobs:
       # GAMEPLAN_COVERAGE instruments the frontend bundle this step builds, which is
       # what Cypress then drives. It is scoped to this workflow on purpose: it roughly
       # doubles bundle size and slows every expression, so no production build sets it.
+      # It follows COLLECT_COVERAGE, set on the job above.
       - name: Install Dependencies
         run: |
           bash ${GITHUB_WORKSPACE}/.github/helper/install_dependencies.sh
@@ -95,16 +113,14 @@ jobs:
         env:
           BEFORE: ${{ env.GITHUB_EVENT_PATH.before }}
           AFTER: ${{ env.GITHUB_EVENT_PATH.after }}
-          GAMEPLAN_COVERAGE: "1"
+          GAMEPLAN_COVERAGE: ${{ env.COLLECT_COVERAGE }}
+          # Public spaces are readable without signing in (cypress/e2e/public).
+          GAMEPLAN_PUBLIC_ACCESS: "1"
 
       - name: Site Setup
         run: |
           cd ~/frappe-bench/
           bench --site gameplan.test execute frappe.utils.install.complete_setup_wizard
-
-
-      - name: Offline worker tests
-        run: node --test frontend/tests/offline-worker.test.mjs
 
       - name: UI Tests
         uses: cypress-io/github-action@v6
@@ -134,6 +150,8 @@ jobs:
       #
       # Results and coverage form one section of a single PR comment shared with the
       # backend job — see .github/scripts/pr_comment.py.
+      #
+      # Runs that did not instrument the bundle (every PR) report results only.
       - name: Build frontend report
         id: report
         if: ${{ always() }}
@@ -142,6 +160,12 @@ jobs:
             --label Cypress --kind spec \
             --run-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
             > "${RUNNER_TEMP}/frontend-section.md"
+
+          if [ -z "${COLLECT_COVERAGE}" ]; then
+            echo "built=false" >> "$GITHUB_OUTPUT"
+            cat "${RUNNER_TEMP}/frontend-section.md" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
 
           mkdir -p frontend/coverage
           if cp ~/frappe-bench/apps/gameplan/frontend/coverage/baseline.json frontend/coverage/baseline.json \
@@ -192,7 +216,9 @@ jobs:
         run: |
           mkdir -p "${RUNNER_TEMP}/frontend-results/junit"
           cp frontend/cypress/results/*.xml "${RUNNER_TEMP}/frontend-results/junit/" || true
-          cp frontend/coverage/cobertura-coverage.xml "${RUNNER_TEMP}/frontend-results/" || true
+          if [ -f frontend/coverage/cobertura-coverage.xml ]; then
+            cp frontend/coverage/cobertura-coverage.xml "${RUNNER_TEMP}/frontend-results/"
+          fi
 
       # Consumed by the workflow_run reporter (fork PRs), which re-renders both in the
       # trusted context. The event payload is deliberately NOT uploaded: that job
