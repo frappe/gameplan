@@ -32,7 +32,7 @@ describe('Creating and moving a space', () => {
     cy.scope('dialog').contains('New Space').should('be.visible')
     cy.get('input[placeholder="Community"]').should('not.exist')
     cy.scope('dialog').find('#new-space-name').type('Platform')
-    cy.scope('dialog').button('Submit').click()
+    cy.scope('dialog').button('Create Space').click()
     cy.scope('dialog').should('not.exist')
     cy.contains('a', 'Platform')
       .should('have.attr', 'href')

@@ -1,5 +1,5 @@
 import { cacheNamespace, secureOrigin } from '../../support/offline'
-import { personas } from '../../support/personas'
+import { userId } from '../../support/personas'
 import { resetData } from '../../support/seed'
 
 // Saving for offline keeps the past month of discussions on the device, including ones this
@@ -53,8 +53,7 @@ describe('Saving for offline', () => {
       .find('[role="switch"]')
       .scrollIntoView()
   const feed = () => `/g/community/${community}/space/${space}/discussions`
-  const docKey = (name: string) =>
-    `${cacheNamespace(personas.member.email)}doc:v2:GP Discussion/${name}`
+  const docKey = (name: string) => `${cacheNamespace(userId('member'))}doc:v2:GP Discussion/${name}`
 
   it('reads an unvisited discussion offline, and removes only what it downloaded', () => {
     requireWorker()

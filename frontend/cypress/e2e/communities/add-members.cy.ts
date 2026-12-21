@@ -3,11 +3,14 @@
 import { resetData } from '../../support/seed'
 
 describe('Adding members to a community', () => {
+  // At this width the settings header shows its actions as icons.
+  const addMembersButton = () => cy.iconButton('Add members')
+
   beforeEach(() => {
     // Administrator manages every community, so the Add members trigger is there.
     resetData('two_communities')
     cy.visit('/g/settings/communities/alpha/members')
-    cy.contains('button:visible', 'Add members').should('be.visible')
+    addMembersButton().should('be.visible')
   })
 
   // The settings screen is itself a dialog, so scope by something only the
@@ -17,7 +20,7 @@ describe('Adding members to a community', () => {
   const selectAll = () => picker().contains('label', /^Select /)
 
   const openPicker = () => {
-    cy.contains('button:visible', 'Add members').click()
+    addMembersButton().click()
     cy.get('input[aria-label="Search people"]').should('be.visible')
   }
 
@@ -55,7 +58,7 @@ describe('Adding members to a community', () => {
     cy.contains('[data-slot="list-row"]', 'Outsider').should('be.visible')
 
     // Reopening offers nobody: everyone belongs to the community now.
-    cy.contains('button:visible', 'Add members').click()
+    addMembersButton().click()
     cy.contains('Everyone already belongs to this community').should('be.visible')
   })
 })

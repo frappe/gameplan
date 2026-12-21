@@ -11,6 +11,7 @@
 // `requestAsUser` Node task) while the browser stays logged in as `member2` and
 // never reloads — so the timeline entry that shows up can only have come from
 // genuine delivery through the document room, not from the acting user's own save.
+import { personas, userId } from '../../support/personas'
 import { resetData } from '../../support/seed'
 import { appSocket, skipUnlessRealtime } from '../../support/realtime'
 
@@ -29,8 +30,11 @@ describe('Realtime activity', () => {
       community = ids.community as string
       space = ids.space as string
       discussion = ids.discussion as string
+      cy.task('realtimePreflight', {
+        user: personas.secondMember.email,
+        userId: userId('secondMember'),
+      })
     })
-    cy.task('realtimePreflight', { user: 'member2@example.com' })
   })
 
   it("shows another member's change in an open discussion without a reload", () => {

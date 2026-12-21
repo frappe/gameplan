@@ -1,4 +1,4 @@
-import { personas } from '../../support/personas'
+import { userId, type PersonaName } from '../../support/personas'
 import { resetData } from '../../support/seed'
 
 // The profile page and its customize editor, as a member walks them. The checklist ticks a
@@ -35,8 +35,8 @@ describe('Profile customize', () => {
     cy.viewport(1280, 1000)
     resetData('space_with_discussion')
     // Still Administrator here, who may write every profile.
-    profileNameFor(personas.outsider.email).then((name) => (outsiderProfile = name))
-    profileNameFor(personas.member.email).then((name) => {
+    profileNameFor('outsider').then((name) => (outsiderProfile = name))
+    profileNameFor('member').then((name) => {
       memberProfile = name
       setProfileFields(name, {
         bio: 'Async first, with written decisions.',
@@ -173,12 +173,17 @@ describe('Profile customize', () => {
 })
 
 /** The `GP User Profile` name, which is also the `:personId` route param. */
-function profileNameFor(email: string) {
+function profileNameFor(persona: PersonaName) {
   return cy
-    .request({
-      url: '/api/v2/document/GP User Profile',
-      qs: { filters: JSON.stringify([['user', '=', email]]), fields: JSON.stringify(['name']) },
-    })
+    .then(() =>
+      cy.request({
+        url: '/api/v2/document/GP User Profile',
+        qs: {
+          filters: JSON.stringify([['user', '=', userId(persona)]]),
+          fields: JSON.stringify(['name']),
+        },
+      }),
+    )
     .then(({ body }) => body.data[0].name as string)
 }
 

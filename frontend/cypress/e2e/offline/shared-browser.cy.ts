@@ -2,7 +2,7 @@
 // next. Covers the plain logout, and the switch that happens without one — a swapped
 // cookie, `bench browse --sid`, a session that went stale in an old tab.
 import { resetData } from '../../support/seed'
-import { personas, type PersonaName } from '../../support/personas'
+import { userId, type PersonaName } from '../../support/personas'
 import {
   CACHE_PREFIX,
   DRAFT_STORE,
@@ -38,11 +38,15 @@ describe('A shared browser', () => {
     cy.get('[data-slot="desktop-shell"]', { timeout: 40000 }).should('exist')
   }
 
+  /** The account this browser last opened the app as. */
+  const expectLastSeen = (persona: PersonaName) =>
+    cy.then(() => cy.lastSeenUser().should('eq', userId(persona)))
+
   /** The cached keys tagged with one account's name. */
   const keysOf = (persona: PersonaName) =>
     cy
       .idbKeys()
-      .then((keys) => keys.filter((key) => key.startsWith(cacheNamespace(personas[persona].email))))
+      .then((keys) => keys.filter((key) => key.startsWith(cacheNamespace(userId(persona)))))
 
   it('clears what the account read on logout, but keeps its drafts', () => {
     cy.loginAs('member')
@@ -74,13 +78,13 @@ describe('A shared browser', () => {
   it('clears the previous account when another signs in without logging out', () => {
     cy.loginAs('member')
     readSomething()
-    cy.lastSeenUser().should('eq', personas.member.email)
+    expectLastSeen('member')
     keysOf('member').should('not.be.empty')
 
     // No logout: just a different session, the way a swapped cookie arrives.
     cy.switchUser('secondMember')
     openApp()
-    cy.lastSeenUser().should('eq', personas.secondMember.email)
+    expectLastSeen('secondMember')
     keysOf('member').should('be.empty')
 
     // Now the session goes stale and the app opens signed out. The marker has to survive
@@ -89,11 +93,11 @@ describe('A shared browser', () => {
     keysOf('secondMember').should('not.be.empty')
     cy.clearCookies()
     cy.visit('/g', { failOnStatusCode: false })
-    cy.lastSeenUser().should('eq', personas.secondMember.email)
+    expectLastSeen('secondMember')
 
     cy.switchUser('member')
     openApp()
-    cy.lastSeenUser().should('eq', personas.member.email)
+    expectLastSeen('member')
     keysOf('secondMember').should('be.empty')
   })
 })

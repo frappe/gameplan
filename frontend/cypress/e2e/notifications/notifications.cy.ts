@@ -1,3 +1,4 @@
+import { userId } from '../../support/personas'
 import { resetData } from '../../support/seed'
 
 // One happy path: member2 mentions member in a reply, member's bell badge picks it up,
@@ -30,11 +31,15 @@ describe('Notifications', () => {
     // (not "Second Member"), and {enter} accepts the highlighted entry.
     cy.get('[contenteditable=true]').should('be.visible').click().type('Please take a look ')
     cy.get('[contenteditable=true]').type('@Member{enter}', { delay: 100 })
-    cy.get('[contenteditable=true] [data-type="mention"][data-id="member@example.com"]').should(
-      'exist',
-    )
+    cy.then(() => {
+      cy.get(`[contenteditable=true] [data-type="mention"][data-id="${userId('member')}"]`).should(
+        'exist',
+      )
+    })
     cy.button('Submit').click()
-    cy.wait('@comment').its('response.body.data.content').should('contain', 'member@example.com')
+    cy.wait('@comment').then(({ response }) => {
+      expect(response?.body.data.content).to.contain(`data-id="${userId('member')}"`)
+    })
 
     // member lands on an unread badge in the rail. `switchUser` (not `loginAs`) because
     // member2's page is still loaded: its in-flight requests would otherwise re-set the

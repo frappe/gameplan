@@ -39,7 +39,7 @@ describe('Settings and theme', () => {
     // The app switcher lists the installed apps.
     cy.iconButton('Gameplan menu').click()
     cy.contains('[role="menuitem"]', 'Apps').click()
-    cy.contains('[role="menu"] a[href="/app"]', 'Desk').should('be.visible')
+    cy.contains('[role="menuitem"]', 'Desk').should('be.visible')
     cy.get('body').type('{esc}')
     cy.get('[role="menu"]').should('not.exist')
 

@@ -1,5 +1,6 @@
 // The community discussions page: its three feeds, the community actions menu, and
 // marking a whole community as read.
+import { userId } from '../../support/personas'
 import { resetData } from '../../support/seed'
 
 describe('Community discussion feeds', () => {
@@ -34,15 +35,13 @@ describe('Community discussion feeds', () => {
 
     // Only System Manager can read GP Unread Record, so verify the row as admin.
     cy.switchUser('admin')
-    cy.request('POST', '/api/method/frappe.client.get_value', {
-      doctype: 'GP Unread Record',
-      filters: {
-        user: 'member@example.com',
-        discussion,
-        project: space,
-      },
-      fieldname: 'is_unread',
-    })
+    cy.then(() =>
+      cy.request('POST', '/api/method/frappe.client.get_value', {
+        doctype: 'GP Unread Record',
+        filters: { user: userId('member'), discussion, project: space },
+        fieldname: 'is_unread',
+      }),
+    )
       .its('body.message.is_unread')
       .should('eq', 0)
 

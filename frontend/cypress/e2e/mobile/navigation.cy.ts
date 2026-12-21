@@ -63,9 +63,9 @@ describe('Mobile navigation', () => {
       // Each More page has a mobile header, the only *visible* <h1> on the page, whose
       // Back button returns to More.
       for (const { label, path } of [
+        { label: 'Drafts', path: '/drafts' },
         { label: 'Bookmarks', path: '/bookmarks' },
         { label: 'People', path: '/people' },
-        { label: 'Drafts', path: '/drafts' },
       ]) {
         cy.button(label).scrollIntoView().click()
         cy.url().should('include', path)

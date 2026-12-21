@@ -1,28 +1,33 @@
+import { userId } from '../../support/personas'
 import { resetData } from '../../support/seed'
 
 // Every step here acts on the one comment the user just posted, so this stays a
 // single flow: there is no seeded comment to react to, edit, or delete. The post itself
 // is seeded with mentions, so the flow ends by following one to a profile.
-const mention = '[data-type="mention"][data-id="member2@example.com"]'
-const everyone = '[data-type="mention"][data-id="_everyone_"]'
-const postContent = `<p>Hello <span class="mention" data-type="mention" data-id="member2@example.com" data-label="Second Member">@Second Member</span> and <span class="mention" data-type="mention" data-id="_everyone_" data-label="Everyone">@Everyone</span></p>`
+const mentionOf = (user: string) => `[data-type="mention"][data-id="${user}"]`
+const everyone = mentionOf('_everyone_')
+const postContent = (user: string) =>
+  `<p>Hello <span class="mention" data-type="mention" data-id="${user}" data-label="Second Member">@Second Member</span> and <span class="mention" data-type="mention" data-id="_everyone_" data-label="Everyone">@Everyone</span></p>`
 
 describe('Comment actions', () => {
   let discussionUrl: string
   let discussion: string
   let profile: string
+  let mention: string
 
   beforeEach(() => {
     resetData('space_with_discussion', 'member').then((ids) => {
       discussion = String(ids.discussion)
       discussionUrl = `/g/community/${ids.community}/space/${ids.space}/discussion/${discussion}`
+      const mentioned = userId('secondMember')
+      mention = mentionOf(mentioned)
       cy.request('GET', '/api/v2/method/gameplan.api.get_user_info').then(({ body }) => {
-        profile = body.data.find(
-          (user: { name: string }) => user.name === 'member2@example.com',
-        ).user_profile
+        profile = body.data.find((user: { name: string }) => user.name === mentioned).user_profile
       })
       // Before the first visit, so the PUT needs no session CSRF token.
-      cy.request('PUT', `/api/v2/document/GP%20Discussion/${discussion}`, { content: postContent })
+      cy.request('PUT', `/api/v2/document/GP%20Discussion/${discussion}`, {
+        content: postContent(mentioned),
+      })
     })
   })
 

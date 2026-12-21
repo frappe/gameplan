@@ -1,3 +1,4 @@
+import { userId } from '../../support/personas'
 import { resetData } from '../../support/seed'
 
 // One linear flow: every step edits the task created in the step before it, so
@@ -42,7 +43,9 @@ describe('Task actions', () => {
 
     // assign it to the community's other member
     cy.selectCombobox('Assign a user', 'Second Member')
-    cy.wait('@saveTask').its('response.body.data.assigned_to').should('eq', 'member2@example.com')
+    cy.wait('@saveTask').then(({ response }) => {
+      expect(response?.body.data.assigned_to).to.eq(userId('secondMember'))
+    })
 
     // set a due date — Enter commits the typed date and closes the calendar, which
     // would otherwise stay open and overlay the Status control below it.

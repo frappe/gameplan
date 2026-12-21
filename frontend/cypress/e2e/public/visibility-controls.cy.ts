@@ -30,11 +30,14 @@ describe('Visibility controls', () => {
     cy.contains('[role="menuitem"]', 'Change visibility…').click()
     cy.contains('[role="dialog"]', 'Visibility of Open Source').should('be.visible')
     cy.get('[role="dialog"] [role="radio"]').should('have.length', 2)
-    cy.contains('[role="dialog"] [role="radio"]', 'Public').should('not.exist')
+    cy.contains('[role="dialog"] [role="radio"]', /^Public/).should('not.exist')
     // A community cannot close while one of its spaces is Public.
     cy.contains('[role="radio"]', 'Members only').click()
-    cy.contains('[role="dialog"] button', 'Change visibility').click()
-    cy.contains('[role="dialog"]', 'Make this Space General or Members only first: Announcements.')
+    cy.contains(
+      '[role="dialog"]',
+      'Make this Space General or Members only first: Announcements.',
+    ).should('be.visible')
+    cy.contains('[role="dialog"] button', 'Change visibility').should('be.disabled')
 
     cy.visit(`/g/settings/communities/${ids.community}/spaces`)
     cy.contains('button[role="combobox"]', 'All (3)').click()
@@ -65,6 +68,35 @@ describe('Visibility controls', () => {
     cy.clearCookies()
     cy.visit(`/g/community/${ids.community}/space/${ids.general_space}/discussions`)
     cy.contains('a', 'Members-only thread').should('be.visible')
+  })
+
+  it('changes nothing until the preview for the chosen tier has loaded', () => {
+    const change = () => cy.contains('[role="dialog"] button:visible', 'Change visibility')
+    cy.visit(`/g/community/${ids.community}/space/${ids.general_space}/discussions`)
+    cy.selectDropdownOption('Space actions', 'Manage access…')
+    cy.scope('dialog').find('button[aria-label="Change visibility"]').click()
+
+    // An answer for the tier picked first must not stand in for the one picked last.
+    cy.intercept('POST', '**/get_visibility_change_impact', (req) => {
+      const toPublic = req.body.visibility === 'Public'
+      req.alias = toPublic ? 'publicImpact' : 'earlierImpact'
+      if (toPublic) req.reply({ delay: 1500, statusCode: 500, body: {} })
+      else req.reply({ delay: 300, body: { data: { discussions_made_public: 0 } } })
+    })
+    tiers().contains('Members only').click()
+    tiers().contains('Public').click()
+    cy.wait('@earlierImpact')
+    change().should('be.disabled')
+
+    // The preview for Public then fails, and picking it again asks once more.
+    cy.wait('@publicImpact')
+    change().should('be.disabled')
+    cy.intercept('POST', '**/get_visibility_change_impact', {
+      body: { data: { discussions_made_public: 25 } },
+    })
+    tiers().contains('Public').click()
+    cy.scope('dialog').should('contain.text', '25 discussions and their replies become Public.')
+    change().should('be.enabled')
   })
 
   it('lets a community admin manage access but not change visibility', () => {

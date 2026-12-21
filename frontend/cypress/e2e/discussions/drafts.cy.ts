@@ -72,6 +72,52 @@ describe('Drafts', () => {
     cy.contains('Quarterly plan').should('not.exist')
   })
 
+  it('keeps a draft whose publish fails, then publishes what is typed during the last save', () => {
+    const PUBLISH = '**/gameplan.gameplan.doctype.gp_draft.gp_draft.publish_draft'
+    cy.loginAs('member')
+    cy.then(() =>
+      cy.request('POST', '/api/v2/document/GP%20Draft', {
+        type: 'Discussion',
+        mode: 'New',
+        title: 'Release notes',
+        content: '<p>Saved body.</p>',
+        project: space,
+      }),
+    ).then(({ body }) =>
+      cy.visit(`/g/community/${community}/new-discussion?draft=${body.data.name}`),
+    )
+    composer().should('contain.text', 'Saved body.')
+
+    cy.intercept({ method: 'POST', url: PUBLISH, times: 1 }, { statusCode: 500, body: {} }).as(
+      'failedPublish',
+    )
+    cy.button('Publish').click()
+    cy.wait('@failedPublish')
+    cy.location('pathname').should('include', 'new-discussion')
+    composer().should('contain.text', 'Saved body.')
+    cy.button('Publish').should('be.enabled')
+
+    // The post is built from the saved row. Hold a save open, so that the last words are
+    // typed while Publish waits for it: that save does not carry them, so a second one must.
+    const saves: string[] = []
+    cy.intercept('PUT', DRAFT_WRITE, (req) => {
+      saves.push(JSON.stringify(req.body))
+      req.continue((res) => {
+        res.setDelay(2000)
+      })
+    }).as('draftSave')
+    composer().click().type('{moveToEnd} First edit.')
+    cy.button('Publish').click()
+    composer().type(' Late edit.')
+
+    cy.location('pathname', { timeout: 20000 }).should('include', `/space/${space}/discussion/`)
+    cy.contains('First edit. Late edit.').should('be.visible')
+    cy.then(() => {
+      expect(saves.length, 'draft saves').to.be.greaterThan(1)
+      expect(saves[0], 'the save Publish waited for').not.to.include('Late edit.')
+    })
+  })
+
   it('keeps a reply as a draft, restores it from Drafts, and clears it once posted or discarded', () => {
     cy.loginAs('member')
     const reply = 'A half-written reply, saved as a draft.'

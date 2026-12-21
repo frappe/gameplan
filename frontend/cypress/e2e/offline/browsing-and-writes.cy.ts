@@ -57,7 +57,7 @@ describe('Browsing and writing offline', () => {
     railMark().should('be.visible')
 
     // A profile opened online reads again; one never opened says so, with a way to retry.
-    cy.get('a[href="/g/people"]:visible').first().click()
+    cy.iconButton('People').click()
     cy.contains(personas.secondMember.displayName).click()
     cy.button('Profile').should('be.visible')
     cy.contains(/can't load .* while offline/i).should('not.exist')
@@ -67,6 +67,7 @@ describe('Browsing and writing offline', () => {
     cy.button('Retry').should('be.visible')
 
     // The discussion opened online reads again from its Space.
+    cy.iconButton('Acme').click()
     cy.contains('a:visible', 'Engineering').first().click()
     cy.contains('a', 'Welcome thread').click()
     cy.contains('h1', 'Welcome thread').should('be.visible')
@@ -79,19 +80,22 @@ describe('Browsing and writing offline', () => {
     cy.get('@postComment.all').should('have.length', 0)
     cy.get('.ProseMirror').last().should('contain.text', 'written while the connection was gone')
 
-    // Someone else replies meantime, from a session of their own.
-    cy.then(() =>
-      cy.task('requestAsUser', {
-        user: personas.secondMember.email,
-        password: personas.secondMember.password,
-        path: '/api/v2/document/GP Comment',
-        body: {
-          reference_doctype: 'GP Discussion',
-          reference_name: discussion,
-          content: '<p>posted while the reader was offline</p>',
-        },
-      }),
-    )
+    // The member replies from another device meantime. cy.request, because the browser is
+    // offline for Cypress too, and cy.task needs a request from the browser.
+    cy.window()
+      .its('csrf_token')
+      .then((token) =>
+        cy.request({
+          method: 'POST',
+          url: '/api/v2/document/GP%20Comment',
+          headers: { 'X-Frappe-CSRF-Token': token },
+          body: {
+            reference_doctype: 'GP Discussion',
+            reference_name: discussion,
+            content: '<p>posted while the reader was offline</p>',
+          },
+        }),
+      )
     cy.contains('posted while the reader was offline').should('not.exist')
 
     // Back online: the mark clears and the timeline reloads itself, with no reload.
@@ -121,7 +125,7 @@ describe('Browsing and writing offline', () => {
     cy.goOffline()
     cy.reload()
     cy.get('#app', { timeout: 40000 }).should('exist')
-    cy.contains('[role="status"]', 'Offline').should('be.visible')
+    railMark().should('be.visible')
     cy.contains('a', 'Welcome thread').should('be.visible')
 
     // A page of this Space that was never opened has nothing to show, and says so.
