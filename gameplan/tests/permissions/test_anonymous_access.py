@@ -162,6 +162,19 @@ class TestAnonymousAccessSurface(GameplanTestCase):
 				req("/api/method/login", method="POST")
 				req("/g/community/x/space/1/discussions")
 
+	def set_signup_role(self, role: str):
+		"""Make `role` the only one a new signup gets, on both the old and new Frappe setting."""
+		from frappe.website.doctype.website_settings import website_settings
+
+		if not hasattr(website_settings, "get_signup_roles"):
+			frappe.db.set_single_value("Portal Settings", "default_role", role)
+			return
+		for current in pa.signup_roles()[0]:
+			website_settings.remove_signup_role(current)
+		website_settings.add_signup_role(role)
+		# The database rolls back after the test, but the cached settings do not.
+		self.addCleanup(frappe.clear_document_cache, "Website Settings", "Website Settings")
+
 	def test_default_content_hiding_robots_txt_and_public_access_audit(self):
 		comm = fx.create_community("Default Community", visibility=VISIBILITY_GENERAL, members=[self.member])
 		gen = fx.create_space("Default Space", comm, members=[self.member])
@@ -224,11 +237,11 @@ class TestAnonymousAccessSurface(GameplanTestCase):
 			(1, 0, "Administrator", True),
 		)
 		for role in ("Gameplan Member", "Gameplan Admin", "System Manager"):
-			frappe.db.set_single_value("Portal Settings", "default_role", role)
+			self.set_signup_role(role)
 			self.assertTrue(any(role in p for p in pa.public_access_audit().problems))
 		with patch("builtins.print"), self.assertRaises(frappe.ValidationError):
 			pa.audit_public_access()
-		frappe.db.set_single_value("Portal Settings", "default_role", "Gameplan Guest")
+		self.set_signup_role("Gameplan Guest")
 		self.assertEqual(pa.public_access_audit().problems, [])
 		with patch("builtins.print") as printed:
 			pa.audit_public_access()
