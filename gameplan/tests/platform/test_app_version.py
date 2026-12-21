@@ -10,13 +10,27 @@ noise and made a broken login look like it produced no traceback at all.
 
 from unittest.mock import patch
 
+import frappe
 from frappe.client import get_count
 from frappe.tests import UnitTestCase
 
-from gameplan.www.g import run_git_command
+import gameplan
+from gameplan.www.g import APP_VERSION_CACHE_KEY, get_app_version, run_git_command
 
 
 class TestAppVersion(UnitTestCase):
+	def test_the_version_survives_git_failing_and_is_read_once(self):
+		"""Reading it costs four git processes, and `/g` asks for it on every render."""
+		frappe.cache.delete_value(APP_VERSION_CACHE_KEY)
+		self.addCleanup(frappe.cache.delete_value, APP_VERSION_CACHE_KEY)
+		with patch("gameplan.www.g.run_git_command", return_value="") as git:
+			version = get_app_version()
+			calls = git.call_count
+			self.assertEqual(get_app_version(), version)
+
+		self.assertEqual((version["branch"], version["version"]), ("", gameplan.__version__))
+		self.assertEqual(git.call_count, calls)
+
 	def test_a_failing_git_command_returns_empty_and_writes_no_error_log(self):
 		before = get_count("Error Log")
 		self.assertEqual(run_git_command("rev-parse", "--verify", "no-such-ref"), "")

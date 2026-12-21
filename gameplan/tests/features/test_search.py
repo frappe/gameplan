@@ -83,7 +83,8 @@ class TestSearchRanking(IsolatedSearchIndex, IntegrationTestCase):
 		demo = self.discussion("Demo Planning", "demotoken agenda")
 		democracy = self.discussion("Democracy Planning", "demotoken agenda")
 		# "demo" prefix-matches "democracy", but only the whole word earns the title boost.
-		cases["a whole title word beats a prefix of a longer one"] = ("demo", demo, [demo, democracy])
+		# Without the boost the two tie, and the one indexed first wins: that is not `demo`.
+		cases["a whole title word beats a prefix of a longer one"] = ("demo", demo, [democracy, demo])
 
 		parent = self.discussion("Parentanchor Roadmap", "parentanchor roadmap appears once")
 		dense_reply = self.comment(parent, "parentanchor roadmap " * 60)

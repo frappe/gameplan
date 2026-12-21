@@ -16,7 +16,16 @@ from gameplan.gameplan.doctype.gp_discussion.api import get_discussions
 from gameplan.permissions import apply_accessible_project_filter, bookmark_has_permission
 from gameplan.search_sqlite import GameplanSearch
 from gameplan.tests.base import GameplanTestCase
-from gameplan.tests.fixtures import create_community, create_discussion, create_member, create_space
+from gameplan.tests.fixtures import (
+	create_comment,
+	create_community,
+	create_discussion,
+	create_member,
+	create_page,
+	create_poll,
+	create_space,
+	create_task,
+)
 from gameplan.visibility import VISIBILITY_MEMBER_ACCESS
 
 
@@ -138,6 +147,13 @@ class TestPermissionQueriesUseTheGivenUser(GameplanTestCase):
 			),
 		)
 		hidden = create_discussion("Hidden Query Discussion", closed_space, owner=self.member)
+		hidden_content = [
+			create_comment(hidden, owner=self.member),
+			create_task("Hidden Query Task", closed_space, owner=self.member),
+			create_page("Hidden Query Page", closed_space, owner=self.member),
+			create_page("Hidden Query Personal Page", owner=self.member),
+			create_poll("Hidden Query Poll", hidden, owner=self.member),
+		]
 		bookmark = frappe.get_doc(
 			doctype="GP Bookmark", user=self.member.name, discussion=visible.name
 		).insert(ignore_permissions=True)
@@ -168,6 +184,15 @@ class TestPermissionQueriesUseTheGivenUser(GameplanTestCase):
 				self.assertNotIn(str(hidden.name), discussions(self.second_member.name))
 				# A global admin is exempt from the shared content filters.
 				self.assertIn(str(hidden.name), discussions(self.admin.name))
+
+		for doc in hidden_content:
+			for user, visible_to_user in (
+				(self.member, True),
+				(self.second_member, False),
+				(self.admin, True),
+			):
+				with self.subTest(doctype=doc.doctype, title=doc.get("title"), user=user.name):
+					self.assertEqual(str(doc.name) in listed(doc.doctype, user.name), visible_to_user)
 
 		# Personal rows stay with their owner, with no global-admin exception.
 		for row in (bookmark, draft):

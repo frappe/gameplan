@@ -214,6 +214,12 @@ class TestGuestAccess(SupportingDoctypesTestCase):
 			frappe.get_doc("GP Project", self.private_space.name).remove_guest(self.guest.name)
 		self.assertFalse(frappe.db.exists("GP Guest Access", access.name))
 
+	def test_deleting_a_guest_removes_their_access(self):
+		self.restore_users_after_test(self.guest)
+		access = grant_guest_access(self.guest, self.private_space)
+		frappe.delete_doc("User", self.guest.name)
+		self.assertFalse(frappe.db.exists("GP Guest Access", access.name))
+
 
 class TestPersonalRows(SupportingDoctypesTestCase):
 	def test_search_feedback_belongs_to_whoever_sent_it(self):
