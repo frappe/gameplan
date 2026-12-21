@@ -36,7 +36,12 @@ from gameplan.api import mark_all_notifications_as_read
 from gameplan.gameplan.doctype.gp_notification.gp_notification import GPNotification
 from gameplan.gameplan.doctype.gp_unread_record.gp_unread_record import GPUnreadRecord
 from gameplan.tests.base import GameplanTestCase
-from gameplan.tests.fixtures import create_community, create_discussion, create_space
+from gameplan.tests.fixtures import (
+	create_community,
+	create_discussion,
+	create_space,
+	duplicate_inserts_raise,
+)
 
 # doctype -> (field a client might rewrite, the value it tries to write)
 WRITES = {
@@ -266,10 +271,14 @@ class TestPerUserState(GameplanTestCase):
 
 		with self.as_user(self.second_member):
 			discussion = frappe.get_doc("GP Discussion", self.discussion.name)
-			with patch.object(frappe.db, "get_value", side_effect=other_tab_inserts_after_the_check):
+			with (
+				patch.object(frappe.db, "get_value", side_effect=other_tab_inserts_after_the_check),
+				duplicate_inserts_raise(),
+			):
 				discussion.track_visit()
 
 		self.assertEqual(frappe.db.count("GP Discussion Visit", visit_filters), 1)
+		self.assertEqual(frappe.message_log, [])
 
 	def test_archive_and_delete_cascades_remove_every_users_rows(self):
 		# A cascade legitimately removes other people's rows: the parent delete (or

@@ -94,6 +94,29 @@ class TestUnreadWatermarks(GameplanTestCase):
 			as_dict=True,
 		)
 
+	def test_marking_a_community_read_while_another_tab_records_the_first_visit_keeps_the_mark(self):
+		get_project_visit_names = GPUnreadRecord.get_project_visit_names
+		checked = []
+
+		def another_tab_inserts_after_the_check(projects, user):
+			names = get_project_visit_names(projects, user)
+			if not checked:
+				frappe.get_doc(
+					doctype="GP Project Visit",
+					user=self.reader.name,
+					project=self.space.name,
+					last_visit=now(),
+				).insert(ignore_permissions=True)
+			checked.append(projects)
+			return names
+
+		with patch.object(
+			GPUnreadRecord, "get_project_visit_names", side_effect=another_tab_inserts_after_the_check
+		):
+			self.mark_all()
+
+		self.assertIsNotNone(self.visit().mark_all_read_at)
+
 	def test_mark_all_as_read_for_team_is_scoped_to_that_community(self):
 		# Both are old enough to fall before the cutoff. The dated subquery repeats the
 		# project filter (for the (project, last_post_at) index), so an old discussion in

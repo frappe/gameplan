@@ -4,6 +4,8 @@
 from functools import wraps
 
 import frappe
+from frappe.model.document import bulk_insert
+from frappe.model.naming import set_new_name
 from frappe.utils.typing_validations import validate_argument_types
 
 
@@ -29,3 +31,10 @@ def with_stored_document(method):
 
 	wrapped.uses_stored_document = True
 	return wrapped
+
+
+def insert_unless_exists(doctype, values):
+	"""Insert a row, or do nothing if a unique index already has one like it."""
+	doc = frappe.get_doc({"doctype": doctype, **values})
+	set_new_name(doc)
+	bulk_insert(doctype, [doc], ignore_duplicates=True)

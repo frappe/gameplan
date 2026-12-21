@@ -27,7 +27,7 @@ from gameplan.utils import (
 	remove_empty_trailing_paragraphs,
 	url_safe_slug,
 )
-from gameplan.utils.document import with_stored_document
+from gameplan.utils.document import insert_unless_exists, with_stored_document
 from gameplan.visibility import is_anonymous_eligible_space, require_admin_to_publish
 
 # A poll posted on its own in the thread, not one inside a reply or the opening post.
@@ -193,14 +193,12 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 
 		# Keep old system for analytics/backward compatibility
 		values = {"user": frappe.session.user, "discussion": str(self.name)}
+		now = frappe.utils.now()
 		existing = frappe.db.get_value("GP Discussion Visit", values)
 		if existing:
-			frappe.db.set_value("GP Discussion Visit", existing, "last_visit", frappe.utils.now())
+			frappe.db.set_value("GP Discussion Visit", existing, "last_visit", now)
 		else:
-			visit = frappe.get_doc(doctype="GP Discussion Visit")
-			visit.update(values)
-			visit.last_visit = frappe.utils.now()
-			visit.insert(ignore_permissions=True, ignore_if_duplicate=True)
+			insert_unless_exists("GP Discussion Visit", {**values, "last_visit": now})
 
 		# also mark notifications as read
 		GPNotification.clear_notifications(discussion=self.name)
