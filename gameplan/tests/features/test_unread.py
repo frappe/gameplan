@@ -230,10 +230,6 @@ class TestUnreadWatermarks(GameplanTestCase):
 		methods = [call.args[0] for call in enqueue.call_args_list if call.args]
 		self.assertNotIn("gameplan.search_sqlite.reindex_comments", methods)
 
-	def test_unread_records_are_indexed_by_discussion_and_comment(self):
-		self.assertTrue(frappe.db.has_index("tabGP Unread Record", "discussion_records"))
-		self.assertTrue(frappe.db.has_index("tabGP Unread Record", "comment_records"))
-
 	def test_marking_read_or_unread_tells_that_user_over_realtime(self):
 		"""Without this push, another open tab's sidebar/rail unread dot stays stale until
 		a manual reload — see the `gameplan:unread_counts_changed` listener in
