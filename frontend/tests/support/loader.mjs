@@ -6,9 +6,9 @@
  * - Packages (`vue`, `frappe-ui`, ...) resolve to the small in-memory stand-ins in `stubs/`.
  * - A few app modules that boot the whole app when imported (the router, the session, the
  *   service worker) resolve to stand-ins too. Everything else under `src/` is the real file.
- * - A `.ts` file is type-stripped by Node. Each type it exports also gets an empty `export var`
- *   of the same name, because the source sometimes imports a type without `import type`, which
- *   only a bundler forgives.
+ * - A `.ts` file is type-stripped by Node, once private constructor parameters are written
+ *   out. Each type it exports also gets an empty `export var` of the same name, because the
+ *   source sometimes imports a type without `import type`, which only a bundler forgives.
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -57,7 +57,7 @@ export async function load(url, context, nextLoad) {
   }
   const file = new URL(url)
   file.search = ''
-  const source = readFileSync(fileURLToPath(file), 'utf8')
+  const source = plainConstructors(readFileSync(fileURLToPath(file), 'utf8'))
   return {
     format: 'module-typescript',
     source: source + typePlaceholders(source),
@@ -76,6 +76,14 @@ function withExtension(url) {
 }
 
 const NAME = '[A-Za-z_$][\\w$]*'
+
+/** `constructor(private x: T) {}` declares and assigns a field, which type stripping cannot do. */
+function plainConstructors(source) {
+  return source.replace(
+    new RegExp(`constructor\\(private (${NAME}): ([^,()]+)\\) \\{\\}`, 'g'),
+    'private $1: $2\n  constructor($1: $2) { this.$1 = $1 }',
+  )
+}
 
 function typePlaceholders(source) {
   const values = new Set()

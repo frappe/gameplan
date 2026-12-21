@@ -701,6 +701,124 @@ describe('a composer', () => {
     assert.notEqual(composer.name.value, 'reply000000000000001', 'the next reply is a new draft')
   })
 
+  // The server keeps one reply draft per discussion, so a reply started on another device
+  // replaces the one saved here.
+  function replyReplacedElsewhere() {
+    const { rows, deleteElsewhere } = draftServer()
+    const mine = { key: 'original000000000001', content: '<p>My saved reply</p>' }
+    rows.set(mine.key, {
+      name: mine.key,
+      owner: MEMBER,
+      type: 'Comment',
+      reference_name: DISCUSSION,
+      content: mine.content,
+    })
+    return {
+      rows,
+      name: mine.key,
+      replace() {
+        deleteElsewhere(mine.key)
+        rows.set('otherdevice000000001', {
+          name: 'otherdevice000000001',
+          owner: MEMBER,
+          type: 'Comment',
+          reference_name: DISCUSSION,
+          content: '<p>Other device reply</p>',
+        })
+      },
+    }
+  }
+
+  test('opens a reply with the edits made here when another device replaced its draft', async () => {
+    const { rows, name, replace } = replyReplacedElsewhere()
+    replace()
+    const typed = '<p>My saved reply with unsynced edits</p>'
+    local.set(
+      name,
+      record({
+        key: name,
+        identity: REPLY,
+        payload: { content: typed },
+        saved: true,
+        updatedAt: 3000,
+        syncedAt: 2000,
+      }),
+    )
+
+    const composer = open({ identity: REPLY })
+    await opened(composer)
+
+    assert.equal(composer.data.value.content, typed)
+    assert.notEqual(composer.name.value, name, 'the deleted name is not used again')
+    assert.deepEqual(
+      [...local.values()].map((r) => r.payload.content),
+      [typed],
+    )
+    assert.equal(rows.get('otherdevice000000001').content, '<p>Other device reply</p>')
+  })
+
+  test('keeps typing in an open reply whose draft another device replaced', async () => {
+    const { rows, name, replace } = replyReplacedElsewhere()
+    const composer = open({ identity: REPLY })
+    await opened(composer)
+    assert.equal(composer.name.value, name)
+
+    replace()
+    const typed = '<p>My saved reply, still being written</p>'
+    type(composer, { content: typed })
+    await until(() => rows.get(composer.name.value)?.content === typed, 'the reply to save')
+
+    assert.notEqual(composer.name.value, name)
+    assert.equal(composer.data.value.content, typed)
+    assert.equal(rows.get('otherdevice000000001').content, '<p>Other device reply</p>')
+  })
+
+  test('opens the copy kept here, still editable, when the server cannot be asked', async () => {
+    draftServer()
+    local.set(record().key, record({ saved: true, syncedAt: 2000 }))
+    server.call = async () => {
+      throw Object.assign(new Error('Draft lookup failed'), { type: 'InternalServerError' })
+    }
+
+    const composer = open({
+      identity: NEW_DISCUSSION,
+      draftName: record().key,
+      initialPayload: discussionSeed,
+    })
+    await opened(composer)
+    assert.deepEqual([composer.loadFailed.value, composer.owner.value], [false, MEMBER])
+    assert.equal(composer.data.value.content, '<p>Body</p>')
+
+    type(composer, { content: '<p>Body, and more</p>' })
+    await until(
+      () => local.get(record().key)?.payload.content === '<p>Body, and more</p>',
+      'the local copy',
+    )
+  })
+
+  test('keeps the reply and its draft when posting it fails', async () => {
+    const { rows } = draftServer()
+    const composer = open({ identity: REPLY })
+    await opened(composer)
+    type(composer, { content: '<p>A long reply</p>' })
+    await until(() => rows.size === 1, 'the draft to save')
+    const name = composer.name.value
+
+    await assert.rejects(
+      composer.commit(async () => {
+        throw new Error('Comment temporarily unavailable')
+      }),
+      /temporarily unavailable/,
+    )
+
+    assert.deepEqual(
+      [composer.name.value, composer.data.value.content],
+      [name, '<p>A long reply</p>'],
+    )
+    assert.equal(local.get(name).payload.content, '<p>A long reply</p>')
+    assert.equal(rows.get(name).content, '<p>A long reply</p>')
+  })
+
   test('takes no typing while the draft loads, and opens anyway when the lookup hangs', async () => {
     draftServer()
     let answer
