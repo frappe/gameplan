@@ -80,18 +80,20 @@ def whitelist(fn):
 
 @whitelist
 def reset(scenario: str | None = None):
-	"""Wipe Gameplan data, reset personas, optionally build a scenario. Returns its ids."""
-	_delete_gameplan_data()
-	_reset_personas()
+	"""Wipe Gameplan data, reset personas, optionally build a scenario.
 
-	if scenario is None:
-		return {}
-
-	if scenario not in SCENARIOS:
+	Returns the scenario's ids, and `users`: each persona's User ID by email. New users get
+	a random ID on Frappe v17, so a spec cannot assume that the two are the same.
+	"""
+	if scenario and scenario not in SCENARIOS:
 		valid = ", ".join(sorted(SCENARIOS))
 		frappe.throw(f"Unknown scenario '{scenario}'. Valid scenarios: {valid}")
 
-	return SCENARIOS[scenario]()
+	_delete_gameplan_data()
+	_reset_personas()
+
+	ids = SCENARIOS[scenario]() if scenario else {}
+	return {**ids, "users": {email: get_user_by_email(email) for email, _, _ in PERSONAS}}
 
 
 def _delete_gameplan_data():
@@ -406,15 +408,17 @@ SCENARIOS = {
 
 @whitelist
 def rebuild_search_index():
-	"""Rebuild the search index from scratch, discarding rows from earlier scenarios.
+	"""Rebuild the search index, discarding rows from earlier scenarios.
 
-	A bare `build_index()` would not: `reset()` has just deleted every Gameplan row, and
-	`build_index` only clears `search_fts` when it is creating the index file, so each
-	scenario's rows would pile up on the last one's. See `rebuild_index`.
+	The rows are cleared in place. `rebuild_index` deletes the index file instead, and a
+	background index job that still has the old file open then corrupts the new one.
 	"""
-	from gameplan.search_sqlite import rebuild_index
+	from gameplan.search_sqlite import GameplanSearch
 
-	rebuild_index()
+	search = GameplanSearch()
+	if search.index_exists():
+		search._with_connection(search._clear_rows)
+	search.build_index()
 
 
 @whitelist

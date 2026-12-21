@@ -1,4 +1,4 @@
-import { personas, unloadApp, type PersonaName } from './personas'
+import { expectSignedInAs, rememberUserIds, unloadApp, type PersonaName } from './personas'
 
 // Seed helper for the backend reset API (gameplan.ui_test_helpers.reset).
 // Imported per-spec (not globally) so specs opt in to the new seeding flow.
@@ -13,6 +13,8 @@ export type Scenario =
   | 'public_space'
 
 export interface SeedIds {
+  /** Each persona's User ID by email; read one with `userId(persona)`. */
+  users: Record<string, string>
   community?: string
   space?: string
   /** The empty auto-created General space, when the scenario's `space` is a named one. */
@@ -69,13 +71,10 @@ export function resetData(
     })
     .then(({ message }) => {
       // The page is already unloaded, so this is `switchUser` without a second unload.
+      rememberUserIds(message.users)
       cy.clearCookies()
       cy.loginAs(asPersona)
-      return cy
-        .request('/api/method/frappe.auth.get_logged_user')
-        .its('body.message')
-        .should('eq', personas[asPersona].email)
-        .then(() => message)
+      return expectSignedInAs(asPersona).then(() => message)
     })
 }
 

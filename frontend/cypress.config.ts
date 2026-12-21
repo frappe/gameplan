@@ -12,6 +12,8 @@ interface RequestAsUserOptions {
 
 interface RealtimePreflightOptions {
   user?: string
+  /** The User ID `user` (an email) must resolve to. */
+  userId?: string
   password?: string
 }
 
@@ -160,6 +162,7 @@ async function assertUserResolves(
   purpose: string,
   expectedSite: string,
   user: string,
+  userId: string,
   password: string,
 ) {
   const startCommand = serverStartCommand(expectedSite, port)
@@ -169,7 +172,7 @@ async function assertUserResolves(
       headers: { Cookie: cookie },
     })
     const payload = (await response.json()) as { message?: string }
-    if (!response.ok || payload.message !== user) {
+    if (!response.ok || payload.message !== userId) {
       throw new Error(
         `resolved seeded persona ${user} as ${payload.message ?? 'unknown'} (${response.status})`,
       )
@@ -218,7 +221,7 @@ async function assertSocketServer(baseUrl: string) {
  */
 async function realtimePreflight(
   baseUrl: string | null,
-  { user, password = 'admin' }: RealtimePreflightOptions = {},
+  { user, userId, password = 'admin' }: RealtimePreflightOptions = {},
 ): Promise<RealtimePreflightResult> {
   if (!baseUrl) throw new Error('Cypress baseUrl is required for the realtime preflight')
   if (process.env.SKIP_REALTIME_E2E) {
@@ -249,14 +252,15 @@ async function realtimePreflight(
   await assertDemoSite(authServer, REALTIME_AUTH_PORT, 'Realtime authentication target', site)
   await assertSocketServer(baseUrl)
 
-  if (user) {
-    await assertUserResolves(webServer, webPort, 'Cypress web server', site, user, password)
+  if (user && userId) {
+    await assertUserResolves(webServer, webPort, 'Cypress web server', site, user, userId, password)
     await assertUserResolves(
       authServer,
       REALTIME_AUTH_PORT,
       'Realtime authentication target',
       site,
       user,
+      userId,
       password,
     )
   }

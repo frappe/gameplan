@@ -357,6 +357,10 @@ proves the responding site is the one `baseUrl` names, logs in as Administrator,
 all Gameplan data, resets the persona users, and seeds the scenario. It yields the ids
 of the seeded records.
 
+A user's ID is random on current Frappe, not the email. In a spec, use `userId(persona)`
+from `support/personas.ts` wherever the app shows or stores a user ID. Backend tests keep
+email IDs through the `email_as_user_id_in_tests` hook.
+
 The site check is the `assertConfiguredSite` Node task in `cypress.config.ts`: it asks
 the server for its own site name rather than trusting the URL, so host aliasing, a
 `--site`-pinned server or a stale `default_site` cannot silently route the wipe at a
