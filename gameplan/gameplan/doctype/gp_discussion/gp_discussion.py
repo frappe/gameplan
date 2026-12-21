@@ -27,7 +27,7 @@ from gameplan.utils import (
 	remove_empty_trailing_paragraphs,
 	url_safe_slug,
 )
-from gameplan.utils.document import with_stored_document
+from gameplan.utils.document import moved_to_another_space, with_stored_document
 from gameplan.visibility import is_anonymous_eligible_space, require_admin_to_publish
 
 # A poll posted on its own in the thread, not one inside a reply or the opening post.
@@ -147,8 +147,7 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 	def sync_unread_records_on_move(self):
 		# When a discussion moves to another space, realign its unread records so the count
 		# follows it instead of staying attributed to (and stuck in) the old space.
-		before = self.get_doc_before_save()
-		if before and cstr(before.project) != cstr(self.project):
+		if moved_to_another_space(self):
 			GPUnreadRecord.update_project_for_discussion(self.name, self.project)
 
 	def before_save(self):

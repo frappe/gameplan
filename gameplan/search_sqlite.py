@@ -24,6 +24,7 @@ from frappe.utils import cint, cstr, escape_html, get_datetime
 
 from gameplan.gameplan.doctype.gp_discussion.api import SORT_DIRECTIONS
 from gameplan.permissions import project_access_criterion
+from gameplan.utils.document import moved_to_another_space
 
 INDEX_BUILD_FLAG = "discussions_index_in_progress"
 
@@ -684,11 +685,8 @@ class GameplanSearchIndexMissingError(SQLiteSearchIndexMissingError):
 def enqueue_comment_reindex_on_move(doc):
 	"""Queue `reindex_comments` for `doc` when this save moved it to another space.
 
-	Call from `on_update`. A new document has no comments yet, so inserts are skipped.
-	Compare as text: the saved copy holds the Space as "12" and link validation sets it
-	to 12, so has_value_changed reports a move on every save."""
-	before = doc.get_doc_before_save()
-	if not before or cstr(before.project) == cstr(doc.project):
+	Call from `on_update`. A new document has no comments yet, so inserts are skipped."""
+	if not moved_to_another_space(doc):
 		return
 
 	frappe.enqueue(

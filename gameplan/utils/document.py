@@ -4,6 +4,7 @@
 from functools import wraps
 
 import frappe
+from frappe.utils import cstr
 from frappe.utils.typing_validations import validate_argument_types
 
 
@@ -29,3 +30,13 @@ def with_stored_document(method):
 
 	wrapped.uses_stored_document = True
 	return wrapped
+
+
+def moved_to_another_space(doc):
+	"""Whether this save moved `doc` to another Space. False for a new document.
+
+	The saved copy holds the Space as "12" and link validation sets it to 12, so
+	has_value_changed("project") reports a move on every save. Compare as text.
+	"""
+	before = doc.get_doc_before_save()
+	return bool(before) and cstr(before.project) != cstr(doc.project)
