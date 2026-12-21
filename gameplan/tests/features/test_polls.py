@@ -26,7 +26,8 @@ from unittest.mock import patch
 import frappe
 import frappe.utils.data
 from frappe.client import set_value
-from frappe.utils import add_days, get_datetime, now_datetime
+from frappe.integrations.doctype.webhook.webhook import get_webhook_data
+from frappe.utils import add_days, get_datetime, now_datetime, set_request
 
 from gameplan.tests.base import GameplanTestCase
 from gameplan.tests.fixtures import (
@@ -43,6 +44,15 @@ from gameplan.visibility import VISIBILITY_MEMBER_ACCESS
 STOP_INSTANT = get_datetime("2099-01-01 09:00:00.500000")
 
 THUMBS_UP = "👍"
+
+
+@contextmanager
+def web_request():
+	set_request(method="GET", path="/")
+	try:
+		yield
+	finally:
+		del frappe.local.request
 
 
 @contextmanager
@@ -264,6 +274,29 @@ class TestAnonymousPoll(PollTestCase):
 		self.vote(poll, self.member, "No")
 		self.assertEqual(self.option(poll, "No").votes, 1)
 
+	def test_retracting_an_option_you_did_not_pick_keeps_your_anonymous_vote(self):
+		poll = self.poll(anonymous=1)
+		self.vote(poll, self.member, "Yes")
+
+		with self.as_user(self.member):
+			poll.retract_vote("No")
+			poll.reload()
+			self.assertEqual([v.option for v in poll.votes], ["Yes"])
+			self.assertEqual(self.option(poll, "Yes").votes, 1)
+
+			poll.retract_vote("Yes")
+			poll.reload()
+			self.assertEqual(poll.votes, [])
+
+	def test_a_poll_cannot_switch_between_anonymous_and_named(self):
+		for anonymous in (0, 1):
+			with self.subTest(anonymous=anonymous), self.as_user(self.member):
+				poll = self.poll(anonymous=anonymous)
+				self.vote(poll, self.member, "Yes")
+				poll.anonymous = 1 - anonymous
+				with self.assertRaises(frappe.CannotChangeConstantError):
+					poll.save()
+
 	def test_one_voter_cannot_retract_another_voters_anonymous_vote(self):
 		poll = self.poll(anonymous=1)
 		self.vote(poll, self.member, "Yes")
@@ -318,21 +351,29 @@ class TestAnonymousPoll(PollTestCase):
 		self.vote(poll, self.member, "Yes")
 		self.vote(poll, self.second_member, "No")
 
-		with self.as_user(self.second_member):
+		with self.as_user(self.second_member), web_request():
 			votes = poll.as_dict()["votes"]
 		self.assertEqual([(v.user, v.option) for v in votes], [(self.second_member.name, "No")])
 		self.assertEqual((votes[0].doctype, votes[0].parent), ("GP Poll Vote", str(poll.name)))
 		self.assertTrue(votes[0].name)
 		self.assertNotIn("voter_tag", votes[0])
 
-		with self.as_user(self.admin):
+		with self.as_user(self.admin), web_request():
 			self.assertEqual(frappe.get_doc("GP Poll", poll.name).as_dict()["votes"], [])
+
+	def test_a_webhook_does_not_send_the_voters_choice(self):
+		poll = self.poll(anonymous=1)
+		self.vote(poll, self.second_member, "No")
+		webhook = frappe._dict(webhook_data=[frappe._dict(key="votes", fieldname="votes")])
+
+		with self.as_user(self.second_member):
+			self.assertEqual(get_webhook_data(poll, webhook), {"votes": []})
 
 	def test_reading_the_poll_through_the_api_keeps_your_own_vote(self):
 		poll = self.poll(anonymous=1)
 		self.vote(poll, self.second_member, "No")
 
-		with self.as_user(self.second_member):
+		with self.as_user(self.second_member), web_request():
 			doc = frappe.get_doc("GP Poll", poll.name)
 			doc.apply_fieldlevel_read_permissions()
 			data = doc.as_dict()

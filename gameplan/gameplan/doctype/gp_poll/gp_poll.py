@@ -89,7 +89,7 @@ class GPPoll(HasReactions, Document, GPPollAttributes):
 					"voter_tag",
 				],
 			)
-			own = self.own_anonymous_vote(stored)
+			own = self.own_anonymous_vote(stored) if frappe.request else None
 			if own:
 				own.pop("voter_tag")
 				own.update(doctype="GP Poll Vote", user=frappe.session.user)
@@ -292,6 +292,8 @@ class GPPoll(HasReactions, Document, GPPollAttributes):
 				return
 			if not own.voter_tag:
 				frappe.throw(_("This vote was cast before anonymous votes could be retracted"))
+			if option is not None and own.option != option:
+				return
 			self.move_anonymous_count(own.option, -1)
 			self.votes = [d for d in self.votes if d is not own]
 		else:
