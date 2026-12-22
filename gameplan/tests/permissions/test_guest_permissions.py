@@ -19,9 +19,12 @@ The guest is set up the way production does it: granted, then joined. Joining ad
 GP Member row, which once made can_manage_space answer True for a guest.
 """
 
+from unittest.mock import patch
+
 import frappe
 from frappe.client import set_value
 
+from gameplan import permissions
 from gameplan.extends.client import get_list as get_client_list
 from gameplan.gameplan.doctype.gp_discussion.api import get_discussions
 from gameplan.gameplan.doctype.gp_discussion.gp_discussion import move_discussions
@@ -83,6 +86,15 @@ class TestGuestPermissions(GameplanTestCase):
 	def assert_denied(self, action, *args, **kwargs):
 		with self.as_user(self.guest), self.assertRaises(frappe.PermissionError):
 			action(*args, **kwargs)
+
+	def test_a_guest_write_check_reads_the_stored_comment_once(self):
+		comment = frappe.get_doc("GP Comment", self.member_comment.name)
+
+		with patch("gameplan.permissions._stored_version", wraps=permissions._stored_version) as stored:
+			allowed = permissions.can_write_content(self.guest.name, comment)
+
+		self.assertTrue(allowed)
+		self.assertEqual(stored.call_count, 1)
 
 	def test_a_guest_reaches_only_granted_spaces_and_their_communities(self):
 		self.assertTrue(

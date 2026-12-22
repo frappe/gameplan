@@ -469,6 +469,18 @@ class TestPollIntegrity(PollTestCase):
 			moderated.save()
 		self.assertIsNotNone(frappe.db.get_value("GP Poll", moderated_poll.name, "stopped_at"))
 
+	def test_another_member_cannot_rebuild_the_votes_with_identical_copies(self):
+		poll = self.vote(self.poll(), self.member, "Yes")
+		recorded = [vote.name for vote in poll.votes]
+
+		with self.as_user(self.second_member), self.assertRaises(frappe.PermissionError):
+			rebuilt = frappe.get_doc("GP Poll", poll.name)
+			rebuilt.set("votes", [vote.as_dict(no_default_fields=True) for vote in rebuilt.votes])
+			rebuilt.save()
+
+		poll.reload()
+		self.assertEqual([vote.name for vote in poll.votes], recorded)
+
 	def test_who_may_read_vote_on_and_delete_a_poll(self):
 		poll = self.poll()
 		self.assert_allowed(poll, "read", self.second_member)
