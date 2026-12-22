@@ -27,6 +27,7 @@ from gameplan.tests.fixtures import (
 	create_page,
 	create_space,
 	create_task,
+	duplicate_inserts_raise,
 	grant_guest_access,
 )
 from gameplan.visibility import (
@@ -435,6 +436,45 @@ class TestSpaceReadState(GameplanTestCase):
 		self.assertIsNone(visit.mark_all_read_at)
 		self.assertEqual(visit_count(other, self.member), 1)
 
+	def _another_tab_inserts_the_visit_after_the_check(self):
+		get_value = frappe.db.get_value
+		visit_filters = {"user": self.member.name, "project": str(self.space.name)}
+
+		def get_value_then_insert(doctype, *args, **kwargs):
+			result = get_value(doctype, *args, **kwargs)
+			if doctype == "GP Project Visit" and not result:
+				frappe.get_doc(
+					doctype="GP Project Visit", last_visit=frappe.utils.now(), **visit_filters
+				).insert(ignore_permissions=True)
+			return result
+
+		return patch.object(frappe.db, "get_value", side_effect=get_value_then_insert)
+
+	def test_a_first_space_visit_from_two_tabs_at_once_does_not_fail(self):
+		with self.as_user(self.member):
+			space = frappe.get_doc("GP Project", self.space.name)
+			with self._another_tab_inserts_the_visit_after_the_check(), duplicate_inserts_raise():
+				space.track_visit()
+
+		self.assertEqual(visit_count(self.space, self.member), 1)
+		self.assertEqual(frappe.message_log, [])
+
+	def test_marking_a_space_read_while_another_tab_records_the_first_visit_keeps_the_mark(self):
+		with self.as_user(self.member):
+			space = frappe.get_doc("GP Project", self.space.name)
+			with self._another_tab_inserts_the_visit_after_the_check(), duplicate_inserts_raise():
+				space.mark_all_as_read()
+
+		self.assertEqual(visit_count(self.space, self.member), 1)
+		self.assertIsNotNone(visit_of(self.space, self.member).mark_all_read_at)
+		self.assertEqual(frappe.message_log, [])
+
+	def test_a_first_space_visit_records_the_community(self):
+		with self.as_user(self.member):
+			frappe.get_doc("GP Project", self.space.name).track_visit()
+
+		self.assertEqual(visit_of(self.space, self.member, ["team"]).team, self.space.team)
+
 	def test_visits_and_mark_read_need_view_access(self):
 		"""A guest reaches a Space only through a GP Guest Access grant, and that grant is
 		the only thing `require_view_access` accepts from them. Both branches of
@@ -575,19 +615,12 @@ class TestSpaceUnreadCounts(GameplanTestCase):
 			{str(marked_read.name): 2, str(never_visited.name): 2, str(visited_not_marked.name): 1},
 		)
 
-	def test_duplicate_visit_rows_do_not_count_a_discussion_twice(self):
-		"""GP Project Visit indexes (user, project) without a uniqueness constraint and
-		`track_visit` takes no lock, so duplicate rows are reachable. The two read-tracking
-		predicates are exclusive per joined row, not per discussion: one row with
-		`mark_all_read_at` and one without would both fire and double the badge."""
+	def test_a_space_cannot_hold_two_visit_rows_for_one_user(self):
 		space = self.space("Duplicate Visit Space")
-		self.discussion("Unread One", space, "2026-01-03 09:00:00")
-		self.discussion("Unread Two", space, "2026-01-04 09:00:00")
-		self.discussion("Unread Three", space, "2026-01-05 09:00:00")
 		self.visit_space(space, self.member, self.MARKED_READ_AT, self.MARKED_READ_AT)
-		self.visit_space(space, self.member, self.MARKED_READ_AT)
 
-		self.assertEqual(self.counts(), {str(space.name): 3})
+		with self.assertRaises(frappe.UniqueValidationError):
+			self.visit_space(space, self.member, self.MARKED_READ_AT)
 
 	def test_unread_counts_are_limited_to_the_users_own_spaces(self):
 		"""The joined-space list once gated only the early return, not the counting query,
@@ -648,6 +681,40 @@ class TestSpaceMerge(GameplanTestCase):
 			frappe.get_doc("GP Project", source.name).merge_with_project(target.name)
 
 		self.assert_merged(source.name, target, discussion)
+
+	def test_merging_keeps_one_visit_for_someone_who_visited_both_spaces(self):
+		community = create_community("Merge Visits Community", members=[self.member, self.second_member])
+		source = create_space("Visited Merge Source", community)
+		target = create_space("Visited Merge Target", community)
+		earlier, later = OLD_TIMESTAMP, "2026-01-05 00:00:00"
+		for space, user, last_visit, mark_all_read_at in (
+			(source, self.member, later, later),
+			(target, self.member, earlier, earlier),
+			(source, self.second_member, later, later),
+			(target, self.second_member, later, earlier),
+			(source, self.admin, earlier, earlier),
+		):
+			frappe.get_doc(
+				doctype="GP Project Visit",
+				user=user.name,
+				project=space.name,
+				last_visit=last_visit,
+				mark_all_read_at=mark_all_read_at,
+			).insert(ignore_permissions=True)
+
+		frappe.get_doc("GP Project", source.name).merge_with_project(target.name)
+
+		for user, last_visit, mark_all_read_at in (
+			(self.member, later, earlier),
+			(self.second_member, later, earlier),
+			(self.admin, earlier, earlier),
+		):
+			with self.subTest(user=user.name):
+				self.assertEqual(visit_count(source, user), 0)
+				self.assertEqual(visit_count(target, user), 1)
+				visit = visit_of(target, user)
+				self.assertEqual(str(visit.last_visit), last_visit)
+				self.assertEqual(str(visit.mark_all_read_at), mark_all_read_at)
 
 	def test_merging_needs_manage_access_on_both_spaces(self):
 		community = create_community("Merge Gate Community", members=[self.member, self.second_member])

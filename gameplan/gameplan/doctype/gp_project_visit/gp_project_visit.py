@@ -19,3 +19,7 @@ def on_doctype_update():
 
 def add_indexes():
 	frappe.db.add_index("GP Project Visit", ["user", "project"])
+
+
+def after_doctype_insert():
+	frappe.db.add_unique("GP Project Visit", ["project", "user"])

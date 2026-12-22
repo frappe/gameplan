@@ -22,7 +22,7 @@ from gameplan.permissions import (
 	require_can_manage_space_members,
 )
 from gameplan.public_payload import for_viewer
-from gameplan.utils.document import with_stored_document
+from gameplan.utils.document import insert_unless_exists, with_stored_document
 from gameplan.visibility import (
 	HasVisibility,
 	check_public_space_placement,
@@ -157,6 +157,7 @@ class GPProject(HasVisibility, ManageMembersMixin, Archivable, Document):
 		if not frappe.db.exists("GP Project", target):
 			frappe.throw(f'Invalid Project "{project}"')
 		require_admin_to_publish(is_anonymous_eligible_space(self), is_anonymous_eligible_space(target))
+		self.delete_visits_already_in(target)
 		# Validation stays off: this doctype autoincrements, and validate_rename runs
 		# the new name through validate_name, which for an autoincrement doctype rewinds the
 		# table's sequence to the merge target's id — every subsequent insert would then
@@ -174,6 +175,26 @@ class GPProject(HasVisibility, ManageMembersMixin, Archivable, Document):
 		# now ignores its validate_rename argument so a client cannot switch the checks off.
 		self.name = rename_doc(doc=self, new=target, merge=True, validate=False)
 		self.reload()
+
+	def delete_visits_already_in(self, target):
+		fields = ["name", "user", "last_visit"]
+		in_target = {
+			visit.user: visit
+			for visit in frappe.get_all("GP Project Visit", filters={"project": str(target)}, fields=fields)
+		}
+		if not in_target:
+			return
+		in_both = frappe.get_all(
+			"GP Project Visit",
+			filters={"project": str(self.name), "user": ("in", list(in_target))},
+			fields=fields,
+		)
+		for visit in in_both:
+			kept = in_target[visit.user]
+			if visit.last_visit and (not kept.last_visit or visit.last_visit > kept.last_visit):
+				frappe.db.set_value("GP Project Visit", kept.name, "last_visit", visit.last_visit)
+		if in_both:
+			frappe.db.delete("GP Project Visit", {"name": ("in", [visit.name for visit in in_both])})
 
 	def require_can_manage_merge(self, target):
 		"""A merge empties this Space into `target`, so it needs manage rights on both.
@@ -240,17 +261,13 @@ class GPProject(HasVisibility, ManageMembersMixin, Archivable, Document):
 		if frappe.flags.read_only:
 			return
 
-		values = {"user": frappe.session.user, "project": self.name}
+		values = {"user": frappe.session.user, "project": str(self.name)}
+		now = frappe.utils.now()
 		existing = frappe.db.get_value("GP Project Visit", values)
 		if existing:
-			visit = frappe.get_doc("GP Project Visit", existing)
-			visit.last_visit = frappe.utils.now()
-			visit.save(ignore_permissions=True)
+			frappe.db.set_value("GP Project Visit", existing, "last_visit", now)
 		else:
-			visit = frappe.get_doc(doctype="GP Project Visit")
-			visit.update(values)
-			visit.last_visit = frappe.utils.now()
-			visit.insert(ignore_permissions=True)
+			insert_unless_exists("GP Project Visit", {**values, "team": self.team, "last_visit": now})
 
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
@@ -320,26 +337,19 @@ class GPProject(HasVisibility, ManageMembersMixin, Archivable, Document):
 	def mark_all_as_read(self):
 		"""Mark all discussions as read using a project-level timestamp."""
 		self.require_view_access()
-		user = frappe.session.user
-		project_name = self.name
 		now = frappe.utils.now()
 
 		# new unread record system
 		GPUnreadRecord.mark_all_as_read_for_project(self.name, frappe.session.user)
 
-		project_visit_name = frappe.db.get_value("GP Project Visit", {"user": user, "project": project_name})
-		if project_visit_name:
-			project_visit_doc = frappe.get_doc("GP Project Visit", project_visit_name)
-			project_visit_doc.set("mark_all_read_at", now)
-			project_visit_doc.last_visit = now
-			project_visit_doc.save(ignore_permissions=True)
+		values = {"user": frappe.session.user, "project": str(self.name)}
+		read = {"last_visit": now, "mark_all_read_at": now}
+		existing = frappe.db.get_value("GP Project Visit", values)
+		if existing:
+			frappe.db.set_value("GP Project Visit", existing, read)
 		else:
-			project_visit_doc = frappe.new_doc("GP Project Visit")
-			project_visit_doc.user = user
-			project_visit_doc.project = project_name
-			project_visit_doc.last_visit = now
-			project_visit_doc.set("mark_all_read_at", now)
-			project_visit_doc.insert(ignore_permissions=True)
+			insert_unless_exists("GP Project Visit", {**values, "team": self.team, **read})
+			frappe.db.set_value("GP Project Visit", values, read)
 
 
 @frappe.whitelist()
@@ -483,10 +493,8 @@ def get_unread_count():
 	# ("near UNION: syntax error").
 	#
 	# COUNT is DISTINCT because the two predicates are exclusive per JOINED ROW, not per
-	# discussion: GP Project Visit has no unique constraint on (user, project) and
-	# track_visit is a get-then-insert, so a Space can carry two visit rows for one user —
-	# one with mark_all_read_at, one without — and each discussion then satisfies both
-	# branches on different rows. The UNION this replaced deduped for the same reason.
+	# discussion. The unique (project, user) and (discussion, user) indexes keep each join
+	# to one row.
 	query = (
 		frappe.qb.from_(gd)
 		.select(gd.project, Count(gd.name).distinct().as_("unread_count"))

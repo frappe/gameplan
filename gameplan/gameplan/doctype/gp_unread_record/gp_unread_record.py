@@ -261,14 +261,13 @@ class GPUnreadRecord(Document):
 		read_at = str(frappe.utils.get_datetime(cutoff) - timedelta(microseconds=1)) if cutoff else now
 		existing_visits = GPUnreadRecord.get_project_visit_names(projects, user)
 
-		if existing_visits:
-			GPUnreadRecord.update_existing_project_visits(list(existing_visits.values()), now, read_at)
-
 		missing_projects = [project for project in projects if project not in existing_visits]
 		if missing_projects:
 			# Project access is already scoped by get_accessible_project_names_for_team;
 			# these visit rows are system-managed on behalf of the authenticated user.
 			GPUnreadRecord.create_project_visits(missing_projects, user, now, read_at)
+
+		GPUnreadRecord.update_project_visits(projects, user, now, read_at)
 
 	@staticmethod
 	def get_project_visit_names(projects: list[str], user):
@@ -285,7 +284,7 @@ class GPUnreadRecord(Document):
 		}
 
 	@staticmethod
-	def update_existing_project_visits(project_visit_names: list[str], last_visit, mark_all_read_at):
+	def update_project_visits(projects: list[str], user, last_visit, mark_all_read_at):
 		from frappe.query_builder import Case
 		from frappe.query_builder.functions import Coalesce
 
@@ -301,7 +300,7 @@ class GPUnreadRecord(Document):
 			frappe.qb.update(ProjectVisit)
 			.set(ProjectVisit.last_visit, last_visit)
 			.set(ProjectVisit.mark_all_read_at, forward_watermark)
-			.where(ProjectVisit.name.isin(project_visit_names))
+			.where((ProjectVisit.user == user) & ProjectVisit.project.isin(projects))
 		).run()
 
 	@staticmethod

@@ -203,3 +203,11 @@ def drain_search_index_queue():
 	drain = getattr(frappe.search.sqlite_search, "index_docs_in_queue", None)
 	if drain:
 		drain()
+
+
+def duplicate_inserts_raise():
+	"""Frappe 16 raises on a unique index clash even when told to ignore duplicates."""
+	db_insert = Document.db_insert
+	return patch.object(
+		Document, "db_insert", autospec=True, side_effect=lambda doc, *args, **kwargs: db_insert(doc)
+	)

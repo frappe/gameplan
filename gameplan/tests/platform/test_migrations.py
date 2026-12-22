@@ -10,6 +10,9 @@ from gameplan.gameplan.doctype.gp_discussion.api import get_discussions
 from gameplan.gameplan.doctype.gp_project.patches.assign_default_team_to_uncategorized_spaces import (
 	execute as assign_default_team,
 )
+from gameplan.gameplan.doctype.gp_project_visit.patches.add_unique_constraint import (
+	execute as add_project_visit_unique_constraint,
+)
 from gameplan.gameplan.doctype.gp_team.patches.join_active_users_to_communities import (
 	execute as join_active_users,
 )
@@ -105,6 +108,57 @@ class TestAssignDefaultTeamMigration(IntegrationTestCase):
 		self.assertEqual(frappe.db.get_value("GP Discussion", discussion.name, "team"), team.name)
 		after = get_discussions(filters={"team": team.name, "project": project.name}, limit=50)
 		self.assertIn(discussion.name, [d.name for d in after])
+
+
+class TestProjectVisitUniqueConstraintPatch(IntegrationTestCase):
+	USER = "patch-visit-user@example.com"
+	OTHER_USER = "patch-visit-other@example.com"
+	SPACE = "patch-visit-space"
+
+	def tearDown(self):
+		frappe.db.delete("GP Project Visit", {"project": self.SPACE})
+		add_project_visit_unique_constraint()
+		frappe.db.commit()
+
+	def _drop_unique_index(self):
+		if frappe.db.db_type == "sqlite":
+			frappe.db.sql("drop index if exists `tabGP Project Visit_unique_project_user`")
+		else:
+			frappe.db.sql("alter table `tabGP Project Visit` drop index if exists unique_project_user")
+
+	def _visit(self, user, last_visit, mark_all_read_at=None):
+		frappe.get_doc(
+			doctype="GP Project Visit",
+			user=user,
+			project=self.SPACE,
+			last_visit=last_visit,
+			mark_all_read_at=mark_all_read_at,
+		).insert(ignore_permissions=True, ignore_links=True)
+
+	def test_duplicate_visits_merge_into_one_row_with_the_newest_timestamps(self):
+		self._drop_unique_index()
+		self._visit(self.USER, "2026-01-03 00:00:00")
+		self._visit(self.USER, "2026-01-01 00:00:00", "2026-01-02 00:00:00")
+		self._visit(self.USER, "2026-01-02 00:00:00")
+		self._visit(self.OTHER_USER, "2026-01-05 00:00:00")
+
+		add_project_visit_unique_constraint()
+
+		visits = frappe.get_all(
+			"GP Project Visit",
+			filters={"project": self.SPACE},
+			fields=["user", "last_visit", "mark_all_read_at"],
+			order_by="user asc",
+		)
+		self.assertEqual(
+			[(v.user, str(v.last_visit), v.mark_all_read_at and str(v.mark_all_read_at)) for v in visits],
+			[
+				(self.OTHER_USER, "2026-01-05 00:00:00", None),
+				(self.USER, "2026-01-03 00:00:00", "2026-01-02 00:00:00"),
+			],
+		)
+		with self.assertRaises(frappe.UniqueValidationError):
+			self._visit(self.USER, "2026-01-04 00:00:00")
 
 
 class TestFetchFromTeam(IntegrationTestCase):
