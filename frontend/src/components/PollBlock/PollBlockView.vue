@@ -1,8 +1,8 @@
 <template>
-  <NodeViewWrapper class="not-prose my-3" contenteditable="false">
+  <NodeViewWrapper data-type="poll" class="not-prose my-3" contenteditable="false">
     <div
       v-if="node.attrs.poll"
-      class="min-w-[50%] max-w-fit rounded-6 border border-outline-gray-2 px-4 py-3"
+      class="rounded-6 border border-outline-gray-2 px-4 pt-4 sm:min-w-[50%] sm:max-w-fit"
     >
       <Poll
         v-if="poll"
@@ -58,13 +58,14 @@
           @update:model-value="update({ multiple_answers: Boolean($event) })"
         />
         <Button variant="ghost" icon-left="lucide-clock" @click="showEndTime = true">
-          {{ draft.stopped_at ? `Ends ${endTimeLabel(draft.stopped_at)}` : 'Set end time' }}
+          {{ endLabel }}
         </Button>
         <Button class="ms-auto" @click="deleteNode()">Remove poll</Button>
       </div>
       <PollEndDialog
         v-model="showEndTime"
         :initial="draft.stopped_at"
+        :required="draft.anonymous"
         @schedule="setEndTime"
         @clear="setEndTime(null)"
       />
@@ -94,6 +95,10 @@ const draft = computed<PollDraft | null>(() => props.node.attrs.draft)
 const poll = computed(() => {
   const rows = thread?.embeddedPolls?.data ?? thread?.polls.data
   return rows?.find((p) => String(p.name) === String(props.node.attrs.poll))
+})
+const endLabel = computed(() => {
+  if (draft.value?.stopped_at) return `Ends ${endTimeLabel(draft.value.stopped_at)}`
+  return draft.value?.anonymous ? 'Ends 7 days after posting' : 'Set end time'
 })
 
 onMounted(() => {

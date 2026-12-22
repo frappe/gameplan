@@ -105,10 +105,14 @@ class TestParentManagedRows(GameplanTestCase):
 					with self.subTest(edit=name):
 						edited = frappe.get_doc("GP Poll", poll.name)
 						edit(edited)
-						with self.assertRaises(frappe.PermissionError):
+						if anonymous and name == "votes":
 							edited.save()
+						else:
+							with self.assertRaises(frappe.PermissionError):
+								edited.save()
 						stored = frappe.get_doc("GP Poll", poll.name)
-						self.assertEqual([d.user for d in stored.votes], [self.member.name])
+						voter = None if anonymous else self.member.name
+						self.assertEqual([(d.user, d.option) for d in stored.votes], [(voter, "Yes")])
 						self.assertEqual([d.votes for d in stored.options], [1, 0])
 						self.assertEqual(stored.total_votes, 1)
 

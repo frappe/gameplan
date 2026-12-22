@@ -79,8 +79,9 @@ describe('Poll lifecycle', () => {
     pollChoice('Pizza').should('have.attr', 'aria-checked', 'true')
     cy.contains('1 vote').should('exist')
 
-    // A radio cannot clear itself, so leaving the poll unanswered goes through the menu.
-    cy.selectDropdownOption('Poll options', 'Retract vote')
+    // A radio cannot clear itself, so leaving the poll unanswered goes through the
+    // Retract vote button under the options.
+    cy.contains('button', 'Retract vote').click()
     cy.dialog('button:contains("Retract vote")').click()
     cy.wait('@retractVote')
     pollChoice('Pizza').should('have.attr', 'aria-checked', 'false')
@@ -168,14 +169,58 @@ describe('Poll lifecycle', () => {
     cy.visit(`/g/community/${community}/space/${space}/discussion/${discussion}`)
     cy.contains('Ship on Friday?').should('be.visible')
     pollAnswer('Yes').should('be.enabled')
-    cy.selectDropdownOption('Poll options', 'End poll')
+    cy.get('button[aria-label="Poll options"]').should('not.exist')
+    cy.selectDropdownOption('Comment options', 'End poll')
     cy.dialog('button:contains("End poll")').click()
     cy.wait('@stopPoll')
 
     cy.contains('Ended').should('exist')
-    // Nothing is left in a stopped multiple-answer poll's menu, so the button is hidden.
-    cy.get('button[aria-label="Poll options"]').should('not.exist')
     pollAnswer('Yes').should('be.disabled')
+    cy.iconButton('Comment options').click()
+    cy.get('[role="menuitem"]:visible').should('not.contain.text', 'End poll')
+    cy.get('body').type('{esc}')
+  })
+
+  it('changes and retracts an anonymous vote, and keeps the choice across a reload', () => {
+    cy.request({
+      method: 'POST',
+      url: '/api/v2/document/GP%20Poll',
+      body: {
+        title: 'Pick a launch day',
+        discussion,
+        anonymous: 1,
+        options: [{ title: 'Monday' }, { title: 'Friday' }],
+      },
+    })
+
+    cy.intercept('POST', '/api/v2/document/GP%20Poll/*/method/submit_vote').as('submitVote')
+    cy.intercept('POST', '/api/v2/document/GP%20Poll/*/method/retract_vote').as('retractVote')
+    cy.visit(`/g/community/${community}/space/${space}/discussion/${discussion}`)
+    cy.contains('Pick a launch day').should('be.visible')
+    cy.contains('Anonymous').should('exist')
+
+    pollChoice('Monday').click()
+    cy.wait('@submitVote').its('request.body.option').should('equal', 'Monday')
+    cy.get('[role="dialog"]').should('not.exist')
+    pollChoice('Monday').should('have.attr', 'aria-checked', 'true')
+    cy.contains('1 vote').should('exist')
+
+    pollChoice('Friday').click()
+    cy.wait('@submitVote').its('request.body.option').should('equal', 'Friday')
+    pollChoice('Monday').should('have.attr', 'aria-checked', 'false')
+    pollChoice('Friday').should('have.attr', 'aria-checked', 'true')
+    cy.contains('1 vote').should('exist')
+
+    cy.reload()
+    cy.contains('Pick a launch day').should('be.visible')
+    pollChoice('Friday').should('have.attr', 'aria-checked', 'true')
+    pollChoice('Monday').should('have.attr', 'aria-checked', 'false')
+
+    cy.contains('button', 'Retract vote').click()
+    cy.dialog('button:contains("Retract vote")').click()
+    cy.wait('@retractVote')
+    pollChoice('Friday').should('have.attr', 'aria-checked', 'false')
+    cy.contains('0 votes').should('exist')
   })
 
   // A poll is a post like any other, so it carries reactions too, and its author hears
