@@ -131,7 +131,7 @@ class GPUnreadRecord(Document):
 			.set(UnreadRecord.is_unread, 0)
 			.where(
 				(UnreadRecord.user == user)
-				& (UnreadRecord.discussion == discussion)
+				& (UnreadRecord.discussion == str(discussion))
 				& (UnreadRecord.is_unread == 1)
 			)
 		)
@@ -146,7 +146,7 @@ class GPUnreadRecord(Document):
 			"GP Unread Record",
 			{
 				"user": user,
-				"discussion": discussion,
+				"discussion": str(discussion),
 				"comment": ["is", "not set"],
 			},
 			"name",
@@ -190,7 +190,7 @@ class GPUnreadRecord(Document):
 			.set(UnreadRecord.is_unread, 0)
 			.where(
 				(UnreadRecord.user == user)
-				& (UnreadRecord.project == project)
+				& (UnreadRecord.project == str(project))
 				& (UnreadRecord.is_unread == 1)
 			)
 		)

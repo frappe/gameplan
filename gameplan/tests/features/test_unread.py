@@ -213,6 +213,23 @@ class TestUnreadWatermarks(GameplanTestCase):
 		move_discussion(discussion, target.name)
 		self.assertEqual(frappe.db.get_value("GP Unread Record", record, "project"), str(target.name))
 
+	def test_saving_a_discussion_in_place_is_not_a_move(self):
+		# The saved copy holds the Space as "12" and link validation sets it to 12. Compared
+		# as they are, every save looked like a move: it rewrote the unread records and
+		# queued a reindex of every reply.
+		discussion = frappe.get_doc("GP Discussion", create_discussion("In place", self.space).name)
+		discussion.title = "In place, renamed"
+
+		with (
+			patch.object(GPUnreadRecord, "update_project_for_discussion") as update_project,
+			patch("gameplan.search_sqlite.frappe.enqueue") as enqueue,
+		):
+			discussion.save(ignore_permissions=True)
+
+		update_project.assert_not_called()
+		methods = [call.args[0] for call in enqueue.call_args_list if call.args]
+		self.assertNotIn("gameplan.search_sqlite.reindex_comments", methods)
+
 	def test_marking_read_or_unread_tells_that_user_over_realtime(self):
 		"""Without this push, another open tab's sidebar/rail unread dot stays stale until
 		a manual reload — see the `gameplan:unread_counts_changed` listener in
