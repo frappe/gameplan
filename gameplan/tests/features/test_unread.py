@@ -96,19 +96,18 @@ class TestUnreadWatermarks(GameplanTestCase):
 
 	def test_marking_a_community_read_while_another_tab_records_the_first_visit_keeps_the_mark(self):
 		get_project_visit_names = GPUnreadRecord.get_project_visit_names
-		checked = []
+		snapshot = []
 
 		def another_tab_inserts_after_the_check(projects, user):
-			names = get_project_visit_names(projects, user)
-			if not checked:
+			if not snapshot:
+				snapshot.append(get_project_visit_names(projects, user))
 				frappe.get_doc(
 					doctype="GP Project Visit",
 					user=self.reader.name,
 					project=self.space.name,
 					last_visit=now(),
 				).insert(ignore_permissions=True)
-			checked.append(projects)
-			return names
+			return snapshot[0]
 
 		with patch.object(
 			GPUnreadRecord, "get_project_visit_names", side_effect=another_tab_inserts_after_the_check
