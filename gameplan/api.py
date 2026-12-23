@@ -272,6 +272,7 @@ def _invite_by_email(emails: str, role: str, projects: list = None) -> dict:
 		filters={
 			"email": ["in", email_list],
 			"role": ["in", ["Gameplan Admin", "Gameplan Member"]],
+			"status": "Pending",
 		},
 		pluck="email",
 	)
