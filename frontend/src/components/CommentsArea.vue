@@ -303,6 +303,8 @@ interface Props {
   // rights for deleting others' comments/polls.
   space?: Space | null
   newCommentsFrom?: string
+  // Whether `newCommentsFrom` and the URL hold the reader's current unread reply or poll.
+  unreadReady?: boolean
   readOnlyMode?: boolean
   // A closed discussion takes no new comments; the composer becomes a notice bar.
   closed?: boolean
@@ -388,7 +390,7 @@ const draft = useDraftSync({
 const draftData = draft.data
 const isPosting = draft.committing
 const isDraftLoading = draft.isLoading
-const newMessagesFrom = ref(props.newCommentsFrom)
+const newMessagesFrom = ref<string>()
 const highlightedItem = ref<{ doctype: string; name: string } | null>(null)
 const addCommentHeight = ref(0)
 const newCommentEditor = useTemplateRef('newCommentEditor')
@@ -420,24 +422,8 @@ const comments = useList<GPComment>({
   start: replyPageStart,
   limit: isAnonymousVisitor() ? PUBLIC_PAGE_SIZE : 99999,
   onSuccess() {
-    // Reconnect and socket refreshes must preserve the reader's scroll position.
-    if (positionedFor === String(props.name)) return
-    if (route.query.comment) {
-      if (route.query.comment === 'first_post') {
-        router.replace({ query: route.query.page ? { page: route.query.page } : {} })
-        positionedFor = String(props.name)
-        return
-      }
-      const comment = comments.data?.find((c) => String(c.name) === route.query.comment)
-      if (!comment) return
-      scrollToItem(comment)
-    } else {
-      // Signed-in readers land on the newest reply. Logged-out readers have no read
-      // history, so they start at the top of the post like any public page.
-      if (route.query.fromSearch || isAnonymousVisitor() || !comments.data?.length) return
-      scrollToEnd()
-    }
-    positionedFor = String(props.name)
+    commentsLoaded = true
+    positionReader()
   },
 })
 
@@ -449,7 +435,52 @@ const bookmarks = useList<GPBookmark>({
   limit: 99999,
 })
 
+let commentsLoaded = false
 let positionedFor: string | null = null
+
+/**
+ * Scrolls to where the reader should start. The comments, the polls and the unread reply
+ * arrive in any order, so each of them calls this and the last one scrolls.
+ */
+function positionReader() {
+  // Reconnect and socket refreshes must preserve the reader's scroll position.
+  if (!props.unreadReady || !commentsLoaded || positionedFor === String(props.name)) return
+  if (route.query.comment) {
+    if (route.query.comment === 'first_post') {
+      router.replace({ query: route.query.page ? { page: route.query.page } : {} })
+      positionedFor = String(props.name)
+      return
+    }
+    const comment = comments.data?.find((c) => String(c.name) === route.query.comment)
+    if (!comment) return
+    scrollToItem(comment)
+  } else if (route.query.poll) {
+    const poll = [...(polls.data ?? []), ...(embeddedPolls?.data ?? [])].find(
+      (p) => String(p.name) === route.query.poll,
+    )
+    const item = poll?.comment
+      ? comments.data?.find((c) => String(c.name) === String(poll.comment))
+      : poll
+    if (!item) return
+    scrollToItem(item)
+  } else {
+    // Signed-in readers land on the newest reply. Logged-out readers have no read
+    // history, so they start at the top of the post like any public page.
+    if (route.query.fromSearch || isAnonymousVisitor() || !comments.data?.length) return
+    scrollToEnd()
+  }
+  positionedFor = String(props.name)
+}
+
+watch(
+  () => props.unreadReady,
+  (ready) => {
+    if (!ready) return
+    newMessagesFrom.value = props.newCommentsFrom
+    positionReader()
+  },
+  { immediate: true },
+)
 
 const activities = useList<GPActivity>({
   doctype: 'GP Activity',
@@ -504,7 +535,7 @@ const polls = useList<GPPoll>({
   transform(data) {
     return data.map((d) => ({ ...d, doctype: 'GP Poll' }))
   },
-  onSuccess: scrollToLinkedPoll,
+  onSuccess: positionReader,
 })
 
 const embeddedPolls = isAnonymousVisitor()
@@ -517,17 +548,9 @@ const embeddedPolls = isAnonymousVisitor()
         comment: ['in', (comments.data ?? []).filter((c) => !c.deleted_at).map((c) => c.name)],
       }),
       limit: PUBLIC_PAGE_SIZE,
-      onSuccess: scrollToLinkedPoll,
+      onSuccess: positionReader,
     })
   : undefined
-
-function scrollToLinkedPoll(data: GPPoll[]) {
-  if (!route.query.poll) return
-  const poll = data.find((p) => String(p.name) === route.query.poll)
-  scrollToItem(
-    poll?.comment ? comments.data?.find((c) => String(c.name) === String(poll.comment)) : poll,
-  )
-}
 
 provide(threadPollsKey, {
   polls,
@@ -749,6 +772,7 @@ async function submitComment() {
 }
 
 async function scrollToEnd() {
+  stopHolding()
   await wait(50)
   _scrollToEnd()
   await wait(100)
@@ -785,29 +809,39 @@ async function scrollToItem(item: any) {
     }
   }
   setTimeout(() => {
+    stopHolding()
     highlightedItem.value = null
     router.replace({ query: route.query.page ? { page: route.query.page } : {} })
   }, 10000)
 }
 
+let holdObserver: ResizeObserver | undefined
+
+/** Scrolls to `$el` and keeps it there while images above it load, until the reader acts. */
 async function scrollToElement($el: HTMLElement) {
   await wait(50)
-  let top = _scrollToElement($el)
-  await wait(100)
-  const scrollContainer = shellScrollContainer.value
-  if (!scrollContainer) return
-  if (scrollContainer.scrollTop != top) {
-    _scrollToElement($el)
-  }
+  stopHolding()
+  _scrollToElement($el)
+  if (!$el.offsetParent) return
+  // Its top is measured from offsetParent, which grows with everything above it.
+  holdObserver = new ResizeObserver(() => _scrollToElement($el))
+  holdObserver.observe($el.offsetParent)
 }
+
+function stopHolding() {
+  holdObserver?.disconnect()
+}
+
+useEventListener(window, ['wheel', 'touchmove', 'pointerdown', 'keydown'], stopHolding, {
+  passive: true,
+})
 
 function _scrollToElement($el: HTMLElement) {
   const scrollContainer = shellScrollContainer.value
-  if (!scrollContainer) return 0
+  if (!scrollContainer) return
   const headerHeight = 64
   const top = $el.offsetTop - scrollContainer.scrollTop - headerHeight
   scrollContainer.scrollBy({ top, left: 0 })
-  return top
 }
 
 function wait(ms: number) {
@@ -950,6 +984,7 @@ onUnmounted(() => {
   unsubscribeFromDoc?.()
   mutationObserver?.disconnect()
   resizeObserver?.disconnect()
+  stopHolding()
   stopComposerResize()
 })
 
