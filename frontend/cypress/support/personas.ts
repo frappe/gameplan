@@ -31,6 +31,30 @@ export const personas = {
 
 export type PersonaName = keyof typeof personas
 
+/**
+ * Remember each persona's User ID, as the last `resetData` returned them. Frappe v17 gives
+ * new users a random ID, so it is not always the email. `Cypress.env` is shared between the
+ * spec and the support file, which are separate bundles; module state is not.
+ */
+export function rememberUserIds(idsByEmail: Record<string, string>) {
+  Cypress.env('userIds', idsByEmail)
+}
+
+/** A persona's User ID. Call it after `resetData` has run, inside a `then` or later. */
+export function userId(persona: PersonaName): string {
+  if (persona === 'admin') return 'Administrator'
+  const id = Cypress.env('userIds')?.[personas[persona].email]
+  if (!id) throw new Error(`No User ID for ${persona}: call resetData first`)
+  return id
+}
+
+/** Continue only once the server itself names `persona` as the acting user. */
+export function expectSignedInAs(persona: PersonaName) {
+  return cy.request('/api/method/frappe.auth.get_logged_user').then(({ body }) => {
+    expect(body.message, 'signed-in user').to.eq(userId(persona))
+  })
+}
+
 declare global {
   namespace Cypress {
     interface Chainable {
@@ -90,9 +114,7 @@ Cypress.Commands.add('switchUser', (persona: PersonaName) => {
   // as a guest error instead of quietly passing as the previous user.
   cy.clearCookies()
   cy.loginAs(persona)
-  cy.request('/api/method/frappe.auth.get_logged_user')
-    .its('body.message')
-    .should('eq', personas[persona].email)
+  expectSignedInAs(persona)
 })
 
 // Export for ES module compatibility

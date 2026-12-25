@@ -39,7 +39,8 @@
    "in_list_view": 1,
    "in_standard_filter": 1,
    "label": "Discussion",
-   "options": "GP Discussion"
+   "options": "GP Discussion",
+   "search_index": 1
   },
   {
    "fieldname": "project",
@@ -55,13 +56,14 @@
    "in_list_view": 1,
    "in_standard_filter": 1,
    "label": "Comment",
-   "options": "GP Comment"
+   "options": "GP Comment",
+   "search_index": 1
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2025-08-19 15:59:12.679694",
+ "modified": "2026-12-21 23:00:00.000000",
  "modified_by": "faris@erpnext.com",
  "module": "Gameplan",
  "name": "GP Unread Record",

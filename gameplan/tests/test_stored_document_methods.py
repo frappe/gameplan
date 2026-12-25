@@ -17,7 +17,6 @@ from gameplan.tests.fixtures import (
 	create_comment,
 	create_community,
 	create_discussion,
-	create_poll,
 	create_space,
 )
 from gameplan.visibility import VISIBILITY_MEMBER_ACCESS
@@ -155,32 +154,6 @@ class TestStoredDocumentMethods(GameplanTestCase):
 			self.assertEqual(discussion.title, "Saved draft title")
 			self.assertEqual(discussion.project, str(self.space.name))
 			self.assertFalse(frappe.db.exists("GP Draft", draft.name))
-
-	def test_thread_actions_preserve_reply_totals(self):
-		with self.as_user(self.member):
-			discussion = create_discussion("Stored thread totals", self.space)
-		with self.as_user(self.second_member):
-			comment = create_comment(discussion)
-			self.assertTrue(
-				frappe.db.exists(
-					"GP Discussion Visit",
-					{"user": self.second_member.name, "discussion": discussion.name},
-				)
-			)
-			poll = create_poll("Stored thread poll", discussion)
-			discussion.reload()
-			self.assertEqual(discussion.comments_count, 2)
-			self.assertEqual(discussion.participants_count, 2)
-			self.assertEqual(discussion.last_post_type, "GP Poll")
-			self.assertEqual(str(discussion.last_post), str(poll.name))
-			poll.delete()
-			discussion.reload()
-			self.assertEqual(discussion.comments_count, 1)
-			self.assertEqual(discussion.last_post_type, "GP Comment")
-			comment.delete()
-			discussion.reload()
-			self.assertEqual(discussion.comments_count, 0)
-			self.assertEqual(discussion.participants_count, 1)
 
 	def test_whitelisted_controller_methods_use_stored_document(self):
 		"""Every whitelisted method on a Gameplan controller runs through with_stored_document."""

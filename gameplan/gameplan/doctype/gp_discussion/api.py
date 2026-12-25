@@ -285,7 +285,7 @@ def include_last_post_content(discussions):
 					and comment.reference_doctype == "GP Discussion"
 					and str(comment.reference_name) == str(discussion.name)
 				):
-					discussion.last_comment_content = html_to_text_preview(comment.content)
+					discussion.last_comment_content = html_to_text_preview(comment.content, skip_quotes=True)
 			if discussion.last_post_type == "GP Poll":
 				poll = last_poll_title_map.get(cint(discussion.last_post))
 				if poll and str(poll.discussion) == str(discussion.name):
@@ -293,7 +293,7 @@ def include_last_post_content(discussions):
 
 		if not discussion.last_post:
 			discussion.last_post_by = discussion.owner
-			discussion.last_comment_content = html_to_text_preview(discussion.content)
+			discussion.last_comment_content = html_to_text_preview(discussion.content, skip_quotes=True)
 
 	return discussions
 
@@ -321,7 +321,7 @@ def include_bookmarked_post(discussions):
 			if not post:
 				continue
 		discussion.bookmarked_post_by = post.owner
-		discussion.bookmarked_post_content = html_to_text_preview(post.content)
+		discussion.bookmarked_post_content = html_to_text_preview(post.content, skip_quotes=True)
 		discussion.bookmarked_post_at = post.creation
 		result.append(discussion)
 

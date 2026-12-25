@@ -16,8 +16,14 @@ from gameplan.tests.fixtures import (
 )
 from gameplan.visibility import VISIBILITY_MEMBER_ACCESS
 
+THUMBS_UP = "\U0001f44d"
 
-class ArchivedSpaceTestCase(GameplanTestCase):
+
+def archived_message(action):
+	return rf"Space Archived Content Space is archived\. Cannot {action}\."
+
+
+class TestArchivedSpaces(GameplanTestCase):
 	def setUp(self):
 		super().setUp()
 		self.community = create_community(
@@ -32,259 +38,98 @@ class ArchivedSpaceTestCase(GameplanTestCase):
 		self.space.reload()
 		self.space.archive()
 
-
-class TestArchivedPageMutations(ArchivedSpaceTestCase):
-	def test_cannot_create_a_page_in_an_archived_space(self):
-		with self.as_user(self.member):
-			with self.assertRaisesRegex(frappe.ValidationError, "archived"):
-				frappe.get_doc(
-					doctype="GP Page",
-					title="Blocked Page",
-					project=self.space.name,
-					content="<p>Should not be saved</p>",
-				).insert()
-
-	def test_cannot_edit_a_page_in_an_archived_space(self):
-		with self.as_user(self.member):
-			page = frappe.get_doc("GP Page", self.page.name)
-			page.content = "<p>Blocked edit</p>"
-			with self.assertRaisesRegex(
-				frappe.ValidationError,
-				r"Space Archived Content Space is archived\. Cannot modify pages\.",
-			):
-				page.save()
-
-		self.page.reload()
-		self.assertEqual(self.page.content, "Test content")
-
-	def test_cannot_delete_a_page_in_an_archived_space(self):
-		with self.as_user(self.member):
-			with self.assertRaisesRegex(
-				frappe.ValidationError,
-				r"Space Archived Content Space is archived\. Cannot delete pages\.",
-			):
-				frappe.delete_doc("GP Page", self.page.name)
-
-		self.assertTrue(frappe.db.exists("GP Page", self.page.name))
-
-
-class TestArchivedTaskMutations(ArchivedSpaceTestCase):
-	def test_cannot_create_a_task_in_an_archived_space(self):
-		with self.as_user(self.member):
-			with self.assertRaisesRegex(frappe.ValidationError, "archived"):
-				frappe.get_doc(
-					doctype="GP Task",
-					title="Blocked Task",
-					project=self.space.name,
-				).insert()
-
-	def test_cannot_edit_a_task_in_an_archived_space(self):
-		with self.as_user(self.member):
-			task = frappe.get_doc("GP Task", self.task.name)
-			task.title = "Blocked edit"
-			with self.assertRaisesRegex(frappe.ValidationError, "archived"):
-				task.save()
-
-		self.task.reload()
-		self.assertEqual(self.task.title, "Existing Task")
-
-	def test_cannot_delete_a_task_in_an_archived_space(self):
-		with self.as_user(self.member):
-			with self.assertRaisesRegex(
-				frappe.ValidationError,
-				r"Space Archived Content Space is archived\. Cannot delete tasks\.",
-			):
-				frappe.delete_doc("GP Task", self.task.name)
-
-		self.assertTrue(frappe.db.exists("GP Task", self.task.name))
-
-
-class TestArchivedCommentMutations(ArchivedSpaceTestCase):
-	def test_cannot_add_a_comment_to_a_discussion_in_an_archived_space(self):
-		with self.as_user(self.member):
-			with self.assertRaisesRegex(
-				frappe.ValidationError,
-				r"Space Archived Content Space is archived\. Cannot add comments\.",
-			):
-				frappe.get_doc(
-					doctype="GP Comment",
-					reference_doctype="GP Discussion",
-					reference_name=self.discussion.name,
-					content="Blocked discussion comment",
-				).insert()
-
-	def test_cannot_add_a_comment_to_a_task_in_an_archived_space(self):
-		with self.as_user(self.member):
-			with self.assertRaisesRegex(
-				frappe.ValidationError,
-				r"Space Archived Content Space is archived\. Cannot add comments\.",
-			):
-				frappe.get_doc(
-					doctype="GP Comment",
-					reference_doctype="GP Task",
-					reference_name=self.task.name,
-					content="Blocked task comment",
-				).insert()
-
-	def test_cannot_edit_a_comment_in_an_archived_space(self):
-		with self.as_user(self.member):
-			comment = frappe.get_doc("GP Comment", self.comment.name)
-			comment.content = "Blocked edit"
-			with self.assertRaisesRegex(
-				frappe.ValidationError,
-				r"Space Archived Content Space is archived\. Cannot edit comments\.",
-			):
-				comment.save()
-
-		self.comment.reload()
-		self.assertEqual(self.comment.content, "Existing comment")
-
-	def test_can_react_to_a_comment_in_an_archived_space(self):
+	def test_archived_content_stays_readable_and_reactable(self):
 		with self.as_user(self.second_member):
+			page = frappe.get_doc("GP Page", self.page.name)
+			page.check_permission("read")
+			self.assertEqual(page.content, "Test content")
+
 			comment = frappe.get_doc("GP Comment", self.comment.name)
-			comment.react(operations=[{"emoji": "\U0001f44d", "operation": "add"}])
+			comment.react(operations=[{"emoji": THUMBS_UP, "operation": "add"}])
 
 		self.comment.reload()
 		self.assertTrue(
 			any(
-				reaction.user == self.second_member.name and reaction.emoji == "\U0001f44d"
+				reaction.user == self.second_member.name and reaction.emoji == THUMBS_UP
 				for reaction in self.comment.get_reactions()
 			)
 		)
 
-	def test_can_comment_in_a_non_archived_space(self):
-		live_space = create_space("Live Comment Space", self.community)
-		discussion = create_discussion("Live Discussion", live_space, owner=self.member)
+	def test_archived_space_blocks_creating_editing_and_deleting_content(self):
+		def new_comment(doctype, name):
+			return frappe.get_doc(
+				doctype="GP Comment", reference_doctype=doctype, reference_name=name, content="Blocked"
+			)
 
-		with self.as_user(self.member):
-			comment = create_comment(discussion, content="Allowed comment")
+		def edited(doctype, name, field, value):
+			doc = frappe.get_doc(doctype, name)
+			doc.set(field, value)
+			return doc
 
-		self.assertTrue(comment.name)
+		attempts = [
+			(
+				"create page",
+				"archived",
+				lambda: frappe.get_doc(
+					doctype="GP Page", title="Blocked", project=self.space.name, content="<p>No</p>"
+				).insert(),
+			),
+			(
+				"edit page",
+				archived_message("modify pages"),
+				lambda: edited("GP Page", self.page.name, "content", "<p>Blocked edit</p>").save(),
+			),
+			(
+				"delete page",
+				archived_message("delete pages"),
+				lambda: frappe.delete_doc("GP Page", self.page.name),
+			),
+			(
+				"create task",
+				"archived",
+				lambda: frappe.get_doc(doctype="GP Task", title="Blocked", project=self.space.name).insert(),
+			),
+			(
+				"edit task",
+				"archived",
+				lambda: edited("GP Task", self.task.name, "title", "Blocked edit").save(),
+			),
+			(
+				"delete task",
+				archived_message("delete tasks"),
+				lambda: frappe.delete_doc("GP Task", self.task.name),
+			),
+			(
+				"comment on discussion",
+				archived_message("add comments"),
+				lambda: new_comment("GP Discussion", self.discussion.name).insert(),
+			),
+			(
+				"comment on task",
+				archived_message("add comments"),
+				lambda: new_comment("GP Task", self.task.name).insert(),
+			),
+			(
+				"edit comment",
+				archived_message("edit comments"),
+				lambda: edited("GP Comment", self.comment.name, "content", "Blocked edit").save(),
+			),
+		]
+		for label, message, attempt in attempts:
+			with self.subTest(label), self.as_user(self.member):
+				with self.assertRaisesRegex(frappe.ValidationError, message):
+					attempt()
 
-	def test_unarchiving_restores_commenting(self):
-		self.space.unarchive()
+		# This guard predates the page/task enforcement and does not claim coverage for
+		# archived discussion edits or deletes.
+		with self.assertRaisesRegex(frappe.ValidationError, "archived"):
+			create_discussion("Blocked Discussion", self.space)
 
-		with self.as_user(self.member):
-			comment = create_comment(self.discussion, content="Comment after unarchive")
+		self.assertEqual(frappe.db.get_value("GP Page", self.page.name, "content"), "Test content")
+		self.assertEqual(frappe.db.get_value("GP Task", self.task.name, "title"), "Existing Task")
+		self.assertEqual(frappe.db.get_value("GP Comment", self.comment.name, "content"), "Existing comment")
 
-		self.assertTrue(comment.name)
-
-
-class TestArchivedContentMoves(ArchivedSpaceTestCase):
-	def setUp(self):
-		super().setUp()
-		self.live_space = create_space("Live Destination", self.community)
-		self.other_live_space = create_space("Other Live Destination", self.community)
-
-	def test_cannot_move_a_page_out_of_an_archived_space(self):
-		with self.as_user(self.member):
-			page = frappe.get_doc("GP Page", self.page.name)
-			page.project = self.live_space.name
-			page.title = "Escaped and renamed"
-			with self.assertRaisesRegex(frappe.ValidationError, "archived"):
-				page.save()
-
-		self.page.reload()
-		self.assertEqual(self.page.project, str(self.space.name))
-		self.assertEqual(self.page.title, "Existing Page")
-
-	def test_cannot_move_a_task_out_of_an_archived_space(self):
-		with self.as_user(self.member):
-			task = frappe.get_doc("GP Task", self.task.name)
-			task.project = self.live_space.name
-			task.title = "Escaped and renamed"
-			with self.assertRaisesRegex(frappe.ValidationError, "archived"):
-				task.save()
-
-		self.task.reload()
-		self.assertEqual(self.task.project, str(self.space.name))
-		self.assertEqual(self.task.title, "Existing Task")
-
-	def test_cannot_move_a_page_into_an_archived_space(self):
-		page = create_page("Live Page", self.live_space, owner=self.member)
-
-		with self.as_user(self.member):
-			page.project = self.space.name
-			with self.assertRaisesRegex(frappe.ValidationError, "archived"):
-				page.save()
-
-		page.reload()
-		self.assertEqual(page.project, str(self.live_space.name))
-
-	def test_cannot_move_a_task_into_an_archived_space(self):
-		task = create_task("Live Task", self.live_space, owner=self.member)
-
-		with self.as_user(self.member):
-			task.project = self.space.name
-			with self.assertRaisesRegex(frappe.ValidationError, "archived"):
-				task.save()
-
-		task.reload()
-		self.assertEqual(task.project, str(self.live_space.name))
-
-	def test_can_move_a_page_between_live_spaces(self):
-		page = create_page("Live Page", self.live_space, owner=self.member)
-
-		with self.as_user(self.member):
-			page.project = self.other_live_space.name
-			page.save()
-
-		page.reload()
-		self.assertEqual(page.project, str(self.other_live_space.name))
-
-	def test_can_move_a_task_between_live_spaces(self):
-		task = create_task("Live Task", self.live_space, owner=self.member)
-
-		with self.as_user(self.member):
-			task.project = self.other_live_space.name
-			task.save()
-
-		task.reload()
-		self.assertEqual(task.project, str(self.other_live_space.name))
-
-
-class TestArchivedContentReadsAndRecovery(ArchivedSpaceTestCase):
-	def test_page_in_an_archived_space_remains_readable(self):
-		with self.as_user(self.second_member):
-			page = frappe.get_doc("GP Page", self.page.name)
-			page.check_permission("read")
-
-		self.assertEqual(page.content, "Test content")
-
-	def test_unarchiving_restores_page_creation_and_editing(self):
-		self.space.unarchive()
-
-		with self.as_user(self.member):
-			created = frappe.get_doc(
-				doctype="GP Page",
-				title="Page After Unarchive",
-				project=self.space.name,
-				content="<p>New page</p>",
-			).insert()
-			page = frappe.get_doc("GP Page", self.page.name)
-			page.content = "<p>Edited after unarchive</p>"
-			page.save()
-
-		self.assertTrue(created.name)
-		self.assertEqual(page.content, "<p>Edited after unarchive</p>")
-
-	def test_unarchiving_restores_task_creation_and_editing(self):
-		self.space.unarchive()
-
-		with self.as_user(self.member):
-			created = frappe.get_doc(
-				doctype="GP Task",
-				title="Task After Unarchive",
-				project=self.space.name,
-			).insert()
-			task = frappe.get_doc("GP Task", self.task.name)
-			task.title = "Edited after unarchive"
-			task.save()
-
-		self.assertTrue(created.name)
-		self.assertEqual(task.title, "Edited after unarchive")
-
-	def test_pages_in_an_archived_private_space_are_also_read_only(self):
+		# A private space is frozen the same way.
 		private_space = create_space(
 			"Archived Private Space",
 			self.community,
@@ -294,64 +139,113 @@ class TestArchivedContentReadsAndRecovery(ArchivedSpaceTestCase):
 		private_page = create_page("Private Space Page", private_space, owner=self.member)
 		private_space.reload()
 		private_space.archive()
-
 		with self.as_user(self.member):
 			with self.assertRaisesRegex(frappe.ValidationError, "archived"):
-				frappe.get_doc(
-					doctype="GP Page",
-					title="Blocked Private Space Page",
-					project=private_space.name,
-				).insert()
-
-			page = frappe.get_doc("GP Page", private_page.name)
-			page.content = "<p>Blocked private-space edit</p>"
+				frappe.get_doc(doctype="GP Page", title="Blocked", project=private_space.name).insert()
 			with self.assertRaisesRegex(frappe.ValidationError, "archived"):
-				page.save()
-
+				edited("GP Page", private_page.name, "content", "<p>Blocked</p>").save()
 			with self.assertRaisesRegex(frappe.ValidationError, "archived"):
 				frappe.delete_doc("GP Page", private_page.name)
 
-	def test_personal_pages_remain_editable(self):
-		personal_page = create_page("Personal Page", owner=self.member)
+	def test_content_cannot_move_into_or_out_of_an_archived_space(self):
+		live_space = create_space("Live Destination", self.community)
+		other_live_space = create_space("Other Live Destination", self.community)
+		live_page = create_page("Live Page", live_space, owner=self.member)
+		live_task = create_task("Live Task", live_space, owner=self.member)
 
+		for doctype, doc, title in (
+			("GP Page", self.page, "Existing Page"),
+			("GP Task", self.task, "Existing Task"),
+		):
+			with self.subTest(f"{doctype} out"), self.as_user(self.member):
+				moved = frappe.get_doc(doctype, doc.name)
+				moved.project = live_space.name
+				moved.title = "Escaped and renamed"
+				with self.assertRaisesRegex(frappe.ValidationError, "archived"):
+					moved.save()
+			doc.reload()
+			self.assertEqual(doc.project, str(self.space.name))
+			self.assertEqual(doc.title, title)
+
+		for doc in (live_page, live_task):
+			with self.subTest(f"{doc.doctype} in"), self.as_user(self.member):
+				doc.project = self.space.name
+				with self.assertRaisesRegex(frappe.ValidationError, "archived"):
+					doc.save()
+			doc.reload()
+			self.assertEqual(doc.project, str(live_space.name))
+
+		# Between live spaces, content still moves freely.
+		for doc in (live_page, live_task):
+			with self.subTest(f"{doc.doctype} between live spaces"), self.as_user(self.member):
+				doc.project = other_live_space.name
+				doc.save()
+			doc.reload()
+			self.assertEqual(doc.project, str(other_live_space.name))
+
+	def test_live_spaces_personal_content_and_unarchiving_allow_editing(self):
+		live_discussion = create_discussion(
+			"Live Discussion", create_space("Live Comment Space", self.community), owner=self.member
+		)
+		personal_page = create_page("Personal Page", owner=self.member)
+		personal_task = create_task("Personal Task", owner=self.member)
 		with self.as_user(self.member):
+			self.assertTrue(create_comment(live_discussion, content="Allowed comment").name)
 			page = frappe.get_doc("GP Page", personal_page.name)
 			page.content = "<p>Personal edit</p>"
 			page.save()
-
-		self.assertEqual(page.content, "<p>Personal edit</p>")
-
-	def test_personal_tasks_remain_editable(self):
-		personal_task = create_task("Personal Task", owner=self.member)
-
-		with self.as_user(self.member):
 			task = frappe.get_doc("GP Task", personal_task.name)
 			task.title = "Personal edit"
 			task.save()
+		self.assertEqual(
+			frappe.db.get_value("GP Page", personal_page.name, "content"), "<p>Personal edit</p>"
+		)
+		self.assertEqual(frappe.db.get_value("GP Task", personal_task.name, "title"), "Personal edit")
 
-		self.assertEqual(task.title, "Personal edit")
+		self.space.unarchive()
 
-	def test_deleting_an_archived_space_cascades_to_its_page_and_task(self):
+		with self.as_user(self.member):
+			self.assertTrue(create_comment(self.discussion, content="Comment after unarchive").name)
+			self.assertTrue(
+				frappe.get_doc(
+					doctype="GP Page",
+					title="Page After Unarchive",
+					project=self.space.name,
+					content="<p>New page</p>",
+				)
+				.insert()
+				.name
+			)
+			self.assertTrue(
+				frappe.get_doc(doctype="GP Task", title="Task After Unarchive", project=self.space.name)
+				.insert()
+				.name
+			)
+			page = frappe.get_doc("GP Page", self.page.name)
+			page.content = "<p>Edited after unarchive</p>"
+			page.save()
+			task = frappe.get_doc("GP Task", self.task.name)
+			task.title = "Edited after unarchive"
+			task.save()
+
+		self.assertEqual(
+			frappe.db.get_value("GP Page", self.page.name, "content"), "<p>Edited after unarchive</p>"
+		)
+		self.assertEqual(frappe.db.get_value("GP Task", self.task.name, "title"), "Edited after unarchive")
+
+	def test_deleting_an_archived_space_cascades_and_a_missing_space_is_tolerated(self):
 		frappe.delete_doc("GP Project", self.space.name)
 
 		self.assertFalse(frappe.db.exists("GP Project", self.space.name))
 		self.assertFalse(frappe.db.exists("GP Page", self.page.name))
 		self.assertFalse(frappe.db.exists("GP Task", self.task.name))
 
-	def test_preexisting_discussion_creation_guard_rejects_an_archived_space(self):
-		# This behavior predates the page/task enforcement and does not claim coverage
-		# for archived discussion edits or deletes.
-		with self.assertRaisesRegex(frappe.ValidationError, "archived"):
-			create_discussion("Blocked Discussion", self.space)
-
-	def test_preexisting_discussion_creation_guard_tolerates_a_missing_space(self):
+		# The discussion creation guard must not crash when the space row is gone.
 		missing_space = create_space("Deleted Space", self.community)
 		frappe.db.delete("GP Project", {"name": missing_space.name})
-		discussion = frappe.get_doc(
+		frappe.get_doc(
 			doctype="GP Discussion",
 			title="Orphaned Discussion",
 			project=missing_space.name,
 			content="Test content",
-		)
-
-		discussion.before_insert()
+		).before_insert()

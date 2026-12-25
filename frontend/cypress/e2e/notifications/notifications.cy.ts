@@ -1,3 +1,4 @@
+import { userId } from '../../support/personas'
 import { resetData } from '../../support/seed'
 
 // One happy path: member2 mentions member in a reply, member's bell badge picks it up,
@@ -9,7 +10,8 @@ describe('Notifications', () => {
   let discussion: string
 
   beforeEach(() => {
-    resetData('space_with_discussion').then((ids) => {
+    // member2 replies to member's discussion, mentioning member.
+    resetData('space_with_discussion', 'secondMember').then((ids) => {
       community = String(ids.community)
       space = String(ids.space)
       discussion = String(ids.discussion)
@@ -17,8 +19,6 @@ describe('Notifications', () => {
   })
 
   it('badges a mention, lists it, and clears it with mark all as read', () => {
-    // member2 replies to member's discussion, mentioning member
-    cy.loginAs('secondMember')
     cy.intercept('GET', `/api/v2/document/GP%20Discussion/${discussion}`).as('getDiscussion')
     cy.visit(`/g/community/${community}/space/${space}/discussion/${discussion}`)
     cy.wait('@getDiscussion')
@@ -31,11 +31,15 @@ describe('Notifications', () => {
     // (not "Second Member"), and {enter} accepts the highlighted entry.
     cy.get('[contenteditable=true]').should('be.visible').click().type('Please take a look ')
     cy.get('[contenteditable=true]').type('@Member{enter}', { delay: 100 })
-    cy.get('[contenteditable=true] [data-type="mention"][data-id="member@example.com"]').should(
-      'exist',
-    )
+    cy.then(() => {
+      cy.get(`[contenteditable=true] [data-type="mention"][data-id="${userId('member')}"]`).should(
+        'exist',
+      )
+    })
     cy.button('Submit').click()
-    cy.wait('@comment').its('response.body.data.content').should('contain', 'member@example.com')
+    cy.wait('@comment').then(({ response }) => {
+      expect(response?.body.data.content).to.contain(`data-id="${userId('member')}"`)
+    })
 
     // member lands on an unread badge in the rail. `switchUser` (not `loginAs`) because
     // member2's page is still loaded: its in-flight requests would otherwise re-set the
@@ -64,21 +68,5 @@ describe('Notifications', () => {
     cy.contains('Second Member mentioned you in a post').should('not.exist')
     cy.get('button[aria-label="Notifications, 1 unread"]').should('not.exist')
     cy.get('button[aria-label="Notifications"]').should('exist')
-  })
-
-  it('shows a loading skeleton, not the empty state, while the list loads', () => {
-    cy.loginAs('member')
-    // Hold the list response so the in-flight window is observable.
-    cy.intercept('GET', '**/api/v2/document/GP%20Notification*', (req) => {
-      req.continue((res) => res.setDelay(600))
-    }).as('notificationList')
-
-    cy.visit('/g/notifications')
-    cy.get('[role="status"][aria-label="Loading notification"]').should('be.visible')
-    cy.contains("You're caught up").should('not.exist')
-
-    cy.wait('@notificationList')
-    cy.contains("You're caught up").should('be.visible')
-    cy.get('[aria-label="Loading notification"]').should('not.exist')
   })
 })

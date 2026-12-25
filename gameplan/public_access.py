@@ -130,13 +130,26 @@ def realtime_has_permission(doctype: str, name: str = "", ptype: str = "read"):
 	return True
 
 
+def signup_roles() -> tuple[list[str], str, str]:
+	"""Return the roles a new signup gets, the settings page that gives them, and how to fix an unsafe one."""
+	if frappe.get_meta("Website Settings").has_field("signup_roles"):
+		# Read the rows, not frappe.get_website_settings, which can return a cached copy.
+		row = {"parenttype": "Website Settings", "parentfield": "signup_roles"}
+		roles = frappe.get_all("Has Role", filters=row, pluck="role", order_by="idx asc")
+		return roles, "Website Settings", "Replace it with Gameplan Guest in Signup Roles."
+	# Older Frappe, including version-16, keeps a single role in Portal Settings.
+	role = frappe.db.get_single_value("Portal Settings", "default_role")
+	fix = "Set Default Role at Time of Signup to Gameplan Guest."
+	return [role] if role else [], "Portal Settings", fix
+
+
 def public_access_audit() -> dict:
 	"""Return public access configuration, communities/spaces with tiers, drift and problems."""
 	from gameplan.visibility import find_anonymous_readable_drift
 
 	fields = ["name", "title", "visibility", "visibility_set_by", "visibility_set_at", "archived_at"]
 	switch_on, enabled = bool(cint(frappe.conf.get(PUBLIC_ACCESS_CONFIG_KEY))), public_access_enabled()
-	role = frappe.db.get_single_value("Portal Settings", "default_role") or ""
+	roles, signup_settings, signup_fix = signup_roles()
 	spaces = frappe.get_all(
 		"GP Project", fields=[*fields, "team", "is_anonymous_readable"], order_by="team asc, title asc"
 	)
@@ -145,11 +158,12 @@ def public_access_audit() -> dict:
 			frappe.db.count("GP Discussion", {"project": s.name}) if s.is_anonymous_readable else 0
 		)
 	drift, problems = find_anonymous_readable_drift(), []
-	if role in UNSAFE_SIGNUP_ROLES:
-		problems.append(
-			f"Portal Settings gives every new self-registered account the {role} role, which"
-			" reads every General space. Set Default Role at Time of Signup to Gameplan Guest."
-		)
+	for role in roles:
+		if role in UNSAFE_SIGNUP_ROLES:
+			problems.append(
+				f"{signup_settings} gives every new self-registered account the {role} role, which"
+				f" reads every General space. {signup_fix}"
+			)
 	if drift:
 		problems.append(
 			f"is_anonymous_readable disagrees with the tiers for spaces {', '.join(drift)}."
@@ -161,7 +175,7 @@ def public_access_audit() -> dict:
 		switch_on=switch_on,
 		public_access_enabled=enabled,
 		signup_enabled=not cint(frappe.get_website_settings("disable_signup")),
-		signup_role=role,
+		signup_roles=roles,
 		communities=frappe.get_all("GP Team", fields=fields, order_by="title asc"),
 		spaces=spaces,
 		drift=drift,
@@ -177,7 +191,7 @@ def audit_public_access():
 	lines = [
 		f"Public access: {'ON' if r.public_access_enabled else 'off'}"
 		f" ({PUBLIC_ACCESS_CONFIG_KEY}={int(r.switch_on)})",
-		f"Signup: open, new accounts get {r.signup_role or 'no Gameplan role'}"
+		f"Signup: open, new accounts get {', '.join(r.signup_roles) or 'no Gameplan role'}"
 		if r.signup_enabled
 		else "Signup: closed",
 	]

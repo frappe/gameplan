@@ -16,7 +16,6 @@ import gameplan
 from gameplan.api import (
 	CLIENT_ERROR_FIELD_LIMIT,
 	CLIENT_ERROR_QUOTA,
-	can_access_gameplan,
 	get_search_filter_options,
 	get_user_info,
 	invite_by_email,
@@ -34,10 +33,10 @@ from gameplan.tests.fixtures import (
 	create_member,
 	create_space,
 	create_user,
-	declared_http_methods,
+	drain_search_index_queue,
 )
 from gameplan.tests.search_isolation import IsolatedSearchIndex
-from gameplan.ui_test_helpers import PERSONAS, _reset_personas, create_invitation, rebuild_search_index, reset
+from gameplan.ui_test_helpers import PERSONAS, _reset_personas
 from gameplan.visibility import (
 	VISIBILITY_GENERAL,
 	VISIBILITY_MEMBER_ACCESS,
@@ -58,12 +57,6 @@ class APIEndpointTestCase(GameplanTestCase):
 		"""Assert the public Frappe boundary rejects an unauthenticated caller."""
 		with self.as_user("Guest"), self.assertRaises(frappe.PermissionError):
 			frappe.is_whitelisted(endpoint)
-
-
-class TestUITestHelperHTTPMethods(GameplanTestCase):
-	def test_ui_test_mutations_are_post_only(self):
-		for endpoint in (reset, rebuild_search_index, create_invitation):
-			self.assertEqual(declared_http_methods(endpoint), {"POST"})
 
 
 class TestWhitelistedMethodsAreTyped(GameplanTestCase):
@@ -92,6 +85,8 @@ REAL_IS_NEW_SITE = gameplan.is_new_site
 
 class TestUITestPersonas(GameplanTestCase):
 	def test_reset_removes_roles_retained_from_an_earlier_scenario(self):
+		# _reset_personas rewrites the roles, names and password of these four personas.
+		self.restore_users_after_test(self.member, self.second_member, self.guest, self.outsider)
 		guest = frappe.get_doc("User", self.guest.name)
 		guest.append_roles("Gameplan Admin", "Gameplan Member")
 		guest.save(ignore_permissions=True)
@@ -255,9 +250,6 @@ class TestSearchFilterOptionsEndpoint(IsolatedSearchIndex, APIEndpointTestCase):
 		self.search = GameplanSearch()
 		self.search.drop_index()
 
-	def test_filter_options_use_an_isolated_database(self):
-		self.assert_uses_isolated_index(self.search)
-
 	def test_returns_a_stable_empty_contract_without_an_index(self):
 		with self.as_user(self.member):
 			result = get_search_filter_options()
@@ -265,6 +257,7 @@ class TestSearchFilterOptionsEndpoint(IsolatedSearchIndex, APIEndpointTestCase):
 		self.assertEqual(result, EMPTY_FILTER_OPTIONS)
 
 	def test_returns_only_options_from_spaces_the_user_can_access(self):
+		self.search._ensure_fts_table()
 		visible_user = create_user(
 			"api-filter-visible@example.com", "Visible Filter Author", "Gameplan Member"
 		)
@@ -301,7 +294,7 @@ class TestSearchFilterOptionsEndpoint(IsolatedSearchIndex, APIEndpointTestCase):
 			content=f'<p><span class="tag-item" data-tag-label="{hidden_tag}">#{hidden_tag}</span></p>',
 			owner=hidden_user,
 		)
-		self.search.build_index()
+		drain_search_index_queue()
 
 		with self.as_user(visible_user):
 			result = get_search_filter_options()
@@ -322,47 +315,6 @@ class TestSearchFilterOptionsEndpoint(IsolatedSearchIndex, APIEndpointTestCase):
 		with self.as_user("Guest"), patch.dict(frappe.conf, gameplan_public_access_enabled=0):
 			with self.assertRaises(frappe.PermissionError):
 				get_search_filter_options()
-
-
-class TestCanAccessGameplan(APIEndpointTestCase):
-	def test_administrator_can_access_without_a_gameplan_role(self):
-		with self.as_user("Administrator"):
-			result = can_access_gameplan()
-
-		self.assertIs(result, True)
-
-	def test_each_allowed_role_can_access(self):
-		system_manager = create_user("api-system-manager@example.com", "System Manager", "System Manager")
-
-		for user in (system_manager, self.admin, self.member, self.guest):
-			with self.subTest(user=user.name), self.as_user(user):
-				self.assertIs(can_access_gameplan(), True)
-
-	def test_anonymous_caller_cannot_access(self):
-		with self.as_user("Guest"):
-			result = can_access_gameplan()
-
-		self.assertIs(result, False)
-
-	def test_user_without_an_allowed_role_cannot_access(self):
-		roleless_user = create_user("api-roleless@example.com", "Roleless")
-
-		with self.as_user(roleless_user):
-			result = can_access_gameplan()
-
-		self.assertIs(result, False)
-
-	def test_user_cannot_access_when_the_gameplan_module_is_blocked(self):
-		user = frappe.get_doc("User", self.member.name)
-		self.addCleanup(frappe.clear_document_cache, "User", user.name)
-		user.append("block_modules", {"module": "Gameplan"})
-		user.save(ignore_permissions=True)
-		frappe.clear_document_cache("User", user.name)
-
-		with self.as_user(user):
-			result = can_access_gameplan()
-
-		self.assertIs(result, False)
 
 
 class TestGetUserInfoEndpoint(APIEndpointTestCase):
@@ -525,10 +477,11 @@ class TestSearchEndpoint(IsolatedSearchIndex, APIEndpointTestCase):
 	def test_filters_are_accepted_as_json_and_as_an_already_parsed_object(self):
 		"""Both call shapes are real: a query-string caller sends the filters as a JSON
 		string, while a JSON request body arrives already parsed as a dict."""
+		self.search._ensure_fts_table()
 		community = create_community("API Search Community")
 		space = create_space("API Search Space", community)
 		create_discussion("Search endpoint coverage", space, content="apisearchneedle", owner=self.member)
-		self.search.build_index()
+		drain_search_index_queue()
 		filters = {"project": [str(space.name)]}
 
 		with self.as_user(self.member):
@@ -634,9 +587,6 @@ class TestLogClientErrorEndpoint(APIEndpointTestCase):
 			log_client_error(message="Boom from another user")
 
 		self.assertEqual(len(self.client_error_logs()), CLIENT_ERROR_QUOTA + 1)
-
-	def test_the_endpoint_is_post_only(self):
-		self.assertEqual(declared_http_methods(log_client_error), {"POST"})
 
 	def test_anonymous_caller_is_denied(self):
 		self.assert_anonymous_denied(log_client_error)

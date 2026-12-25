@@ -20,7 +20,7 @@ import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
  * the editor — email digests, search previews. Links between the two are made
  * by the editor from `data-id`, not by `href`/`id`, because one page can show
  * many posts and each post numbers its notes from 1.
- * `gameplan/tests/platform/test_footnote_html.py` pins that this shape survives
+ * `gameplan/tests/platform/test_html_sanitization.py` pins that this shape survives
  * sanitization.
  *
  * The author only places markers. One plugin keeps the list in step with them:

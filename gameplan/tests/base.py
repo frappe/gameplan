@@ -45,20 +45,41 @@ def _restore_session_and_rollback():
 class GameplanTestCase(IntegrationTestCase):
 	"""Base test case wiring up the standard persona cast and permission helpers.
 
-	Personas (created fresh in every test, rolled back after it):
+	Personas (created and committed once per class, shared by its tests):
 	- admin: Gameplan Admin (global admin)
 	- member: Gameplan Member, the owner of test content
 	- second_member: another Gameplan Member
 	- guest: Gameplan Guest
 	- outsider: Gameplan Member outside every community/space
+
+	Each test rolls back to that committed baseline. A test that changes a persona's
+	roles or fields must call `restore_users_after_test`, because the rollback leaves
+	Frappe's Redis user cache and the shared persona documents as the test left them.
 	"""
+
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		frappe.set_user("Administrator")
+		# create_user is idempotent, so only the first class on a site inserts anything.
+		# Inserting a User commits anyway (GP User Profile's after_insert hook); this
+		# commit also keeps the roles and profiles below out of every test's rollback.
+		cls.admin = create_admin()
+		cls.member = create_member("member@example.com", "Member")
+		cls.second_member = create_member("member2@example.com", "Second Member")
+		cls.guest = create_guest("gameplan-guest@example.com", "Guest")
+		cls.outsider = create_member("outsider@example.com", "Outsider")
+		frappe.db.commit()
+		for persona in cls._personas():
+			frappe.clear_cache(user=persona.name)
+
+	@classmethod
+	def _personas(cls):
+		return (cls.admin, cls.member, cls.second_member, cls.guest, cls.outsider)
 
 	def setUp(self):
 		# Registered before anything else, so it runs last (cleanups are LIFO) and — unlike
-		# tearDown — still runs when setUp itself raises. unittest skips tearDown in that
-		# case, which used to leave a half-built persona set sitting in an open transaction
-		# until the next class's setUpClass called frappe.db.commit() and made it permanent
-		# on the site.
+		# tearDown — still runs when setUp itself raises.
 		self.addCleanup(_restore_session_and_rollback)
 		frappe.set_user("Administrator")
 		# The SQLite search index is a file outside the MariaDB transaction, so a leak
@@ -66,16 +87,30 @@ class GameplanTestCase(IntegrationTestCase):
 		# deliberate: the leak arrives through frappe's update_doc_index doc_event, so any
 		# test that saves a discussion, comment, task or page can cause it.
 		guard_real_index(self)
-		self.admin = create_admin()
-		self.member = create_member("member@example.com", "Member")
-		self.second_member = create_member("member2@example.com", "Second Member")
-		self.guest = create_guest("gameplan-guest@example.com", "Guest")
-		self.outsider = create_member("outsider@example.com", "Outsider")
 
 	def tearDown(self):
 		# The rollback lives in the setUp cleanup above; this only restores the session user
 		# early, before the other cleanups (e.g. the search-index guard) run.
 		frappe.set_user("Administrator")
+
+	def restore_users_after_test(self, *users):
+		"""Undo this test's changes to `users`, including what outlives the rollback.
+
+		Roles and User documents are cached in Redis, and the persona documents are shared
+		by every test in the class, so all three are refreshed after the rollback.
+		"""
+		names = {_name(user) for user in users}
+
+		def restore():
+			frappe.db.rollback()
+			for name in names:
+				frappe.clear_cache(user=name)
+				frappe.clear_document_cache("User", name)
+			for persona in self._personas():
+				if persona.name in names:
+					persona.reload()
+
+		self.addCleanup(restore)
 
 	@contextmanager
 	def as_user(self, user):

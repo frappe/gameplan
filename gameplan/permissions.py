@@ -74,7 +74,7 @@ def content_has_permission(doc, ptype="read", user=None, **kwargs):
 	# Permission Type). It also carries a live caller: frappe.permissions.get_doc_permissions
 	# invokes the hook with ptype=None to evaluate the whole permission dict, and a False
 	# here collapses that dict to {None: 0}, i.e. the document reads as having no
-	# permissions at all. See tests/permissions/test_permission_defaults.py.
+	# permissions at all. See tests/permissions/test_content_access.py.
 	return True
 
 
