@@ -718,6 +718,35 @@ def reindex_comments(reference_doctype, reference_name):
 		search.index_doc("GP Comment", name)
 
 
+def enqueue_index_update_on_merge(source, target):
+	"""Queue `move_indexed_posts` after Space `source` was merged into Space `target`."""
+	frappe.enqueue(
+		"gameplan.search_sqlite.move_indexed_posts",
+		source=source,
+		target=target,
+		enqueue_after_commit=True,
+		now=frappe.in_test,
+	)
+
+
+def move_indexed_posts(source, target):
+	"""Point every indexed post of Space `source` at Space `target`.
+
+	A merge changes the posts' space in the database without saving them, so the index
+	would keep them under a space that is gone, where no search looks."""
+	search = GameplanSearch()
+	if not (search.is_search_enabled() and search.index_exists()):
+		return
+
+	team = frappe.db.get_value("GP Project", target, "team")
+	# The index holds a space as a number or as text. Compare as text.
+	search.sql(
+		"UPDATE search_fts SET project = ?, team = ? WHERE CAST(project AS TEXT) = ?",
+		(cstr(target), team, cstr(source)),
+		commit=True,
+	)
+
+
 def rebuild_index():
 	"""Rebuild the search index from scratch in the current process.
 

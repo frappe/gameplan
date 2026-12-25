@@ -293,6 +293,27 @@ class TestSearchIndexLifecycle(IsolatedSearchIndex, GameplanTestCase):
 		)
 		self.assertEqual(self.result_ids(self.member, "movedreplyneedle", self.in_space(self.space)), [])
 
+	def test_merging_a_space_keeps_its_posts_findable(self):
+		source = create_space("Search Merge Source Space", create_community("Search Merge Team"))
+		discussion = self.discussion("Merged thread", "mergedneedle", space=source)
+		reply = create_comment(discussion, content="mergedneedle", owner=self.member)
+		task_reply = self.task_comment(create_task("Merged task", source), "mergedneedle")
+		page = create_page("Merged page", source, content="mergedneedle")
+		other = self.discussion("Unmerged thread", "mergedneedle", space=self.hidden_space)
+		drain_search_index_queue()
+
+		frappe.get_doc("GP Project", source.name).merge_with_project(self.space.name)
+
+		merged_ids = {f"{doc.doctype}:{doc.name}" for doc in (discussion, reply, task_reply, page)}
+		other_id = f"GP Discussion:{other.name}"
+		for filters, expected in (
+			(self.in_space(self.space), merged_ids),
+			(self.in_space(self.hidden_space), {other_id}),
+			({"team": [self.community.name]}, merged_ids | {other_id}),
+		):
+			with self.subTest(filters=filters):
+				self.assertEqual(set(self.result_ids(self.member, "mergedneedle", filters)), expected)
+
 	def test_filters_never_widen_what_a_caller_can_find(self):
 		other_space = create_space("Other Search Space", self.community)
 		visible = self.discussion("Visible result", "filterneedle in the shared space")
