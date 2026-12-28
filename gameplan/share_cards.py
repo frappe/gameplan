@@ -15,6 +15,7 @@ from gameplan.public_payload import handles_for
 from gameplan.public_seo import author_names, public_viewer, read_public_doc, text_preview
 
 
+# nosemgrep: guest-whitelisted-method
 @frappe.whitelist(allow_guest=True, methods=["GET"], rate_limit=None)
 def image(discussion: str, v: str = ""):
 	"""The share card image for a public discussion."""

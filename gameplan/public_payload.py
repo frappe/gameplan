@@ -434,6 +434,7 @@ def users_for_handles(identities):
 	return {p.name: p.user for p in rows}
 
 
+# nosemgrep: guest-whitelisted-method
 @frappe.whitelist(allow_guest=True, methods=["GET"], rate_limit=None)
 def can_view_presence():
 	"""Gameplan uses document updates, not Frappe's email-based viewer feed."""

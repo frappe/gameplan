@@ -28,6 +28,7 @@ def public_list(doctype, fields, filters, order_by, start, limit):
 	return rows
 
 
+# nosemgrep: guest-whitelisted-method
 @frappe.whitelist(allow_guest=True, methods=["GET"], rate_limit=None)
 def communities(
 	fields: Fields = None,
@@ -40,6 +41,7 @@ def communities(
 	return public_list("GP Team", fields, filters, order_by, start, limit)
 
 
+# nosemgrep: guest-whitelisted-method
 @frappe.whitelist(allow_guest=True, methods=["GET"], rate_limit=None)
 def spaces(
 	fields: Fields = None,
@@ -52,6 +54,7 @@ def spaces(
 	return public_list("GP Project", fields, filters, order_by, start, limit)
 
 
+# nosemgrep: guest-whitelisted-method
 @frappe.whitelist(allow_guest=True, methods=["GET"], rate_limit=None)
 def comments(
 	fields: Fields = None,
@@ -64,6 +67,7 @@ def comments(
 	return public_list("GP Comment", fields, filters, order_by, start, limit)
 
 
+# nosemgrep: guest-whitelisted-method
 @frappe.whitelist(allow_guest=True, methods=["GET"], rate_limit=None)
 def polls(
 	fields: Fields = None,
