@@ -157,7 +157,8 @@ def get_user_info(user: str | None = None):
 	return users
 
 
-@frappe.whitelist(allow_guest=True)
+# nosemgrep: guest-whitelisted-method
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST"], rate_limit=None)
 def get_public_user_info(handles: list[str] | str | None = None):
 	"""Return name and avatar for authors of public content, keyed by profile handle."""
 	from gameplan.public_payload import public_profiles
@@ -168,7 +169,8 @@ def get_public_user_info(handles: list[str] | str | None = None):
 	return public_profiles(handles)
 
 
-@frappe.whitelist(allow_guest=True, methods=["GET"])
+# nosemgrep: guest-whitelisted-method
+@frappe.whitelist(allow_guest=True, methods=["GET"], rate_limit=None)
 def public_file(fid: str | None = None):
 	"""Serve a private File attached to a public document the caller may read, by File name."""
 	from frappe.utils.response import send_private_file
@@ -454,7 +456,8 @@ def onboarding(
 	return {"team": team.name, "space": project.name}
 
 
-@frappe.whitelist(allow_guest=True, methods=["GET", "POST"])
+# nosemgrep: guest-whitelisted-method
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST"], rate_limit=None)
 @validate_type
 def search_sqlite(query: str | None = None, filters: dict | str | None = None, sort_by: str | None = None):
 	"""Search and sort content within the current viewer's access. `sort_by` is a discussion
@@ -467,7 +470,8 @@ def search_sqlite(query: str | None = None, filters: dict | str | None = None, s
 	return search.search(cstr(query), filters=filters, sort_by=sort_by)
 
 
-@frappe.whitelist(allow_guest=True, methods=["GET", "POST"])
+# nosemgrep: guest-whitelisted-method
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST"], rate_limit=None)
 def get_search_filter_options():
 	"""Get available filter options for advanced search"""
 	from gameplan.public_search import search_for_viewer

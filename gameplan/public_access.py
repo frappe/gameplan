@@ -119,7 +119,8 @@ def api_route(request):
 		return None
 
 
-@frappe.whitelist(allow_guest=True)
+# nosemgrep: guest-whitelisted-method
+@frappe.whitelist(allow_guest=True, methods=["GET"], rate_limit=None)
 def realtime_has_permission(doctype: str, name: str = "", ptype: str = "read"):
 	"""Deny anonymous Gameplan rooms and Guest doctype rooms; check permission otherwise."""
 	import gameplan

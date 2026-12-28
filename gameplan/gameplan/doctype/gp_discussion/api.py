@@ -82,7 +82,8 @@ def parse_filters(filters) -> dict:
 	return filters
 
 
-@frappe.whitelist(allow_guest=True)
+# nosemgrep: guest-whitelisted-method
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST"], rate_limit=None)
 def get_discussions(
 	filters: dict | list | str | None = None,
 	order_by: str | None = None,

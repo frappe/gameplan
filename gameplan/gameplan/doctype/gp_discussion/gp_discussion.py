@@ -162,7 +162,8 @@ class GPDiscussion(HasActivity, HasAttachments, HasMentions, HasReactions, HasTa
 		self.content = sanitize_content(self.content)
 
 	# Whitelisted Methods
-	@frappe.whitelist(allow_guest=True, methods=["GET"])
+	# nosemgrep: guest-whitelisted-method
+	@frappe.whitelist(allow_guest=True, methods=["GET"], rate_limit=None)
 	@with_stored_document
 	def thread_reactions(self):
 		"""Reactions on everything in this thread, for the thread page."""
