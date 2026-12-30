@@ -5,6 +5,8 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 from frappe.model.rename_doc import rename_doc
+from frappe.query_builder.functions import Count
+from frappe.query_builder.terms import SubQuery
 from frappe.utils import cint
 
 import gameplan
@@ -117,13 +119,27 @@ class GPProject(HasVisibility, ManageMembersMixin, Archivable, Document):
 	def on_trash(self):
 		GPUnreadRecord.delete_unread_records_for_project(self.name)
 
-	def update_discussions_count(self):
-		total_discussions = frappe.db.count("GP Discussion", filters={"project": self.name})
-		self.db_set("discussions_count", total_discussions)
+	@staticmethod
+	def update_discussions_count(project):
+		GPProject.store_count(project, "discussions_count", "GP Discussion")
 
-	def update_tasks_count(self):
-		total_tasks = frappe.db.count("GP Task", filters={"project": self.name})
-		self.db_set("tasks_count", total_tasks)
+	@staticmethod
+	def update_tasks_count(project):
+		GPProject.store_count(project, "tasks_count", "GP Task")
+
+	@staticmethod
+	def store_count(project, fieldname, doctype):
+		Project = frappe.qb.DocType("GP Project")
+		Counted = frappe.qb.DocType(doctype)
+		count = SubQuery(frappe.qb.from_(Counted).select(Count("*")).where(Counted.project == str(project)))
+		(
+			frappe.qb.update(Project)
+			.set(Project[fieldname], count)
+			.set(Project.modified, frappe.utils.now())
+			.set(Project.modified_by, frappe.session.user)
+			.where(Project.name == project)
+		).run()
+		frappe.clear_document_cache("GP Project", project)
 
 	@frappe.whitelist(methods=["POST"])
 	@with_stored_document
@@ -228,7 +244,7 @@ class GPProject(HasVisibility, ManageMembersMixin, Archivable, Document):
 	def remove_guest(self, email: str):
 		"""Remove guest access to this Space for the user with `email`."""
 		require_can_invite_guest(self)
-		name = frappe.db.get_value("GP Guest Access", {"project": self.name, "user": email})
+		name = frappe.db.get_value("GP Guest Access", {"project": str(self.name), "user": email})
 		if name:
 			frappe.delete_doc("GP Guest Access", name)
 
@@ -240,7 +256,7 @@ class GPProject(HasVisibility, ManageMembersMixin, Archivable, Document):
 		if frappe.flags.read_only:
 			return
 
-		values = {"user": frappe.session.user, "project": self.name}
+		values = {"user": frappe.session.user, "project": str(self.name)}
 		existing = frappe.db.get_value("GP Project Visit", values)
 		if existing:
 			visit = frappe.get_doc("GP Project Visit", existing)
@@ -308,7 +324,7 @@ class GPProject(HasVisibility, ManageMembersMixin, Archivable, Document):
 		# precondition on every archive.
 		pins = frappe.qb.get_query(
 			"GP Pinned Project",
-			filters={"project": self.name},
+			filters={"project": str(self.name)},
 			fields=["name"],
 			ignore_permissions=True,
 		).run(pluck="name")
@@ -321,7 +337,7 @@ class GPProject(HasVisibility, ManageMembersMixin, Archivable, Document):
 		"""Mark all discussions as read using a project-level timestamp."""
 		self.require_view_access()
 		user = frappe.session.user
-		project_name = self.name
+		project_name = str(self.name)
 		now = frappe.utils.now()
 
 		# new unread record system

@@ -10,7 +10,7 @@ class GPPinnedProject(Document):
 		self.user = frappe.session.user
 		self.order = frappe.db.count("GP Pinned Project", {"user": self.user}) + 1
 
-		if frappe.db.exists("GP Pinned Project", {"user": self.user, "project": self.project}):
+		if frappe.db.exists("GP Pinned Project", {"user": self.user, "project": str(self.project)}):
 			frappe.throw("This project is already pinned")
 
 	@staticmethod

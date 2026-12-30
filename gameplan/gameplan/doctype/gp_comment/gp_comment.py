@@ -33,13 +33,11 @@ class GPComment(HasAttachments, HasMentions, HasReactions, HasTags, Document):
 		return for_viewer(self.doctype, super().as_dict(*args, **kwargs))
 
 	def before_insert(self):
-		if self.reference_doctype not in ["GP Discussion"]:
+		if self.reference_doctype != "GP Discussion":
 			return
 
-		reference_doc = frappe.get_doc(self.reference_doctype, self.reference_name)
-		if reference_doc.meta.has_field("closed_at"):
-			if reference_doc.closed_at:
-				frappe.throw("Cannot add comment to a closed discussion")
+		if frappe.db.get_value("GP Discussion", self.reference_name, "closed_at"):
+			frappe.throw("Cannot add comment to a closed discussion")
 
 	def after_insert(self):
 		self.update_discussion_meta()
@@ -114,7 +112,7 @@ class GPComment(HasAttachments, HasMentions, HasReactions, HasTags, Document):
 	def keep_poll_with_its_discussion(self):
 		if not self.is_moved():
 			return
-		if frappe.db.exists("GP Poll", {"comment": self.name}):
+		if frappe.db.exists("GP Poll", {"comment": str(self.name)}):
 			frappe.throw(_("A comment with a poll cannot be moved to another discussion"))
 
 	def clear_highlight_when_new_or_moved(self):
@@ -136,7 +134,7 @@ class GPComment(HasAttachments, HasMentions, HasReactions, HasTags, Document):
 		return missing
 
 	def has_a_poll_that_stays(self):
-		poll = not self.is_new() and frappe.db.get_value("GP Poll", {"comment": self.name})
+		poll = not self.is_new() and frappe.db.get_value("GP Poll", {"comment": str(self.name)})
 		return has_a_poll_that_stays(self.content, poll)
 
 	def sanitize_content(self):
@@ -163,7 +161,7 @@ class GPComment(HasAttachments, HasMentions, HasReactions, HasTags, Document):
 			return
 		sync_poll_block(
 			self,
-			frappe.db.get_value("GP Poll", {"comment": self.name}),
+			frappe.db.get_value("GP Poll", {"comment": str(self.name)}),
 			lambda draft: insert_poll(draft, discussion=self.reference_name, comment=self.name),
 			_("A comment can only have one poll"),
 		)
@@ -196,10 +194,10 @@ class GPComment(HasAttachments, HasMentions, HasReactions, HasTags, Document):
 		frappe.get_doc("GP Bookmark", bookmark).delete()
 
 	def bookmark_filters(self):
-		return {"comment": self.name, "user": frappe.session.user}
+		return {"comment": str(self.name), "user": frappe.session.user}
 
 	def remove_all_bookmarks(self):
-		for name in frappe.get_all("GP Bookmark", filters={"comment": self.name}, pluck="name"):
+		for name in frappe.get_all("GP Bookmark", filters={"comment": str(self.name)}, pluck="name"):
 			frappe.delete_doc("GP Bookmark", name, ignore_permissions=True)
 
 

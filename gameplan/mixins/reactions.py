@@ -2,11 +2,15 @@
 # MIT License. See license.txt
 
 
+import json
+
 import frappe
 from frappe import _
 from frappe.query_builder import Criterion
 from frappe.utils import get_fullname
+from frappe.utils.html_utils import sanitize_html
 
+from gameplan.realtime import notify_notification_count_changed
 from gameplan.utils.document import with_stored_document
 
 REACTION_FIELDS = ["name", "reference_doctype", "reference_name", "emoji", "user"]
@@ -132,17 +136,31 @@ class HasReactions:
 			lookup.poll = ["is", "not set"]
 			lookup.comment = ["is", "not set"]
 
-		# One row per post is shared by every reactor. Read it with a lock: a plain read
-		# returns this request's snapshot, which misses a save another reaction just
-		# committed, and saving that stale copy fails with TimestampMismatchError.
-		if existing := frappe.db.get_value("GP Notification", lookup, "name", for_update=True):
-			doc = frappe.get_doc("GP Notification", existing, for_update=True)
-		else:
-			doc = frappe.get_doc(doctype="GP Notification")
-			doc.update(values)
-			if self.doctype == "GP Comment":
-				doc.discussion = self.reference_name if self.reference_doctype == "GP Discussion" else None
-				doc.task = self.reference_name if self.reference_doctype == "GP Task" else None
+		# One row per post is shared by every reactor. Read it with a lock, so two reactions
+		# on one post re-light the row one after another.
+		existing = frappe.db.get_value(
+			"GP Notification", lookup, ["name", "read"], as_dict=True, for_update=True
+		)
+		if existing:
+			frappe.db.set_value(
+				"GP Notification",
+				existing.name,
+				{
+					"message": sanitize_html(message, linkify=True),
+					"reacted_by": json.dumps(people, separators=(",", ":")),
+					"from_user": people[0],
+					"read": 0,
+				},
+			)
+			if existing.read:
+				notify_notification_count_changed(self.owner)
+			return
+
+		doc = frappe.get_doc(doctype="GP Notification")
+		doc.update(values)
+		if self.doctype == "GP Comment":
+			doc.discussion = self.reference_name if self.reference_doctype == "GP Discussion" else None
+			doc.task = self.reference_name if self.reference_doctype == "GP Task" else None
 		doc.message = message
 		# The bell draws these as stacked avatars. `from_user` is the latest of them.
 		doc.reacted_by = people

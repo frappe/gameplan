@@ -122,6 +122,24 @@ class TestSpaceDocument(GameplanTestCase):
 				).insert(ignore_permissions=True)
 				self.assertEqual(iconed.icon, kept)
 
+	def test_moving_content_moves_it_between_the_space_counts(self):
+		community = create_community("Counted Move Community", members=[self.member])
+		source = create_space("Counted Source Space", community)
+		target = create_space("Counted Target Space", community)
+		discussion = create_discussion("Moved Discussion", source)
+		create_discussion("Kept Discussion", source)
+		task = create_task("Moved Task", source)
+		create_task("Kept Task", source)
+
+		frappe.get_doc("GP Discussion", discussion.name).move_to_project(str(target.name))
+		task.project = str(target.name)
+		task.save()
+
+		for space in (source, target):
+			with self.subTest(space=space.title):
+				counts = frappe.db.get_value("GP Project", space.name, ["discussions_count", "tasks_count"])
+				self.assertEqual(tuple(counts), (1, 1))
+
 	def test_archiving_deletes_everyones_pins_and_unarchiving_does_not_restore_them(self):
 		"""A pin outliving its Space is a sidebar entry pointing at something the SPA will
 		not open, so `archive` must clear every user's pin, not just the archiver's.

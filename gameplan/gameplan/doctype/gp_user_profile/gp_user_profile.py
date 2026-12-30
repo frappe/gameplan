@@ -415,9 +415,12 @@ def get_session_user_profile():
 	if frappe.session.user == "Guest":
 		frappe.throw("Login required", frappe.PermissionError)
 
-	if not frappe.db.exists("GP User Profile", {"user": frappe.session.user}):
-		create_user_profile(frappe.get_doc("User", frappe.session.user))
+	try:
+		return frappe.get_doc("GP User Profile", {"user": frappe.session.user})
+	except frappe.DoesNotExistError:
+		frappe.clear_last_message()
 
+	create_user_profile(frappe.get_doc("User", frappe.session.user))
 	return frappe.get_doc("GP User Profile", {"user": frappe.session.user})
 
 

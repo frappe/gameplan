@@ -26,6 +26,7 @@ from frappe.utils import get_fullname
 
 from gameplan.api import mark_all_notifications_as_read, unread_notifications
 from gameplan.gameplan.doctype.gp_notification.gp_notification import GPNotification
+from gameplan.realtime import NOTIFICATION_COUNT_CHANGED
 from gameplan.tests.base import GameplanTestCase
 from gameplan.tests.fixtures import (
 	_name,
@@ -416,6 +417,24 @@ class TestReactionNotifications(NotificationTestCase):
 		self.react(self.discussion, self.member, add(THUMBS_UP))
 		self.assertEqual(self.unread_count(self.member), 0)
 		self.assertEqual(len(self.notifications_for(self.member)), 1)
+
+	def test_only_relighting_the_bell_tells_the_owners_open_tabs(self):
+		def badge_events(reaction, user):
+			with patch("frappe.realtime.publish_realtime") as publish_realtime:
+				self.react(self.discussion, user, add(reaction))
+			return [
+				call
+				for call in publish_realtime.call_args_list
+				if call.args and call.args[0] == NOTIFICATION_COUNT_CHANGED
+			]
+
+		self.react(self.discussion, self.second_member, add(THUMBS_UP))
+		self.assertEqual(badge_events(HEART, self.admin), [])
+
+		self.clear_bell(self.member)
+		[event] = badge_events(HEART, self.second_member)
+		self.assertEqual(event.kwargs.get("user"), self.member.name)
+		self.assertEqual(event.kwargs.get("message"), {"count": 1})
 
 	def test_modified_is_the_newest_reaction_and_marking_read_keeps_it(self):
 		"""The bell sorts and dates rows by `modified`, so it must track news, not reads."""

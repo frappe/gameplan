@@ -1,5 +1,6 @@
 import frappe
 from frappe import _
+from frappe.model import no_value_fields, table_fields
 from frappe.utils import cint, cstr, get_datetime
 from pypika.terms import ValueWrapper
 
@@ -358,20 +359,6 @@ GUEST_LOCKED_FIELDS = {
 	"GP Poll": {"discussion"},
 }
 
-# Standard row-level fields ignored when diffing a child table for changes.
-_ROW_META_FIELDS = {
-	"name",
-	"idx",
-	"creation",
-	"modified",
-	"modified_by",
-	"owner",
-	"parent",
-	"parentfield",
-	"parenttype",
-	"docstatus",
-}
-
 
 def can_interact_with_content(user, doc):
 	"""Whether `user` can reach `doc` to participate (react/comment) at all.
@@ -426,20 +413,21 @@ def can_write_content(user, doc):
 	"""
 	if gameplan.is_anonymous(user):
 		return False
-	if not _owner_only_write_allowed(user, doc):
+	stored = _StoredRow(doc)
+	if not _owner_only_write_allowed(user, doc, stored):
 		return False
-	if not _highlight_fields_unchanged(doc):
+	if not _highlight_fields_unchanged(doc, stored):
 		return False
-	if not _guest_locked_fields_unchanged(user, doc):
+	if not _guest_locked_fields_unchanged(user, doc, stored):
 		return False
 	if can_edit_content(user, doc):
 		return True
 	if not can_interact_with_content(user, doc):
 		return False
-	return not _fields_changed(doc, {df.fieldname for df in doc.meta.fields})
+	return not _fields_changed(doc, {df.fieldname for df in doc.meta.fields}, stored)
 
 
-def _owner_only_write_allowed(user, doc):
+def _owner_only_write_allowed(user, doc, stored):
 	"""Whether `doc`'s pending changes keep clear of its OWNER_ONLY_FIELDS.
 
 	Checked ahead of the editor rule, because "any member may edit the content in a
@@ -452,21 +440,21 @@ def _owner_only_write_allowed(user, doc):
 		return True
 	if can_delete_content(user, doc):
 		return True
-	return not _fields_changed(doc, fields)
+	return not _fields_changed(doc, fields, stored)
 
 
-def _highlight_fields_unchanged(doc):
+def _highlight_fields_unchanged(doc, stored):
 	fields = HIGHLIGHT_FIELDS.get(getattr(doc, "doctype", None))
 	if not fields:
 		return True
-	return not _fields_changed(doc, fields)
+	return not _fields_changed(doc, fields, stored)
 
 
 def can_highlight_comment(user, discussion):
 	return get_doc_value(discussion, "owner") == user
 
 
-def _guest_locked_fields_unchanged(user, doc):
+def _guest_locked_fields_unchanged(user, doc, stored):
 	"""Whether a guest's pending changes to `doc` keep clear of its GUEST_LOCKED_FIELDS.
 
 	Checked ahead of the editor rule, because a guest is an editor of their own content,
@@ -475,15 +463,38 @@ def _guest_locked_fields_unchanged(user, doc):
 	fields = GUEST_LOCKED_FIELDS.get(getattr(doc, "doctype", None))
 	if not fields or not gameplan.is_guest(user):
 		return True
-	return not _fields_changed(doc, fields)
+	return not _fields_changed(doc, fields, stored)
 
 
-def _fields_changed(doc, fieldnames):
+def _fields_changed(doc, fieldnames, stored):
 	"""Whether `doc` has pending changes to any of `fieldnames`."""
-	before = _stored_version(doc)
+	before = stored.get()
 	if before is None:
 		return False
-	return _any_field_changed(doc, before, fieldnames)
+	for df in doc.meta.fields:
+		if df.fieldname not in fieldnames:
+			continue
+		if df.fieldtype in table_fields:
+			if _child_rows(df, doc.get(df.fieldname)) != _child_rows(df, before.get(df.fieldname)):
+				return True
+		elif _comparable(df, doc.get(df.fieldname)) != _comparable(df, before.get(df.fieldname)):
+			return True
+	return False
+
+
+class _StoredRow:
+	"""The stored version of `doc`, loaded at most once per permission check."""
+
+	def __init__(self, doc):
+		self.doc = doc
+		self._loaded = False
+		self._before = None
+
+	def get(self):
+		if not self._loaded:
+			self._before = _stored_version(self.doc)
+			self._loaded = True
+		return self._before
 
 
 def _stored_version(doc):
@@ -503,19 +514,6 @@ def _stored_version(doc):
 	return before if before is not None else frappe.get_doc(doc.doctype, doc.name)
 
 
-def _any_field_changed(doc, before, fieldnames):
-	for df in doc.meta.fields:
-		fieldname = df.fieldname
-		if fieldname not in fieldnames:
-			continue
-		if df.fieldtype in ("Table", "Table MultiSelect"):
-			if _child_table_changed(doc.get(fieldname), before.get(fieldname)):
-				return True
-		elif _comparable(df, doc.get(fieldname)) != _comparable(df, before.get(fieldname)):
-			return True
-	return False
-
-
 def _comparable(df, value):
 	"""`value` in a form that compares equal to the same value read back from the DB.
 
@@ -533,15 +531,23 @@ def _comparable(df, value):
 	return value
 
 
-def _child_table_changed(current_rows, previous_rows):
-	def normalize(rows):
-		normalized = []
-		for row in rows or []:
-			row_dict = row.as_dict() if hasattr(row, "as_dict") else dict(row)
-			normalized.append({k: v for k, v in row_dict.items() if k not in _ROW_META_FIELDS})
-		return normalized
+def _child_columns(df):
+	return [
+		child_df
+		for child_df in frappe.get_meta(df.options).fields
+		if child_df.fieldtype not in no_value_fields
+	]
 
-	return normalize(current_rows) != normalize(previous_rows)
+
+def _child_rows(df, rows):
+	columns = _child_columns(df)
+	return [
+		(
+			cstr(row.get("name")) or None,
+			*(_comparable(child_df, row.get(child_df.fieldname)) for child_df in columns),
+		)
+		for row in rows or []
+	]
 
 
 def can_edit_content(user, doc):
