@@ -36,6 +36,12 @@ PROFILE_BENTO_DEFAULT_IMAGE_POSITION = 50
 PROFILE_BENTO_HTML_TAG_PATTERN = re.compile(r"<[^>]*>")
 PROFILE_BENTO_HTML_MEDIA_PATTERN = re.compile(r"<\s*(img|video|audio|iframe|embed)\b", re.IGNORECASE)
 QUICK_REACTION_MAX_SLOTS = 20
+PROFILE_FIELD_GROUPS_FILLED_ON_MERGE = (
+	("bio",),
+	("readme",),
+	("image", "original_image", "is_image_background_removed", "image_background_color"),
+	("cover_image", "cover_image_position"),
+)
 
 # Profile fields a bento card may bind to. The order is the default layout order:
 # row 1 is the cover (4 columns), row 2 is avatar + name + bio (1 + 1 + 2), and
@@ -250,6 +256,31 @@ def delete_user_profile(doc, method=None):
 	exists = frappe.db.exists("GP User Profile", {"user": doc.name})
 	if exists:
 		return frappe.get_doc("GP User Profile", {"user": doc.name}).delete()
+
+
+def on_user_merge(doc, method, old: str, new: str, merge: bool = False):
+	if not merge:
+		return
+	old_profile_name = frappe.db.get_value("GP User Profile", {"user": old})
+	new_profile_name = frappe.db.get_value("GP User Profile", {"user": new})
+	if not (old_profile_name and new_profile_name):
+		return
+
+	frappe.db.set_value(
+		"File",
+		{"attached_to_doctype": "GP User Profile", "attached_to_name": old_profile_name},
+		"attached_to_name",
+		new_profile_name,
+	)
+
+	old_profile = frappe.get_doc("GP User Profile", old_profile_name)
+	new_profile = frappe.get_doc("GP User Profile", new_profile_name)
+	for field_group in PROFILE_FIELD_GROUPS_FILLED_ON_MERGE:
+		if not new_profile.get(field_group[0]):
+			new_profile.update({field: old_profile.get(field) for field in field_group})
+	new_profile.flags.ignore_profile_ownership = True
+	new_profile.save(ignore_permissions=True)
+	old_profile.delete(ignore_permissions=True)
 
 
 def on_user_update(doc, method=None):

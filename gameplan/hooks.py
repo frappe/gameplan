@@ -197,6 +197,10 @@ doc_events = {
 			"gameplan.gameplan.doctype.gp_guest_access.gp_guest_access.on_user_delete",
 		],
 		"on_update": "gameplan.gameplan.doctype.gp_user_profile.gp_user_profile.on_user_update",
+		"before_rename": [
+			"gameplan.gameplan.doctype.gp_user_profile.gp_user_profile.on_user_merge",
+			"gameplan.gameplan.doctype.gp_discussion_visit.gp_discussion_visit.on_user_merge",
+		],
 	},
 }
 

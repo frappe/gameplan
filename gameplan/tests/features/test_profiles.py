@@ -2,6 +2,7 @@
 # See license.txt
 
 import json
+import os
 
 import frappe
 from frappe.utils import get_fullname
@@ -19,6 +20,7 @@ from gameplan.gameplan.doctype.gp_user_profile.patches.bind_starter_bento_cards 
 	execute as bind_starter_bento_cards,
 )
 from gameplan.tests.base import GameplanTestCase
+from gameplan.tests.fixtures import create_community, create_discussion, create_member, create_space
 
 
 def get_profile(user):
@@ -582,3 +584,71 @@ class TestGetListQueryParams(ProfileTestCase):
 			self.assertIsNone(rows[0].get("last_ip"))
 			# Nor one character at a time, through a filter.
 			self.assertEqual(get_list(fields=["name"], filters={"user.last_ip": ["like", "203.%"]}), [])
+
+
+class TestUserMerge(GameplanTestCase):
+	def test_merging_two_users_keeps_the_target_profile_and_the_latest_visit(self):
+		departing_user = create_member("merge-departing@example.com", "Departing")
+		staying_user = create_member("merge-staying@example.com", "Staying")
+		self.restore_users_after_test(departing_user, staying_user)
+		reset_profile(departing_user.name)
+		reset_profile(staying_user.name)
+		departing_profile = fill_profile(
+			departing_user.name, cover_image="/files/departing-cover.png", readme=None
+		)
+		staying_profile = fill_profile(
+			staying_user.name, cover_image="/files/staying-cover.png", bio=None, image=None
+		)
+		avatar_file = frappe.get_doc(
+			doctype="File",
+			file_name="merge-avatar.png",
+			attached_to_doctype="GP User Profile",
+			attached_to_name=departing_profile.name,
+			content=b"avatar",
+		).insert(ignore_permissions=True)
+		self.addCleanup(os.remove, avatar_file.get_full_path())
+
+		space = create_space("Merge Space", create_community("Merge Community"))
+		shared_discussion = create_discussion("Both visited", space)
+		departing_only_discussion = create_discussion("Only the departing user visited", space)
+		for discussion, user, last_visit in (
+			(shared_discussion, departing_user, "2026-12-20 10:00:00"),
+			(shared_discussion, staying_user, "2026-12-01 10:00:00"),
+			(departing_only_discussion, departing_user, "2026-12-05 10:00:00"),
+		):
+			frappe.get_doc(
+				doctype="GP Discussion Visit",
+				user=user.name,
+				discussion=discussion.name,
+				last_visit=last_visit,
+			).insert(ignore_permissions=True)
+
+		frappe.rename_doc("User", departing_user.name, staying_user.name, merge=True, force=True)
+
+		self.assertFalse(frappe.db.exists("User", departing_user.name))
+		self.assertEqual(
+			frappe.get_all("GP User Profile", {"user": staying_user.name}, pluck="name"),
+			[staying_profile.name],
+		)
+		merged_profile = get_profile(staying_user.name)
+		self.assertEqual(merged_profile.cover_image, "/files/staying-cover.png")
+		self.assertEqual(merged_profile.bio, departing_profile.bio)
+		self.assertEqual(merged_profile.image, departing_profile.image)
+		self.assertEqual(merged_profile.readme, staying_profile.readme)
+		self.assertEqual(
+			frappe.db.get_value("File", avatar_file.name, "attached_to_name"), staying_profile.name
+		)
+
+		visits = frappe.get_all(
+			"GP Discussion Visit",
+			{"discussion": ["in", [shared_discussion.name, departing_only_discussion.name]]},
+			["discussion", "user", "last_visit"],
+			order_by="last_visit asc",
+		)
+		self.assertEqual(
+			[(str(visit.discussion), visit.user, str(visit.last_visit)) for visit in visits],
+			[
+				(str(departing_only_discussion.name), staying_user.name, "2026-12-05 10:00:00"),
+				(str(shared_discussion.name), staying_user.name, "2026-12-20 10:00:00"),
+			],
+		)
