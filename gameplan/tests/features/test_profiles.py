@@ -593,27 +593,39 @@ class TestUserMerge(GameplanTestCase):
 		self.restore_users_after_test(departing_user, staying_user)
 		reset_profile(departing_user.name)
 		reset_profile(staying_user.name)
-		departing_profile = fill_profile(
-			departing_user.name, cover_image="/files/departing-cover.png", readme=None
-		)
-		staying_profile = fill_profile(
-			staying_user.name, cover_image="/files/staying-cover.png", bio=None, image=None
-		)
 		avatar_file = frappe.get_doc(
 			doctype="File",
 			file_name="merge-avatar.png",
 			attached_to_doctype="GP User Profile",
-			attached_to_name=departing_profile.name,
+			attached_to_name=get_profile(departing_user.name).name,
 			content=b"avatar",
 		).insert(ignore_permissions=True)
 		self.addCleanup(os.remove, avatar_file.get_full_path())
+		departing_profile = fill_profile(
+			departing_user.name,
+			image=avatar_file.file_url,
+			cover_image="/files/departing-cover.png",
+			cover_image_position=70,
+			bio="Departing bio",
+		)
+		staying_profile = fill_profile(
+			staying_user.name,
+			image=None,
+			cover_image=None,
+			cover_image_position=None,
+			bio="Staying bio",
+			readme="<p></p>",
+		)
 
 		space = create_space("Merge Space", create_community("Merge Community"))
-		shared_discussion = create_discussion("Both visited", space)
+		departing_visited_last = create_discussion("The departing user visited last", space)
+		staying_visited_last = create_discussion("The staying user visited last", space)
 		departing_only_discussion = create_discussion("Only the departing user visited", space)
 		for discussion, user, last_visit in (
-			(shared_discussion, departing_user, "2026-12-20 10:00:00"),
-			(shared_discussion, staying_user, "2026-12-01 10:00:00"),
+			(departing_visited_last, departing_user, "2026-12-20 10:00:00"),
+			(departing_visited_last, staying_user, "2026-12-01 10:00:00"),
+			(staying_visited_last, departing_user, "2026-12-02 10:00:00"),
+			(staying_visited_last, staying_user, "2026-12-10 10:00:00"),
 			(departing_only_discussion, departing_user, "2026-12-05 10:00:00"),
 		):
 			frappe.get_doc(
@@ -623,7 +635,8 @@ class TestUserMerge(GameplanTestCase):
 				last_visit=last_visit,
 			).insert(ignore_permissions=True)
 
-		frappe.rename_doc("User", departing_user.name, staying_user.name, merge=True, force=True)
+		target_as_typed = f" {staying_user.name.upper()} "
+		frappe.rename_doc("User", departing_user.name, target_as_typed, merge=True, force=True)
 
 		self.assertFalse(frappe.db.exists("User", departing_user.name))
 		self.assertEqual(
@@ -631,17 +644,18 @@ class TestUserMerge(GameplanTestCase):
 			[staying_profile.name],
 		)
 		merged_profile = get_profile(staying_user.name)
-		self.assertEqual(merged_profile.cover_image, "/files/staying-cover.png")
-		self.assertEqual(merged_profile.bio, departing_profile.bio)
-		self.assertEqual(merged_profile.image, departing_profile.image)
-		self.assertEqual(merged_profile.readme, staying_profile.readme)
+		self.assertEqual(merged_profile.bio, "Staying bio")
+		self.assertEqual(merged_profile.readme, departing_profile.readme)
+		self.assertEqual(merged_profile.cover_image, "/files/departing-cover.png")
+		self.assertEqual(merged_profile.cover_image_position, 70)
+		self.assertEqual(merged_profile.image, avatar_file.file_url)
 		self.assertEqual(
 			frappe.db.get_value("File", avatar_file.name, "attached_to_name"), staying_profile.name
 		)
 
 		visits = frappe.get_all(
 			"GP Discussion Visit",
-			{"discussion": ["in", [shared_discussion.name, departing_only_discussion.name]]},
+			{"user": ["in", [departing_user.name, staying_user.name]]},
 			["discussion", "user", "last_visit"],
 			order_by="last_visit asc",
 		)
@@ -649,6 +663,27 @@ class TestUserMerge(GameplanTestCase):
 			[(str(visit.discussion), visit.user, str(visit.last_visit)) for visit in visits],
 			[
 				(str(departing_only_discussion.name), staying_user.name, "2026-12-05 10:00:00"),
-				(str(shared_discussion.name), staying_user.name, "2026-12-20 10:00:00"),
+				(str(staying_visited_last.name), staying_user.name, "2026-12-10 10:00:00"),
+				(str(departing_visited_last.name), staying_user.name, "2026-12-20 10:00:00"),
 			],
 		)
+
+	def test_merging_a_user_into_their_own_name_in_another_case_keeps_their_data(self):
+		user = create_member("merge-self@example.com", "Self")
+		self.restore_users_after_test(user)
+		profile = get_profile(user.name)
+		discussion = create_discussion(
+			"Visited", create_space("Self Merge Space", create_community("Self Merge Community"))
+		)
+		visit = frappe.get_doc(
+			doctype="GP Discussion Visit",
+			user=user.name,
+			discussion=discussion.name,
+			last_visit="2026-12-20 10:00:00",
+		).insert(ignore_permissions=True)
+
+		with self.assertRaises(frappe.ValidationError):
+			frappe.rename_doc("User", user.name, user.name.upper(), merge=True, force=True)
+
+		self.assertTrue(frappe.db.exists("GP User Profile", profile.name))
+		self.assertTrue(frappe.db.exists("GP Discussion Visit", visit.name))
