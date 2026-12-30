@@ -11,12 +11,13 @@
 <script setup lang="ts">
 // Where the router sends a space or community it can't check offline: it may well exist.
 import { computed } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { usePageMeta } from 'frappe-ui'
 import ConnectionFailure from '@/components/ConnectionFailure.vue'
 import { loadFailureCopy } from '@/data/loadFailure'
 import { isOnline } from '@/data/online'
-import { communityDataError, reloadCommunityData } from '@/data/spaces'
+import { communities } from '@/data/communities'
+import { reloadCommunityData } from '@/data/spaces'
 
 const route = useRoute()
 const router = useRouter()
@@ -26,10 +27,20 @@ usePageMeta(() => ({
   title: isOnline.value ? `Can't load this ${what.value}` : "Can't load this offline",
 }))
 
+// The router's own guard holds a click until the reload ends, so the route can't tell that the
+// reader has chosen another page. Leave guards run before that one.
+let isLeaving = false
+onBeforeRouteLeave(() => {
+  isLeaving = true
+})
+
 async function retry() {
   const redirect = route.query.redirect
+  isLeaving = false
   await reloadCommunityData()
-  if (communityDataError.value) return
-  await router.replace(typeof redirect === 'string' ? redirect : { name: 'Home' })
+  if (isLeaving) return
+  if (!communities.error || communities.data?.length) {
+    await router.replace(typeof redirect === 'string' ? redirect : { name: 'Home' })
+  }
 }
 </script>
