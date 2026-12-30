@@ -109,6 +109,18 @@ test('a load that recovers gets a fresh retry for its next failure', async () =>
   assert.equal(discussion.error, null)
 })
 
+test('a request that replaces the automatic retry gets its own retry', async () => {
+  const openDiscussion = createDiscussions()
+  const { sent } = await requestsSentBy(() => {
+    const page = openDiscussion('1')
+    respond = () => {
+      if (requestCount === 1) queueMicrotask(() => page.discussion.reload())
+      return unreachable()
+    }
+  })
+  assert.equal(sent, 4)
+})
+
 test('nothing waiting for a load to finish sees the failure that is being retried', async () => {
   const requestsSentAtFinish = []
   await requestsSentBy(() => {

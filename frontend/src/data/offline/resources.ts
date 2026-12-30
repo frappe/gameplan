@@ -65,7 +65,9 @@ const failedWhileOnline = (resource: Revalidatable) =>
 
 /**
  * Retries a request that failed on a working connection, such as a cold VPN tunnel or a
- * dropped connection, once per failure. A failure while offline is left to reconnecting.
+ * dropped connection, once per failure. A failure while offline is left to reconnecting. A
+ * request that replaces the retry aborts it, which ends the wait below before the new one
+ * settles, so that one gets its own retry.
  *
  * The flush is `sync` so that nothing waiting for the request to finish, such as the router's
  * guard, acts on a failure that is already being retried.
@@ -74,10 +76,11 @@ function retryOnceWhileOnline(resource: Revalidatable) {
   let retrying = false
   watch(
     () => hasSettled(resource),
-    (settled) => {
-      if (!settled) return
-      retrying = !retrying && failedWhileOnline(resource)
-      if (retrying) resource.reload()
+    async (settled) => {
+      if (!settled || retrying || !failedWhileOnline(resource)) return
+      retrying = true
+      await resource.reload()
+      retrying = false
     },
     { flush: 'sync' },
   )
