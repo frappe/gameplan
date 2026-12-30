@@ -37,6 +37,7 @@ def on_user_merge(doc, method, old: str, new: str, merge: bool = False):
 		)
 		.where(old_visit.user == old)
 		.where(new_visit.user == merge_target)
+		.for_update()
 		.run(as_dict=True)
 	)
 	for visit in shared_visits:
