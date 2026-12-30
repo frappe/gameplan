@@ -45,13 +45,12 @@
     </div>
   </div>
 
-  <!-- Offline with no cached copy of this profile is not the same as a real 404: say so,
+  <!-- Not reaching the server, with no cached copy, is not the same as a real 404: say so,
        and offer a retry instead of the dead-end "doesn't exist" page. -->
-  <OfflineContentFallback
+  <ConnectionFailure
     v-else-if="profileLoadFailure"
     class="mx-auto mt-16 max-w-md px-6"
-    :title="profileLoadFailure.title"
-    :message="profileLoadFailure.message"
+    v-bind="profileLoadFailure"
     @retry="profileResource.reload()"
   />
   <NotFound
@@ -71,7 +70,7 @@ import { computed, inject } from 'vue'
 import { routerViewLocationKey, useRoute, useRouter } from 'vue-router'
 import { PageHeader, Breadcrumbs, Button, TabButtons, useDoc, usePageMeta } from 'frappe-ui'
 import NotFound from '@/pages/NotFound.vue'
-import OfflineContentFallback from '@/components/OfflineContentFallback.vue'
+import ConnectionFailure from '@/components/ConnectionFailure.vue'
 import { showSettingsDialog } from '@/components/Settings'
 import {
   resetProfileBentoCards,
@@ -81,7 +80,7 @@ import { confirmRestoreDefaultLayout } from '@/components/ProfileBento/restoreDe
 import { useProfileFieldEditing } from '@/components/ProfileBento/useProfileFieldEditing'
 import { useSessionUser, useUser } from '@/data/users'
 import { isOnline } from '@/data/online'
-import { isOfflineError, loadFailureCopy } from '@/data/loadFailure'
+import { isConnectionFailure, loadFailureProps } from '@/data/loadFailure'
 import type { GPUserProfile } from '@/types/doctypes'
 
 defineOptions({
@@ -120,10 +119,10 @@ const profileChildResource = computed(() => ({
 }))
 const isOwnProfile = computed(() => profile.value?.user === sessionUser.name)
 
-// A 404 or permission error is profileNotFound's; this is only for being offline.
+// A 404 or permission error is profileNotFound's; this is only for not reaching the server.
 const profileLoadFailure = computed(() =>
-  !profile.value && profileResource.error && isOfflineError(profileResource.error)
-    ? loadFailureCopy('this profile')
+  !profile.value && profileResource.error && isConnectionFailure(profileResource.error)
+    ? loadFailureProps('this profile', profileResource.error)
     : null,
 )
 // A profile that never loaded used to render an empty page; show the not-found
@@ -152,8 +151,8 @@ const displayName = computed(() => {
 const bento = useProfileBento(() => profile.value?.name)
 
 const bentoFailure = computed(() =>
-  bento.failed.value && isOfflineError(bento.error.value)
-    ? loadFailureCopy("this profile's cards")
+  bento.failed.value && isConnectionFailure(bento.error.value)
+    ? loadFailureProps("this profile's cards", bento.error.value)
     : null,
 )
 

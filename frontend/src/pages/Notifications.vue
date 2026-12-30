@@ -137,7 +137,7 @@
       </ListRow>
     </List>
 
-    <OfflineContentFallback
+    <ConnectionFailure
       v-else-if="loadFailure"
       class="mx-auto mt-6 max-w-2xl px-6"
       v-bind="loadFailure"
@@ -174,7 +174,7 @@ import { List, ListRow, ListCell } from 'frappe-ui/list'
 import EmptyStateBox from '@/components/EmptyStateBox.vue'
 import LoadError from '@/components/LoadError.vue'
 import ListRowSkeleton from '@/components/ListRowSkeleton.vue'
-import OfflineContentFallback from '@/components/OfflineContentFallback.vue'
+import ConnectionFailure from '@/components/ConnectionFailure.vue'
 import ReactionFaceIcon from '@/components/ReactionFaceIcon.vue'
 import ReactorAvatars from '@/components/ReactorAvatars.vue'
 import UserAvatarWithHover from '@/components/UserAvatarWithHover.vue'

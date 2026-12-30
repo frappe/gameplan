@@ -10,11 +10,10 @@
     <!-- Fetch failed and nothing is cached for this profile - distinct from a genuinely
          empty profile. Checked before the empty state so a failed fetch can't be
          mistaken for "this person hasn't filled in their profile yet". -->
-    <OfflineContentFallback
+    <ConnectionFailure
       v-else-if="bentoFailure"
       class="px-6"
-      :title="bentoFailure.title"
-      :message="bentoFailure.message"
+      v-bind="bentoFailure"
       @retry="$emit('retryBento')"
     />
     <!-- Both remaining branches wait for the cards, so the empty state never flashes. It
@@ -78,7 +77,7 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { Button, Skeleton } from 'frappe-ui'
 import EmptyStateBox from '@/components/EmptyStateBox.vue'
-import OfflineContentFallback from '@/components/OfflineContentFallback.vue'
+import ConnectionFailure from '@/components/ConnectionFailure.vue'
 import ProfileAboutDialog from '@/components/ProfileBento/ProfileAboutDialog.vue'
 import ProfileBentoGrid from '@/components/ProfileBento/ProfileBentoGrid.vue'
 import type { ProfileBentoCard, ProfileFieldEditor } from '@/components/ProfileBento/types'
@@ -103,7 +102,7 @@ const props = withDefaults(
     /** False once this profile has a saved layout rather than the computed default. */
     bentoIsDefault?: boolean
     /** Set when the bento fetch failed and nothing was cached to fall back to. */
-    bentoFailure?: { title: string; message: string } | null
+    bentoFailure?: { title: string; message: string; refusedOffline: boolean } | null
     isOwnProfile?: boolean
     /** Set only when the viewer owns this profile; enables the card edit buttons. */
     fieldEditor?: ProfileFieldEditor

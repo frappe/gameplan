@@ -167,7 +167,7 @@
       </div>
     </div>
   </div>
-  <OfflineContentFallback
+  <ConnectionFailure
     v-else-if="loadFailure"
     class="mx-auto mt-14 max-w-2xl px-6"
     v-bind="loadFailure"
@@ -183,7 +183,7 @@ import CommentsList from '@/components/CommentsList.vue'
 import TaskStatusIcon from '@/components/NewTaskDialog/TaskStatusIcon.vue'
 import TaskPriorityIcon from '@/components/icons/TaskPriorityIcon.vue'
 import DropdownMoreOptions from './DropdownMoreOptions.vue'
-import OfflineContentFallback from './OfflineContentFallback.vue'
+import ConnectionFailure from './ConnectionFailure.vue'
 import {
   LoadingText,
   DatePicker,

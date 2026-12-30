@@ -31,7 +31,7 @@
       />
     </List>
     <div class="px-2 sm:px-0">
-      <OfflineContentFallback
+      <ConnectionFailure
         v-if="loadFailure"
         class="mx-auto mt-6 max-w-2xl px-6"
         v-bind="loadFailure"
@@ -96,7 +96,7 @@ import LoadError from './LoadError.vue'
 import DiscussionRow from './DiscussionRow.vue'
 import ListRowSkeleton from './ListRowSkeleton.vue'
 import EmptyStateBox, { type EmptyState } from './EmptyStateBox.vue'
-import OfflineContentFallback from './OfflineContentFallback.vue'
+import ConnectionFailure from './ConnectionFailure.vue'
 import { useLoadFailure } from '@/data/loadFailure'
 import { feedEmptyStates } from '@/data/discussionFeeds'
 import { isOnline } from '@/data/online'

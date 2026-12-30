@@ -120,7 +120,7 @@
       </div>
     </div>
   </div>
-  <OfflineContentFallback
+  <ConnectionFailure
     v-else-if="loadFailure"
     class="mx-auto mt-6 max-w-2xl px-6"
     v-bind="loadFailure"
@@ -140,7 +140,7 @@
 import { h, ref, computed, toValue } from 'vue'
 import { Dropdown, LoadingIndicator, Tooltip, dayjsLocal, useList, dialog } from 'frappe-ui'
 import EmptyStateBox from './EmptyStateBox.vue'
-import OfflineContentFallback from './OfflineContentFallback.vue'
+import ConnectionFailure from './ConnectionFailure.vue'
 import TaskStatusIcon from './NewTaskDialog/TaskStatusIcon.vue'
 import { GPTask } from '@/types/doctypes'
 import { getSpace } from '@/data/spaces'

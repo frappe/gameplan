@@ -1,5 +1,5 @@
 <template>
-  <OfflineContentFallback
+  <ConnectionFailure
     v-if="loadFailure"
     class="mx-auto mt-6 max-w-2xl px-6"
     v-bind="loadFailure"
@@ -77,7 +77,7 @@
 import { toValue } from 'vue'
 import { Dropdown, UseListOptions, useList, dialog } from 'frappe-ui'
 import EmptyStateBox from '@/components/EmptyStateBox.vue'
-import OfflineContentFallback from '@/components/OfflineContentFallback.vue'
+import ConnectionFailure from '@/components/ConnectionFailure.vue'
 import { useLoadFailure } from '@/data/loadFailure'
 import SpaceIcon from '@/components/SpaceIcon.vue'
 import { GPPage } from '@/types/doctypes'

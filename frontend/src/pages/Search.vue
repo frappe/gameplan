@@ -294,10 +294,10 @@
           />
         </div>
 
-        <OfflineContentFallback
-          v-if="offlineFailure"
+        <ConnectionFailure
+          v-if="connectionFailure"
           class="mt-6"
-          v-bind="offlineFailure"
+          v-bind="connectionFailure"
           @retry="submit()"
         />
         <LoadError
@@ -404,9 +404,9 @@ import { vFocus } from '@/directives'
 import PublicLoginButtons from '@/components/Public/PublicLoginButtons.vue'
 import { communityState } from '@/data/communityState'
 import { isPublicVisitor } from '@/utils/publicAccess'
-import { onReconnect } from '@/data/online'
-import { isOfflineError } from '@/data/loadFailure'
-import OfflineContentFallback from '@/components/OfflineContentFallback.vue'
+import { OfflineError, onReconnect } from '@/data/online'
+import { isConnectionFailure } from '@/data/loadFailure'
+import ConnectionFailure from '@/components/ConnectionFailure.vue'
 
 // Type Definitions
 interface SearchSummary {
@@ -617,11 +617,12 @@ const search = useCall<SearchResponse, SearchParams>({
 })
 
 // Searching needs the server, so offline it gets the same fallback as the other pages.
-const offlineFailure = computed(() =>
-  search.error && isOfflineError(search.error)
+const connectionFailure = computed(() =>
+  search.error && isConnectionFailure(search.error)
     ? {
         title: 'Search needs a connection',
         message: "You're offline. Reconnect and retry to search.",
+        refusedOffline: search.error instanceof OfflineError,
       }
     : null,
 )
@@ -841,7 +842,7 @@ const submit = debounce(function (text?: string) {
 // again by itself: the page is showing a dead end the connection has just cleared.
 onScopeDispose(
   onReconnect(() => {
-    if (offlineFailure.value && query.value) submit(query.value)
+    if (connectionFailure.value && query.value) submit(query.value)
   }),
 )
 
