@@ -13,6 +13,8 @@ import frappe
 import nh3
 from bs4 import BeautifulSoup
 
+from gameplan.utils.sanitizer import sanitize_content
+
 
 class FileReference(NamedTuple):
 	file_url: str
@@ -209,8 +211,10 @@ def get_document_revisions(doctype, name, fieldname="content"):
 			{
 				"owner": revision.owner,
 				"creation": revision.creation,
-				"old_value": change[1] or "",
-				"new_value": change[2] or "",
+				# Versions keep content as it was saved, which can predate the current
+				# sanitizer rules. The edit history renders it as HTML, so clean it again.
+				"old_value": sanitize_content(change[1] or ""),
+				"new_value": sanitize_content(change[2] or ""),
 			}
 		)
 	return response

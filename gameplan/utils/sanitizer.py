@@ -13,35 +13,36 @@ from frappe.utils.html_utils import (
 	svg_elements,
 )
 
+# Each domain also allows its subdomains.
 ALLOWED_IFRAME_DOMAINS = [
 	"youtube.com",
-	"www.youtube.com",
 	"youtu.be",
 	"vimeo.com",
-	"player.vimeo.com",
 	"codepen.io",
 	"codesandbox.io",
 	"figma.com",
-	"www.figma.com",
-	"embed.figma.com",
 	"docs.google.com",
 	"drive.google.com",
 	"notion.so",
-	"www.notion.so",
 ]
 
 
 def is_allowed_iframe_domain(src_url):
-	"""Check if iframe src URL is from an allowed domain."""
-	if not src_url:
+	"""Check if iframe src URL is an http(s) URL on an allowed domain or one of its subdomains."""
+	# Browsers read a backslash as a slash, but urlparse does not, so the two can
+	# disagree on the host.
+	if not src_url or "\\" in src_url:
 		return False
 
 	try:
 		parsed_url = urlparse(src_url)
-		domain = parsed_url.netloc.lower()
-		return any(allowed_domain in domain for allowed_domain in ALLOWED_IFRAME_DOMAINS)
-	except Exception:
+		# `hostname` drops any userinfo and port, and is lowercase.
+		host = parsed_url.hostname or ""
+	except ValueError:
 		return False
+	return parsed_url.scheme in ("http", "https") and any(
+		host == domain or host.endswith("." + domain) for domain in ALLOWED_IFRAME_DOMAINS
+	)
 
 
 IFRAME_ATTRIBUTES = {"src", "width", "height", "title", "frameborder", "allowfullscreen", "loading"}
