@@ -26,7 +26,7 @@ from frappe.tests import UnitTestCase
 from gameplan.tests.base import GameplanTestCase
 from gameplan.tests.fixtures import create_comment, create_community, create_discussion, create_space
 from gameplan.utils.sanitizer import sanitize_content
-from gameplan.utils.utils import html_to_text, remove_empty_trailing_paragraphs
+from gameplan.utils.utils import get_document_revisions, html_to_text, remove_empty_trailing_paragraphs
 
 OPEN_SECTION = (
 	'<details open=""><summary>Deploy steps</summary>'
@@ -180,3 +180,29 @@ class TestStoredContentRoundTrip(GameplanTestCase):
 		discussion.content = CLOSED_SECTION
 		discussion.save(ignore_permissions=True)
 		self.assertEqual(stored(discussion), CLOSED_SECTION)
+
+	def test_edit_history_is_sanitized_again(self):
+		# A Version can hold content saved under older, looser rules.
+		space = create_space("Sanitization Space", create_community("Sanitization Community"))
+		discussion = create_discussion("History", space, content="<p>now</p>")
+		frappe.get_doc(
+			doctype="Version",
+			ref_doctype=discussion.doctype,
+			docname=str(discussion.name),
+			data=frappe.as_json(
+				{
+					"changed": [
+						[
+							"content",
+							'<p>old</p><iframe src="https://youtube.com.x.example/"></iframe>',
+							"<p>now</p><script>alert(1)</script>",
+						]
+					]
+				},
+				indent=None,
+			),
+		).insert(ignore_permissions=True)
+
+		[revision] = get_document_revisions(discussion.doctype, discussion.name)
+		self.assertEqual(revision["old_value"], "<p>old</p><iframe></iframe>")
+		self.assertEqual(revision["new_value"], "<p>now</p>")
