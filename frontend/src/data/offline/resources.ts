@@ -4,7 +4,6 @@
  * vite.config.ts), so no caller names it.
  */
 import { getCurrentScope, onScopeDispose, watch } from 'vue'
-import { useTimeoutFn } from '@vueuse/core'
 import { get } from 'idb-keyval'
 import {
   dialog as frappeDialog,
@@ -38,8 +37,13 @@ interface Revalidatable {
   error: unknown
 }
 
-/** Reloads `resource` on reconnect while the component using it is mounted. A shared store,
- *  made outside a component, reloads only if its own request failed offline. */
+/**
+ * Keeps what a component shows current across a lost connection:
+ * - reloads `resource` on reconnect while the component is mounted. A shared store, made
+ *   outside a component, reloads only if its own request failed offline;
+ * - reloads it at once if it is a shared document that still holds a network failure from an
+ *   earlier visit, since reconnecting never fires while the browser reports a connection.
+ */
 export function revalidateOnReconnect<T extends Revalidatable>(resource: T): T {
   const mounted = Boolean(getCurrentScope())
   const unregister = onReconnect(() => {
@@ -49,34 +53,33 @@ export function revalidateOnReconnect<T extends Revalidatable>(resource: T): T {
   })
   if (mounted) {
     onScopeDispose(unregister)
-    retryOnceAfterNetworkFailure(resource)
+    if (hasSettled(resource) && failedWhileOnline(resource)) resource.reload()
   }
   return resource
 }
 
-const NETWORK_RETRY_DELAY_MS = 1000
+const hasSettled = (resource: Revalidatable) => resource.isFinished && !resource.loading
+
+const failedWhileOnline = (resource: Revalidatable) =>
+  isOnline.value && isNetworkError(resource.error)
 
 /**
- * Reconnecting never fires while the browser reports a connection, so a request that failed
- * on a working one would stay failed: a cold VPN tunnel or a dropped connection on first load.
- * Retry it once, including the failure a shared document kept from an earlier visit.
+ * Retries a request that failed on a working connection, such as a cold VPN tunnel or a
+ * dropped connection, once per failure. A failure while offline is left to reconnecting.
+ *
+ * The flush is `sync` so that nothing waiting for the request to finish, such as the router's
+ * guard, acts on a failure that is already being retried.
  */
-function retryOnceAfterNetworkFailure(resource: Revalidatable) {
-  let retried = false
-  // A shared document is wrapped by its store and by each caller, so the first retry may be
-  // already running.
-  const retry = useTimeoutFn(() => resource.loading || resource.reload(), NETWORK_RETRY_DELAY_MS, {
-    immediate: false,
-  })
+function retryOnceWhileOnline(resource: Revalidatable) {
+  let retrying = false
   watch(
-    () =>
-      isOnline.value && resource.isFinished && !resource.loading && isNetworkError(resource.error),
-    (failedWhileOnline) => {
-      if (!failedWhileOnline || retried) return
-      retried = true
-      retry.start()
+    () => hasSettled(resource),
+    (settled) => {
+      if (!settled) return
+      retrying = !retrying && failedWhileOnline(resource)
+      if (retrying) resource.reload()
     },
-    { immediate: true },
+    { flush: 'sync' },
   )
 }
 
@@ -85,10 +88,10 @@ function retryOnceAfterNetworkFailure(resource: Revalidatable) {
  * - `staleOnError`, which frappe-ui applies to network failures only, never to an error the
  *   server answers with, so a lost permission still clears the cached copy;
  * - `cacheLoaded`, resolving to the cached copy (or null) once the cache has been read;
- * - revalidation on reconnect, except for `immediate: false` resources: those are actions or
- *   on-demand calls, and replaying one could repeat a write. A list that starts past its
- *   first row is skipped too: useList appends what a later page fetches, so a reload would
- *   show that page twice.
+ * - one retry of a load that fails while online, and revalidation on reconnect, except for
+ *   `immediate: false` resources: those are actions or on-demand calls, and replaying one
+ *   could repeat a write. A list that starts past its first row is skipped too: useList
+ *   appends what a later page fetches, so a reload would show that page twice.
  */
 function offlineAware<F extends (options: any) => any>(
   use: F,
@@ -101,7 +104,9 @@ function offlineAware<F extends (options: any) => any>(
         .then((stored) => (typeof stored === 'string' ? JSON.parse(stored) : null))
         .catch(() => null)
     }
-    return options.immediate === false || options.start ? resource : revalidateOnReconnect(resource)
+    if (options.immediate === false || options.start) return resource
+    retryOnceWhileOnline(resource)
+    return revalidateOnReconnect(resource)
   }) as F
 }
 

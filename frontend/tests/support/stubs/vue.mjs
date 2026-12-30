@@ -76,6 +76,7 @@ export function watch(source, callback, options = {}) {
   const read = () => (Array.isArray(source) ? source.map(toValue) : toValue(source))
   const watcher = { read, callback, last: read() }
   watchers.add(watcher)
+  scope?.watchers.push(watcher)
   if (options.immediate) callback(watcher.last, undefined)
   return () => watchers.delete(watcher)
 }
@@ -85,32 +86,43 @@ export function nextTick(callback) {
   return callback ? after.then(callback) : after
 }
 
+let scope = null
+
+function createScope() {
+  const own = { disposers: [], watchers: [] }
+  return {
+    run(fn) {
+      const outer = scope
+      scope = own
+      try {
+        return fn()
+      } finally {
+        scope = outer
+      }
+    },
+    stop() {
+      for (const callback of own.disposers.splice(0)) callback()
+      for (const watcher of own.watchers.splice(0)) watchers.delete(watcher)
+    },
+  }
+}
+
+/** Every scope is detached: ending the one around it does not end it. */
+export const effectScope = createScope
+
 /**
  * Runs `setup` as a component would, and returns what it returns plus `dispose`, which ends
  * the scope as unmounting does: its dispose callbacks run and its watchers stop. Watchers a
  * module registers when it loads live outside any scope and are never stopped.
  */
-let scope = null
 export function withScope(setup) {
-  const outer = scope
-  scope = { disposers: [], watchers: new Set(watchers) }
-  try {
-    const result = setup()
-    const { disposers, watchers: before } = scope
-    const dispose = () => {
-      for (const callback of disposers.splice(0)) callback()
-      for (const watcher of [...watchers]) if (!before.has(watcher)) watchers.delete(watcher)
-    }
-    return { ...result, dispose }
-  } finally {
-    scope = outer
-  }
+  const component = createScope()
+  return { ...component.run(setup), dispose: component.stop }
 }
 
 export const onScopeDispose = (callback) => void scope?.disposers.push(callback)
 export const onUnmounted = onScopeDispose
 export const getCurrentScope = () => scope ?? undefined
-export const effectScope = () => ({ run: (fn) => fn(), stop() {} })
 
 // Types the source imports without `import type`.
 export var MaybeRef, MaybeRefOrGetter, Ref, ComputedRef, App

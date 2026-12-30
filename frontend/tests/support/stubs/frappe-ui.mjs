@@ -9,6 +9,14 @@ const unexpected = (what) => async (args) => {
   throw new Error(`Unexpected ${what}: ${JSON.stringify(args)}`)
 }
 
+const resource = () => ({
+  data: null,
+  loading: false,
+  submit: async () => null,
+  reload: async () => null,
+  fetch: async () => null,
+})
+
 export const server = {}
 export const requests = []
 export const toasts = []
@@ -19,6 +27,7 @@ export function resetServer() {
     insert: unexpected('insert'),
     setValue: unexpected('setValue'),
     delete: unexpected('delete'),
+    useDoc: resource,
   })
   requests.length = 0
   toasts.length = 0
@@ -70,15 +79,8 @@ export function debounce(fn, wait) {
   return debounced
 }
 
-const resource = () => ({
-  data: null,
-  loading: false,
-  submit: async () => null,
-  reload: async () => null,
-  fetch: async () => null,
-})
 export const useList = () => ({ ...resource(), insert: resource(), removeRow() {} })
-export const useDoc = resource
+export const useDoc = (options) => server.useDoc(options)
 export const useCall = resource
 export const createResource = resource
 
