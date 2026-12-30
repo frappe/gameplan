@@ -444,16 +444,20 @@ class TestSearchIndexLifecycle(IsolatedSearchIndex, GameplanTestCase):
 		with self.assertRaises(GameplanSearchIndexMissingError):
 			self.search_as(self.member, "anything")
 
-		# An index from before the content fingerprint counts as missing, so the
-		# after-migrate job rebuilds it instead of searching a stale schema.
-		self.create_fts_table(self.search.db_path)
-		self.assertFalse(self.search.index_exists())
-		with self.assertRaises(GameplanSearchIndexMissingError):
-			self.search_as(self.member, "anything")
+		# An index that lacks any current column counts as missing, so the after-migrate
+		# and scheduled jobs rebuild it instead of searching a stale schema.
+		columns = ["doc_id", *self.search.schema["text_fields"], *self.search.schema["metadata_fields"]]
+		for missing in ("content_hash", "comments_count"):
+			with self.subTest(missing=missing):
+				self.search.drop_index()
+				self.create_fts_table(self.search.db_path, [c for c in columns if c != missing])
+				self.assertFalse(self.search.index_exists())
+				with self.assertRaises(GameplanSearchIndexMissingError):
+					self.search_as(self.member, "anything")
 
-	def create_fts_table(self, path):
+	def create_fts_table(self, path, columns=("doc_id", "title", "content")):
 		connection = sqlite3.connect(path)
-		connection.execute("CREATE VIRTUAL TABLE search_fts USING fts5(doc_id, title, content)")
+		connection.execute(f"CREATE VIRTUAL TABLE search_fts USING fts5({', '.join(columns)})")
 		connection.close()
 
 	def test_a_full_rebuild_indexes_posts_written_while_there_was_no_index(self):
