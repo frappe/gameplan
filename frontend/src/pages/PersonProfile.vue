@@ -45,7 +45,7 @@
     </div>
   </div>
 
-  <!-- Offline with no cached copy of this profile is not the same as a real 404: say so,
+  <!-- Not reaching the server, with no cached copy, is not the same as a real 404: say so,
        and offer a retry instead of the dead-end "doesn't exist" page. -->
   <ConnectionFailure
     v-else-if="profileLoadFailure"
@@ -81,7 +81,7 @@ import { confirmRestoreDefaultLayout } from '@/components/ProfileBento/restoreDe
 import { useProfileFieldEditing } from '@/components/ProfileBento/useProfileFieldEditing'
 import { useSessionUser, useUser } from '@/data/users'
 import { isOnline } from '@/data/online'
-import { isOfflineError, loadFailureCopy } from '@/data/loadFailure'
+import { isConnectionFailure, loadFailureCopy } from '@/data/loadFailure'
 import type { GPUserProfile } from '@/types/doctypes'
 
 defineOptions({
@@ -120,9 +120,9 @@ const profileChildResource = computed(() => ({
 }))
 const isOwnProfile = computed(() => profile.value?.user === sessionUser.name)
 
-// A 404 or permission error is profileNotFound's; this is only for being offline.
+// A 404 or permission error is profileNotFound's; this is only for not reaching the server.
 const profileLoadFailure = computed(() =>
-  !profile.value && profileResource.error && isOfflineError(profileResource.error)
+  !profile.value && profileResource.error && isConnectionFailure(profileResource.error)
     ? loadFailureCopy('this profile')
     : null,
 )
@@ -152,7 +152,7 @@ const displayName = computed(() => {
 const bento = useProfileBento(() => profile.value?.name)
 
 const bentoFailure = computed(() =>
-  bento.failed.value && isOfflineError(bento.error.value)
+  bento.failed.value && isConnectionFailure(bento.error.value)
     ? loadFailureCopy("this profile's cards")
     : null,
 )
