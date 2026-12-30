@@ -3,8 +3,10 @@
  *
  * Writing a ref schedules a flush of every watcher, and `nextTick` resolves after that flush,
  * which is the order Vue guarantees: a watcher sees a change before a `nextTick` callback
- * queued alongside it. Watchers compare their source by value (arrays item by item), so a
- * test changes state by assigning a ref, not by mutating an object inside one.
+ * queued alongside it. A `flush: 'sync'` watcher runs during the write itself instead, but one
+ * callback never runs inside another: a write made by a callback is seen once it returns.
+ * Watchers compare their source by value (arrays item by item), so a test changes state by
+ * assigning a ref, not by mutating an object inside one.
  */
 
 const watchers = new Set()
@@ -18,14 +20,33 @@ function scheduleFlush() {
 }
 
 export function flushWatchers() {
-  for (const watcher of [...watchers]) {
-    if (!watchers.has(watcher)) continue
-    const next = watcher.read()
-    if (same(next, watcher.last)) continue
-    const previous = watcher.last
-    watcher.last = next
-    watcher.callback(next, previous)
+  for (const watcher of [...watchers]) runIfChanged(watcher)
+}
+
+let flushingSync = false
+let writtenDuringSyncFlush = false
+
+function flushSyncWatchers() {
+  writtenDuringSyncFlush = true
+  if (flushingSync) return
+  flushingSync = true
+  try {
+    while (writtenDuringSyncFlush) {
+      writtenDuringSyncFlush = false
+      for (const watcher of [...watchers]) if (watcher.sync) runIfChanged(watcher)
+    }
+  } finally {
+    flushingSync = false
   }
+}
+
+function runIfChanged(watcher) {
+  if (!watchers.has(watcher)) return
+  const next = watcher.read()
+  if (same(next, watcher.last)) return
+  const previous = watcher.last
+  watcher.last = next
+  watcher.callback(next, previous)
 }
 
 function same(a, b) {
@@ -44,6 +65,7 @@ export function ref(initial) {
     },
     set value(next) {
       value = next
+      flushSyncWatchers()
       scheduleFlush()
     },
   }
@@ -74,7 +96,7 @@ export const toValue = (source) => (typeof source === 'function' ? source() : un
 
 export function watch(source, callback, options = {}) {
   const read = () => (Array.isArray(source) ? source.map(toValue) : toValue(source))
-  const watcher = { read, callback, last: read() }
+  const watcher = { read, callback, last: read(), sync: options.flush === 'sync' }
   watchers.add(watcher)
   scope?.watchers.push(watcher)
   if (options.immediate) callback(watcher.last, undefined)

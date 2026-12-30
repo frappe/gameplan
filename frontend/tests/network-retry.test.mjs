@@ -8,7 +8,7 @@ import { beforeEach, test } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
 import { network } from './support/stubs/vueuse.mjs'
 import { resetServer, server } from './support/stubs/frappe-ui.mjs'
-import { ref, withScope } from './support/stubs/vue.mjs'
+import { ref, watch, withScope } from './support/stubs/vue.mjs'
 
 const { useDoc, revalidateOnReconnect } = await import('../src/data/offline/resources.ts')
 const { createSharedDoc } = await import('../src/data/sharedDoc.ts')
@@ -19,17 +19,26 @@ const succeeds = () => null
 let requestCount
 let respond
 
-/** Settles as VueUse's `useFetch` does: `error` clears when a request starts. */
+/**
+ * Settles as VueUse's `useFetch` does: `error` clears when a request starts, and a request that
+ * replaces one in flight aborts it without `loading` dropping in between.
+ */
 function fetchedDoc({ immediate = true }) {
   const loading = ref(false)
   const isFinished = ref(false)
   const error = ref(null)
+  let abortRequestInFlight = () => {}
   async function reload() {
     requestCount++
+    abortRequestInFlight()
     loading.value = true
     isFinished.value = false
     error.value = null
-    await wait(1)
+    const aborted = await Promise.race([
+      wait(1, false),
+      new Promise((resolve) => (abortRequestInFlight = () => resolve(true))),
+    ])
+    if (aborted) return
     error.value = respond()
     loading.value = false
     isFinished.value = true
@@ -98,6 +107,19 @@ test('a load that recovers gets a fresh retry for its next failure', async () =>
   const laterFailure = await requestsSentBy(() => discussion.reload())
   assert.equal(laterFailure.sent, 2)
   assert.equal(discussion.error, null)
+})
+
+test('nothing waiting for a load to finish sees the failure that is being retried', async () => {
+  const requestsSentAtFinish = []
+  await requestsSentBy(() => {
+    const { discussion } = createDiscussions()('1')
+    watch(
+      () => discussion.isFinished,
+      (isFinished) => isFinished && requestsSentAtFinish.push(requestCount),
+      { flush: 'sync' },
+    )
+  })
+  assert.deepEqual(requestsSentAtFinish, [2])
 })
 
 test('a store made outside a component is retried too', async () => {
