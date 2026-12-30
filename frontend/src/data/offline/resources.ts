@@ -48,7 +48,7 @@ export function revalidateOnReconnect<T extends Revalidatable>(resource: T): T {
   const mounted = Boolean(getCurrentScope())
   const unregister = onReconnect(() => {
     // Never loaded (e.g. waiting on a name), or already refreshing.
-    if (!resource.isFinished || resource.loading) return
+    if (!hasSettled(resource)) return
     if (mounted || isNetworkError(resource.error)) resource.reload()
   })
   if (mounted) {
