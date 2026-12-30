@@ -89,7 +89,7 @@
           />
         </div>
       </div>
-      <OfflineContentFallback
+      <ConnectionFailure
         v-else-if="loadFailure"
         class="mx-auto mt-14 max-w-2xl px-6"
         v-bind="loadFailure"
@@ -119,7 +119,7 @@ import { useSpace } from '@/data/spaces'
 import { GPPage } from '@/types/doctypes'
 import SpaceBreadcrumbs from '@/components/SpaceBreadcrumbs.vue'
 import DropdownMoreOptions from '@/components/DropdownMoreOptions.vue'
-import OfflineContentFallback from '@/components/OfflineContentFallback.vue'
+import ConnectionFailure from '@/components/ConnectionFailure.vue'
 import { readOnlyMode } from '@/data/readOnlyMode'
 import { isOnline } from '@/data/online'
 import { useLoadFailure } from '@/data/loadFailure'

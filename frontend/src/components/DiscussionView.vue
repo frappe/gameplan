@@ -358,7 +358,7 @@
         />
       </template>
       <!-- Offline and never cached: say so and offer a Retry, not the catch-all below. -->
-      <OfflineContentFallback
+      <ConnectionFailure
         v-else-if="discussion.isFinished && isOfflineFailure"
         class="mx-auto mt-14 max-w-2xl px-6"
         v-bind="loadFailureCopy('this discussion')"
@@ -434,7 +434,7 @@ const RevisionsDialog = defineAsyncComponent(() => import('./RevisionsDialog.vue
 import SpaceBreadcrumbs from './SpaceBreadcrumbs.vue'
 import MovePublicNotice from '@/components/MovePublicNotice.vue'
 import LoadError from './LoadError.vue'
-import OfflineContentFallback from './OfflineContentFallback.vue'
+import ConnectionFailure from './ConnectionFailure.vue'
 import StickyRowFade from './StickyRowFade.vue'
 import NotFound from '@/pages/NotFound.vue'
 import { isOfflineError, loadFailureCopy } from '@/data/loadFailure'

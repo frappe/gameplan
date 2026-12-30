@@ -1,6 +1,6 @@
 <template>
   <div class="body-container py-8">
-    <OfflineContentFallback
+    <ConnectionFailure
       class="mx-auto max-w-2xl px-6"
       v-bind="loadFailureCopy(`this ${what}`)"
       @retry="retry"
@@ -13,7 +13,7 @@
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { usePageMeta } from 'frappe-ui'
-import OfflineContentFallback from '@/components/OfflineContentFallback.vue'
+import ConnectionFailure from '@/components/ConnectionFailure.vue'
 import { loadFailureCopy } from '@/data/loadFailure'
 
 const route = useRoute()

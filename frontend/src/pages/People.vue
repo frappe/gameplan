@@ -71,7 +71,7 @@
               </template>
             </TextInput>
           </div>
-          <OfflineContentFallback
+          <ConnectionFailure
             v-if="listFailure"
             class="mx-auto mt-6 max-w-2xl px-6"
             v-bind="listFailure"
@@ -300,7 +300,7 @@ import {
   type PeopleSortField,
 } from '@/data/people'
 import { revalidateOnReconnect } from '@/data/offline/resources'
-import OfflineContentFallback from '@/components/OfflineContentFallback.vue'
+import ConnectionFailure from '@/components/ConnectionFailure.vue'
 import EmptyStateBox from '@/components/EmptyStateBox.vue'
 import ListRowSkeleton from '@/components/ListRowSkeleton.vue'
 import LoadError from '@/components/LoadError.vue'

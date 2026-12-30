@@ -294,7 +294,7 @@
           />
         </div>
 
-        <OfflineContentFallback
+        <ConnectionFailure
           v-if="offlineFailure"
           class="mt-6"
           v-bind="offlineFailure"
@@ -406,7 +406,7 @@ import { communityState } from '@/data/communityState'
 import { isPublicVisitor } from '@/utils/publicAccess'
 import { onReconnect } from '@/data/online'
 import { isOfflineError } from '@/data/loadFailure'
-import OfflineContentFallback from '@/components/OfflineContentFallback.vue'
+import ConnectionFailure from '@/components/ConnectionFailure.vue'
 
 // Type Definitions
 interface SearchSummary {

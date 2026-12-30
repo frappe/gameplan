@@ -47,7 +47,7 @@
 
   <!-- Offline with no cached copy of this profile is not the same as a real 404: say so,
        and offer a retry instead of the dead-end "doesn't exist" page. -->
-  <OfflineContentFallback
+  <ConnectionFailure
     v-else-if="profileLoadFailure"
     class="mx-auto mt-16 max-w-md px-6"
     :title="profileLoadFailure.title"
@@ -71,7 +71,7 @@ import { computed, inject } from 'vue'
 import { routerViewLocationKey, useRoute, useRouter } from 'vue-router'
 import { PageHeader, Breadcrumbs, Button, TabButtons, useDoc, usePageMeta } from 'frappe-ui'
 import NotFound from '@/pages/NotFound.vue'
-import OfflineContentFallback from '@/components/OfflineContentFallback.vue'
+import ConnectionFailure from '@/components/ConnectionFailure.vue'
 import { showSettingsDialog } from '@/components/Settings'
 import {
   resetProfileBentoCards,
