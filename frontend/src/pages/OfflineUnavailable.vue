@@ -15,6 +15,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { usePageMeta } from 'frappe-ui'
 import ConnectionFailure from '@/components/ConnectionFailure.vue'
 import { loadFailureCopy } from '@/data/loadFailure'
+import { communityDataError, reloadCommunityData } from '@/data/spaces'
 
 const route = useRoute()
 const router = useRouter()
@@ -24,8 +25,10 @@ usePageMeta(() => ({
   title: "Can't load this offline",
 }))
 
-function retry() {
+async function retry() {
   const redirect = route.query.redirect
-  router.replace(typeof redirect === 'string' ? redirect : { name: 'Home' })
+  await reloadCommunityData()
+  if (communityDataError.value) return
+  await router.replace(typeof redirect === 'string' ? redirect : { name: 'Home' })
 }
 </script>
