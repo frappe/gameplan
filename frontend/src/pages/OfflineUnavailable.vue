@@ -15,6 +15,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { usePageMeta } from 'frappe-ui'
 import ConnectionFailure from '@/components/ConnectionFailure.vue'
 import { loadFailureCopy } from '@/data/loadFailure'
+import { isOnline } from '@/data/online'
 import { communityDataError, reloadCommunityData } from '@/data/spaces'
 
 const route = useRoute()
@@ -22,7 +23,7 @@ const router = useRouter()
 const what = computed(() => (route.query.what === 'community' ? 'community' : 'space'))
 
 usePageMeta(() => ({
-  title: "Can't load this offline",
+  title: isOnline.value ? `Can't load this ${what.value}` : "Can't load this offline",
 }))
 
 async function retry() {
