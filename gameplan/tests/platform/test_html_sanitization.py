@@ -1,7 +1,8 @@
 # Copyright (c) 2026, Frappe Technologies Pvt. Ltd. and Contributors
 # MIT License. See license.txt
 
-"""What happens to user-written HTML on its way into the database.
+"""What happens to user-written HTML on its way into the database, and when edit
+history is read back.
 
 Editor nodes are stored as plain HTML, and most of them fail silently if sanitization
 drops a part:

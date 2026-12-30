@@ -13,21 +13,17 @@ from frappe.utils.html_utils import (
 	svg_elements,
 )
 
+# Each domain also allows its subdomains.
 ALLOWED_IFRAME_DOMAINS = [
 	"youtube.com",
-	"www.youtube.com",
 	"youtu.be",
 	"vimeo.com",
-	"player.vimeo.com",
 	"codepen.io",
 	"codesandbox.io",
 	"figma.com",
-	"www.figma.com",
-	"embed.figma.com",
 	"docs.google.com",
 	"drive.google.com",
 	"notion.so",
-	"www.notion.so",
 ]
 
 
