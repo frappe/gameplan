@@ -96,6 +96,13 @@ class TestSanitizeContent(UnitTestCase):
 			('<img src="data:image/png;base64,AA">', "data:"),
 			('<p style="color: red; behavior: url(x.htc)">x</p>', "behavior"),
 			('<iframe src="https://evil.example/page"></iframe>', "evil.example"),
+			# An allowed domain must be the whole host or its parent, not any part of the URL.
+			('<iframe src="https://youtube.com.x.example/"></iframe>', "x.example"),
+			('<iframe src="https://youtube.com@x.example/"></iframe>', "x.example"),
+			('<iframe src="https://notyoutube.com/"></iframe>', "notyoutube.com"),
+			('<iframe src="https://youtube.community/"></iframe>', "youtube.community"),
+			('<iframe src="//www.youtube.com/embed/abc"></iframe>', "youtube.com"),
+			('<iframe src="//youtube.com.x.example/"></iframe>', "x.example"),
 		):
 			with self.subTest(removed=removed, html=html):
 				self.assertNotIn(removed, sanitize_content(html))
@@ -107,6 +114,9 @@ class TestSanitizeContent(UnitTestCase):
 		self.assertIn('src="https://www.youtube.com/embed/abc"', youtube)
 		self.assertIn("allowfullscreen", youtube)
 		self.assertNotIn("onload", youtube)
+		for src in ("https://player.vimeo.com/video/1", "https://embed.figma.com/design/abc"):
+			with self.subTest(src=src):
+				self.assertIn(f'src="{src}"', sanitize_content(f'<iframe src="{src}"></iframe>'))
 
 		# What the editor sends for an upload that has not finished, or failed.
 		self.assertEqual(sanitize_content('<p>x<img width="600" loading="true"></p>'), "<p>x</p>")

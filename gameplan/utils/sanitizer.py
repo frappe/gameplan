@@ -32,16 +32,19 @@ ALLOWED_IFRAME_DOMAINS = [
 
 
 def is_allowed_iframe_domain(src_url):
-	"""Check if iframe src URL is from an allowed domain."""
+	"""Check if iframe src URL is an http(s) URL on an allowed domain or one of its subdomains."""
 	if not src_url:
 		return False
 
 	try:
 		parsed_url = urlparse(src_url)
-		domain = parsed_url.netloc.lower()
-		return any(allowed_domain in domain for allowed_domain in ALLOWED_IFRAME_DOMAINS)
-	except Exception:
+		# `hostname` drops any userinfo and port, and is lowercase.
+		host = parsed_url.hostname or ""
+	except ValueError:
 		return False
+	return parsed_url.scheme in ("http", "https") and any(
+		host == domain or host.endswith("." + domain) for domain in ALLOWED_IFRAME_DOMAINS
+	)
 
 
 IFRAME_ATTRIBUTES = {"src", "width", "height", "title", "frameborder", "allowfullscreen", "loading"}
