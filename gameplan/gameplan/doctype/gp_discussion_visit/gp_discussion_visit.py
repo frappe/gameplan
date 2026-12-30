@@ -4,6 +4,8 @@
 import frappe
 from frappe.model.document import Document
 
+from gameplan.utils import get_user_merge_target
+
 
 class GPDiscussionVisit(Document):
 	pass
@@ -18,7 +20,8 @@ def after_doctype_insert():
 
 
 def on_user_merge(doc, method, old: str, new: str, merge: bool = False):
-	if not merge:
+	merge_target = get_user_merge_target(old, new, merge)
+	if not merge_target:
 		return
 	old_visit = frappe.qb.DocType("GP Discussion Visit")
 	new_visit = frappe.qb.DocType("GP Discussion Visit").as_("new_visit")
@@ -33,7 +36,7 @@ def on_user_merge(doc, method, old: str, new: str, merge: bool = False):
 			new_visit.last_visit.as_("new_last_visit"),
 		)
 		.where(old_visit.user == old)
-		.where(new_visit.user == new)
+		.where(new_visit.user == merge_target)
 		.run(as_dict=True)
 	)
 	for visit in shared_visits:

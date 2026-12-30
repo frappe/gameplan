@@ -22,6 +22,7 @@ from gameplan.public_payload import (
 	public_spaces_query,
 )
 from gameplan.realtime import notify_users_changed
+from gameplan.utils import get_user_merge_target
 from gameplan.utils.document import with_stored_document
 
 PROFILE_BENTO_CARD_TYPES = {"Card", "Blank"}
@@ -259,10 +260,11 @@ def delete_user_profile(doc, method=None):
 
 
 def on_user_merge(doc, method, old: str, new: str, merge: bool = False):
-	if not merge:
+	merge_target = get_user_merge_target(old, new, merge)
+	if not merge_target:
 		return
 	old_profile_name = frappe.db.get_value("GP User Profile", {"user": old})
-	new_profile_name = frappe.db.get_value("GP User Profile", {"user": new})
+	new_profile_name = frappe.db.get_value("GP User Profile", {"user": merge_target})
 	if not (old_profile_name and new_profile_name):
 		return
 

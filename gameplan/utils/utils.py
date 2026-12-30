@@ -189,6 +189,11 @@ def html_to_text_preview(html, preview_length=50, skip_quotes=False):
 	return text
 
 
+def get_user_merge_target(old: str, new: str, merge: bool) -> str | None:
+	target = new.strip().lower()
+	return target if merge and target != old else None
+
+
 def get_document_revisions(doctype, name, fieldname="content"):
 	revisions = frappe.qb.get_query(
 		"Version",
