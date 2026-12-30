@@ -50,8 +50,7 @@
   <ConnectionFailure
     v-else-if="profileLoadFailure"
     class="mx-auto mt-16 max-w-md px-6"
-    :title="profileLoadFailure.title"
-    :message="profileLoadFailure.message"
+    v-bind="profileLoadFailure"
     @retry="profileResource.reload()"
   />
   <NotFound
@@ -81,7 +80,7 @@ import { confirmRestoreDefaultLayout } from '@/components/ProfileBento/restoreDe
 import { useProfileFieldEditing } from '@/components/ProfileBento/useProfileFieldEditing'
 import { useSessionUser, useUser } from '@/data/users'
 import { isOnline } from '@/data/online'
-import { isConnectionFailure, loadFailureCopy } from '@/data/loadFailure'
+import { isConnectionFailure, loadFailureProps } from '@/data/loadFailure'
 import type { GPUserProfile } from '@/types/doctypes'
 
 defineOptions({
@@ -123,7 +122,7 @@ const isOwnProfile = computed(() => profile.value?.user === sessionUser.name)
 // A 404 or permission error is profileNotFound's; this is only for not reaching the server.
 const profileLoadFailure = computed(() =>
   !profile.value && profileResource.error && isConnectionFailure(profileResource.error)
-    ? loadFailureCopy('this profile')
+    ? loadFailureProps('this profile', profileResource.error)
     : null,
 )
 // A profile that never loaded used to render an empty page; show the not-found
@@ -153,7 +152,7 @@ const bento = useProfileBento(() => profile.value?.name)
 
 const bentoFailure = computed(() =>
   bento.failed.value && isConnectionFailure(bento.error.value)
-    ? loadFailureCopy("this profile's cards")
+    ? loadFailureProps("this profile's cards", bento.error.value)
     : null,
 )
 

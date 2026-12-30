@@ -1,5 +1,5 @@
 import { computed, toValue, type MaybeRefOrGetter } from 'vue'
-import { isNetworkError } from '@/data/offline/requests'
+import { isNetworkError, OfflineError } from '@/data/offline/requests'
 import { isOnline } from './online'
 
 interface LoadableResource {
@@ -26,6 +26,11 @@ export function loadFailureCopy(what: string) {
   }
 }
 
+/** What `ConnectionFailure` needs to describe why `what` failed to load. */
+export function loadFailureProps(what: string, error: unknown) {
+  return { ...loadFailureCopy(what), refusedOffline: error instanceof OfflineError }
+}
+
 /**
  * A fetch that couldn't reach the server, with nothing cached to show in its place. Without
  * this the page renders as empty, which reads as "there's nothing here". A server error keeps
@@ -39,6 +44,6 @@ export function useLoadFailure(
     const r = toValue(resource)
     if (!r || r.loading || !r.error || r.isFinished === false) return null
     if (('doc' in r ? r.doc : r.data) != null || !isConnectionFailure(r.error)) return null
-    return loadFailureCopy(what)
+    return loadFailureProps(what, r.error)
   })
 }

@@ -3,6 +3,7 @@
     <ConnectionFailure
       class="mx-auto max-w-2xl px-6"
       v-bind="loadFailureCopy(`this ${what}`)"
+      :refused-offline="refusedOffline"
       @retry="retry"
     />
   </div>
@@ -10,7 +11,7 @@
 
 <script setup lang="ts">
 // Where the router sends a space or community it can't check offline: it may well exist.
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { usePageMeta } from 'frappe-ui'
 import ConnectionFailure from '@/components/ConnectionFailure.vue'
@@ -22,9 +23,13 @@ import { reloadCommunityData } from '@/data/spaces'
 const route = useRoute()
 const router = useRouter()
 const what = computed(() => (route.query.what === 'community' ? 'community' : 'space'))
+const refusedOffline = ref(!isOnline.value)
 
 usePageMeta(() => ({
-  title: isOnline.value ? `Can't load this ${what.value}` : "Can't load this offline",
+  title:
+    isOnline.value && !refusedOffline.value
+      ? `Can't load this ${what.value}`
+      : "Can't load this offline",
 }))
 
 // The router's own guard holds a click until the reload ends, so the route can't tell that the
@@ -42,5 +47,6 @@ async function retry() {
   if (!communities.error || communities.data?.length) {
     await router.replace(typeof redirect === 'string' ? redirect : { name: 'Home' })
   }
+  refusedOffline.value = !isOnline.value
 }
 </script>

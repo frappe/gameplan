@@ -404,7 +404,7 @@ import { vFocus } from '@/directives'
 import PublicLoginButtons from '@/components/Public/PublicLoginButtons.vue'
 import { communityState } from '@/data/communityState'
 import { isPublicVisitor } from '@/utils/publicAccess'
-import { onReconnect } from '@/data/online'
+import { OfflineError, onReconnect } from '@/data/online'
 import { isConnectionFailure } from '@/data/loadFailure'
 import ConnectionFailure from '@/components/ConnectionFailure.vue'
 
@@ -622,6 +622,7 @@ const connectionFailure = computed(() =>
     ? {
         title: 'Search needs a connection',
         message: "You're offline. Reconnect and retry to search.",
+        refusedOffline: search.error instanceof OfflineError,
       }
     : null,
 )

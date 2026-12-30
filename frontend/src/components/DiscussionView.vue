@@ -361,7 +361,7 @@
       <ConnectionFailure
         v-else-if="discussion.isFinished && hasConnectionFailure"
         class="mx-auto mt-14 max-w-2xl px-6"
-        v-bind="loadFailureCopy('this discussion')"
+        v-bind="loadFailureProps('this discussion', discussion.error)"
         @retry="discussion.reload()"
       />
       <!-- Fetch finished, but there is no doc and no recognised not-found/forbidden error.
@@ -437,7 +437,7 @@ import LoadError from './LoadError.vue'
 import ConnectionFailure from './ConnectionFailure.vue'
 import StickyRowFade from './StickyRowFade.vue'
 import NotFound from '@/pages/NotFound.vue'
-import { isConnectionFailure, loadFailureCopy } from '@/data/loadFailure'
+import { isConnectionFailure, loadFailureProps } from '@/data/loadFailure'
 import {
   copyToClipboard,
   errorText,

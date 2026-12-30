@@ -13,8 +13,7 @@
     <ConnectionFailure
       v-else-if="bentoFailure"
       class="px-6"
-      :title="bentoFailure.title"
-      :message="bentoFailure.message"
+      v-bind="bentoFailure"
       @retry="$emit('retryBento')"
     />
     <!-- Both remaining branches wait for the cards, so the empty state never flashes. It
@@ -103,7 +102,7 @@ const props = withDefaults(
     /** False once this profile has a saved layout rather than the computed default. */
     bentoIsDefault?: boolean
     /** Set when the bento fetch failed and nothing was cached to fall back to. */
-    bentoFailure?: { title: string; message: string } | null
+    bentoFailure?: { title: string; message: string; refusedOffline: boolean } | null
     isOwnProfile?: boolean
     /** Set only when the viewer owns this profile; enables the card edit buttons. */
     fieldEditor?: ProfileFieldEditor
