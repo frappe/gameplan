@@ -29,7 +29,9 @@ ALLOWED_IFRAME_DOMAINS = [
 
 def is_allowed_iframe_domain(src_url):
 	"""Check if iframe src URL is an http(s) URL on an allowed domain or one of its subdomains."""
-	if not src_url:
+	# Browsers read a backslash as a slash, but urlparse does not, so the two can
+	# disagree on the host.
+	if not src_url or "\\" in src_url:
 		return False
 
 	try:

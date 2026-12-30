@@ -104,6 +104,8 @@ class TestSanitizeContent(UnitTestCase):
 			('<iframe src="https://youtube.community/"></iframe>', "youtube.community"),
 			('<iframe src="//www.youtube.com/embed/abc"></iframe>', "youtube.com"),
 			('<iframe src="//youtube.com.x.example/"></iframe>', "x.example"),
+			('<iframe src="https://x.example\\@www.youtube.com/embed/abc"></iframe>', "x.example"),
+			('<iframe src="https://x.example&#92;foo.youtube.com/embed/abc"></iframe>', "x.example"),
 		):
 			with self.subTest(removed=removed, html=html):
 				self.assertNotIn(removed, sanitize_content(html))
