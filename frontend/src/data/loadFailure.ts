@@ -15,8 +15,18 @@ export function isOfflineError(error: unknown) {
   return !isOnline.value || isNetworkError(error)
 }
 
-/** The copy every offline "can't load" state uses, so pages word it the same way. */
+/**
+ * The copy every "can't load" state uses, so pages word it the same way. A request can fail
+ * before it reaches the server while the browser still reports a connection (a VPN, a proxy, a
+ * dropped connection), so "offline" is said only when the browser says so.
+ */
 export function loadFailureCopy(what: string) {
+  if (isOnline.value) {
+    return {
+      title: `Couldn't load ${what}`,
+      message: "The server couldn't be reached. Check your connection and try again.",
+    }
+  }
   return {
     title: `Can't load ${what} while offline`,
     message: "It isn't saved on this device yet. Reconnect to load it.",

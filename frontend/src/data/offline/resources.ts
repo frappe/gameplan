@@ -3,7 +3,8 @@
  * refused offline. The app imports this as `frappe-ui` (see `offlineResources` in
  * vite.config.ts), so no caller names it.
  */
-import { getCurrentScope, onScopeDispose } from 'vue'
+import { getCurrentScope, onScopeDispose, watch } from 'vue'
+import { useTimeoutFn } from '@vueuse/core'
 import { get } from 'idb-keyval'
 import {
   dialog as frappeDialog,
@@ -11,7 +12,7 @@ import {
   useDoc as frappeUseDoc,
   useList as frappeUseList,
 } from 'frappe-ui'
-import { onReconnect } from '../online'
+import { isOnline, onReconnect } from '../online'
 import { isNetworkError, refuseOffline } from './requests'
 import { cacheFor } from './cache'
 
@@ -46,8 +47,37 @@ export function revalidateOnReconnect<T extends Revalidatable>(resource: T): T {
     if (!resource.isFinished || resource.loading) return
     if (mounted || isNetworkError(resource.error)) resource.reload()
   })
-  if (mounted) onScopeDispose(unregister)
+  if (mounted) {
+    onScopeDispose(unregister)
+    retryOnceAfterNetworkFailure(resource)
+  }
   return resource
+}
+
+const NETWORK_RETRY_DELAY_MS = 1000
+
+/**
+ * Reconnecting never fires while the browser reports a connection, so a request that failed
+ * on a working one would stay failed: a cold VPN tunnel or a dropped connection on first load.
+ * Retry it once, including the failure a shared document kept from an earlier visit.
+ */
+function retryOnceAfterNetworkFailure(resource: Revalidatable) {
+  let retried = false
+  // A shared document is wrapped by its store and by each caller, so the first retry may be
+  // already running.
+  const retry = useTimeoutFn(() => resource.loading || resource.reload(), NETWORK_RETRY_DELAY_MS, {
+    immediate: false,
+  })
+  watch(
+    () =>
+      isOnline.value && resource.isFinished && !resource.loading && isNetworkError(resource.error),
+    (failedWhileOnline) => {
+      if (!failedWhileOnline || retried) return
+      retried = true
+      retry.start()
+    },
+    { immediate: true },
+  )
 }
 
 /**
