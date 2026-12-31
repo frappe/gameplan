@@ -649,6 +649,22 @@ class TestSpaceMerge(GameplanTestCase):
 
 		self.assert_merged(source.name, target, discussion)
 
+	def test_merging_updates_the_counts_and_community_of_the_content(self):
+		target_community = create_community("Merge Count Target Community")
+		source = create_space("Merge Count Source", create_community("Merge Count Source Community"))
+		target = create_space("Merge Count Target", target_community)
+		create_discussion("Already There", target)
+		discussion = create_discussion("Merged Discussion", source)
+		task = create_task("Merged Task", source)
+
+		frappe.get_doc("GP Project", source.name).merge_with_project(target.name)
+
+		counts = frappe.db.get_value("GP Project", target.name, ["discussions_count", "tasks_count"])
+		self.assertEqual(counts, (2, 1))
+		for doc in (discussion, task):
+			with self.subTest(doctype=doc.doctype):
+				self.assertEqual(frappe.db.get_value(doc.doctype, doc.name, "team"), target_community.name)
+
 	def test_merging_needs_manage_access_on_both_spaces(self):
 		community = create_community("Merge Gate Community", members=[self.member, self.second_member])
 

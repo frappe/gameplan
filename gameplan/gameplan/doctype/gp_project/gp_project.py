@@ -22,6 +22,7 @@ from gameplan.permissions import (
 	require_can_manage_space_members,
 )
 from gameplan.public_payload import for_viewer
+from gameplan.search_sqlite import enqueue_index_update_on_merge
 from gameplan.utils.document import with_stored_document
 from gameplan.visibility import (
 	HasVisibility,
@@ -172,8 +173,14 @@ class GPProject(HasVisibility, ManageMembersMixin, Archivable, Document):
 		#
 		# rename_doc is called directly because Document.rename is whitelisted, and frappe
 		# now ignores its validate_rename argument so a client cannot switch the checks off.
+		source = self.name
 		self.name = rename_doc(doc=self, new=target, merge=True, validate=False)
 		self.reload()
+		# rename_doc repoints the links to the Space, not what Gameplan copies from it.
+		self.update_project_team_references()
+		self.update_discussions_count()
+		self.update_tasks_count()
+		enqueue_index_update_on_merge(source, self.name)
 
 	def require_can_manage_merge(self, target):
 		"""A merge empties this Space into `target`, so it needs manage rights on both.
