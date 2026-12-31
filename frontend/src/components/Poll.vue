@@ -69,7 +69,7 @@
     </div>
     <div class="flex items-center gap-2">
       <div class="flex-1 text-base-semibold text-ink-gray-8">{{ _poll.title }}</div>
-      <div v-if="embedded" class="flex items-center space-x-2">
+      <div v-if="embedded && !commentMenu" class="flex items-center space-x-2">
         <ReusePollActions />
       </div>
     </div>
@@ -100,7 +100,7 @@
         v-for="option in _poll.options"
         :key="option.idx"
         class="relative overflow-hidden rounded-4"
-        :class="embedded ? 'bg-surface-gray-1' : '-mx-2'"
+        :class="embedded ? 'border border-outline-gray-2' : '-mx-2'"
         :data-poll-option="option.title"
       >
         <div
@@ -114,7 +114,7 @@
           <!-- One answer per voter is a radio, not a tick: picking an option replaces
                the previous answer and there is nothing to clear, which is exactly what
                a radio offers and a checkbox does not. Clearing a single answer is the
-               "Retract vote" item in the poll menu.
+               "Retract vote" button under the options.
 
                Radio sizes the circle and the label as flex items that grow to their
                content, so a long option would run past the row instead of truncating in
@@ -166,17 +166,25 @@
     </component>
     <!-- The tick moves optimistically, so a rejected vote has to say why it snapped back. -->
     <ErrorMessage class="-mt-2 mb-3" :message="voteError" />
-    <Button
-      v-if="embedded && !isAnonymousVisitor() && !_poll.anonymous"
-      class="-mt-2"
-      variant="ghost"
-      @click="showDialog = true"
+    <div
+      v-if="canShowResultsButton || canRetract"
+      class="-mt-1 mb-4 flex flex-wrap items-center gap-2"
     >
-      Show results
-    </Button>
+      <Button
+        v-if="canShowResultsButton"
+        class="rounded-6 px-3"
+        variant="subtle"
+        @click="showDialog = true"
+      >
+        Show results
+      </Button>
+      <Button v-if="canRetract" class="rounded-6 px-3" variant="subtle" @click="confirmRetract">
+        Retract vote
+      </Button>
+    </div>
     <Button
       v-if="embedded && !isStopped && isAnonymousVisitor()"
-      class="-mt-2 mb-3"
+      class="-mt-1 mb-4"
       size="sm"
       label="Log in to vote"
       @click="goToLogin"
@@ -193,6 +201,7 @@
     <PollEndDialog
       v-model="showEndTime"
       :initial="_poll.stopped_at"
+      :required="Boolean(_poll.anonymous)"
       :loading="pollResource.scheduleEnd.loading || pollResource.unscheduleEnd.loading"
       :submit-error="endTimeError"
       @schedule="setEndTime"
@@ -230,7 +239,7 @@
   </div>
 </template>
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, inject, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { createReusableTemplate, useTimestamp } from '@vueuse/core'
 import {
   BottomSheet,
@@ -268,6 +277,7 @@ import type { GPPoll, GPPollOption } from '@/types/doctypes'
 import type { Space } from '@/data/spaces'
 import { onDocEvent, subscribeToDoc, type DocRoomEvents } from '@/socket'
 import { isAnonymousVisitor, loginUrl } from '@/utils/publicAccess'
+import { commentPollMenuKey, type PollMenuItem } from './PollBlock/poll-draft'
 
 interface Props {
   poll: GPPoll
@@ -295,6 +305,7 @@ const props = withDefaults(defineProps<Props>(), {
 })
 
 const [DefinePollActions, ReusePollActions] = createReusableTemplate()
+const commentMenu = props.embedded ? inject(commentPollMenuKey, null) : null
 const showDialog = ref(false)
 const showEndTime = ref(false)
 const endTimeError = ref('')
@@ -308,10 +319,6 @@ const {
 const isMobile = useIsMobile()
 const sessionUser = useSessionUser()
 const selectedAnswers = reactive<Record<string, boolean>>({})
-// An anonymous vote records the voter but not their choice, so the server can never tell
-// us which option to tick. Remember it for this mount so the poll doesn't look untouched
-// the instant after you vote; it is gone on the next load, which is the point of anonymity.
-const anonymousChoice = ref<string | null>(null)
 let voteQueue: Promise<void> = Promise.resolve()
 let clickCount = 0
 
@@ -341,9 +348,12 @@ const voteError = computed(() => {
   if (retractVote.error) return errorText(retractVote.error, 'Could not retract your vote.')
   return undefined
 })
-// An anonymous poll records that you voted but not what you chose, so there is no answer
-// to replace or retract: that vote is final. Every other poll lets you change your mind.
-const voteIsFinal = computed(() => Boolean(_poll.value.anonymous) && participated.value)
+const voteIsFinal = computed(
+  () =>
+    Boolean(_poll.value.anonymous) &&
+    participated.value &&
+    !_poll.value.votes.some((vote) => vote.option),
+)
 // Tallies stay hidden until the viewer has skin in the game, so early voters can't
 // be nudged by the running result. A stopped poll has nothing left to influence.
 const showResults = computed(
@@ -423,15 +433,23 @@ const pollResults = computed(() => {
       .map((vote) => useUser(vote.user)),
   }))
 })
-const dropdownOptions = computed(() => [
+const canShowResultsButton = computed(
+  () => props.embedded && !_poll.value.anonymous && !isAnonymousVisitor(),
+)
+const canRetract = computed(
+  () =>
+    !props.readOnlyMode &&
+    !voteIsFinal.value &&
+    !_poll.value.multiple_answers &&
+    participated.value &&
+    !isStopped.value,
+)
+const endPollOptions = computed<PollMenuItem[]>(() => [
   {
     label: _poll.value.stopped_at ? 'Change end time…' : 'Set end time…',
     icon: 'lucide-clock',
     condition: () => canStopPoll.value,
-    onClick: () => {
-      endTimeError.value = ''
-      showEndTime.value = true
-    },
+    onClick: openEndTime,
   },
   {
     label: 'End poll…',
@@ -439,24 +457,9 @@ const dropdownOptions = computed(() => [
     condition: () => props.embedded && canStopPoll.value,
     onClick: stopPoll,
   },
-  {
-    label: 'Retract vote',
-    icon: 'lucide-corner-up-left',
-    condition: () =>
-      !props.readOnlyMode &&
-      !_poll.value.anonymous &&
-      !_poll.value.multiple_answers &&
-      participated.value &&
-      !isStopped.value,
-    onClick: () => {
-      dialog.confirm({
-        title: 'Retract your vote?',
-        message: 'Your vote will be removed. You can vote again while the poll is open.',
-        confirmLabel: 'Retract vote',
-        onConfirm: () => retractVote(),
-      })
-    },
-  },
+])
+const dropdownOptions = computed(() => [
+  ...endPollOptions.value,
   {
     label: 'Copy link',
     icon: 'lucide-link',
@@ -478,6 +481,17 @@ const dropdownOptions = computed(() => [
   },
 ])
 
+let ownMenuItems: PollMenuItem[] | null = null
+watch(
+  endPollOptions,
+  (items) => {
+    if (!commentMenu) return
+    commentMenu.value = items
+    ownMenuItems = commentMenu.value
+  },
+  { immediate: true },
+)
+
 watch(
   () => _poll.value.votes.map((vote) => `${vote.user}:${vote.option}`).join('|'),
   syncSelectedAnswers,
@@ -491,6 +505,7 @@ onMounted(() => {
   stopPollUpdates = onDocEvent('doc_update', handlePollUpdate)
 })
 onUnmounted(() => {
+  if (commentMenu && commentMenu.value === ownMenuItems) commentMenu.value = []
   stopPollUpdates?.()
   unsubscribeFromPoll?.()
 })
@@ -502,7 +517,7 @@ async function handlePollUpdate(data: DocRoomEvents['doc_update']) {
 }
 
 /** Picking a radio always casts a vote: a radiogroup cannot clear itself, so the only
- *  way out of an answer is the "Retract vote" menu item. */
+ *  way out of an answer is the "Retract vote" button. */
 function selectOption(title: string) {
   const option = _poll.value.options.find((o) => o.title === title)
   if (option) toggleOption(option, true)
@@ -511,13 +526,12 @@ function selectOption(title: string) {
 /**
  * Both controls vote through here. What differs is what a pick means: on a
  * multiple-answer poll each option stands alone and can be cleared, on a single-answer
- * poll picking a new option replaces the previous answer, and an anonymous vote is
- * confirmed once and never changed.
+ * poll picking a new option replaces the previous answer.
  */
 async function toggleOption(option: GPPollOption, checked: boolean) {
-  // Drive the tick from our own state rather than the checkbox's: a cancelled dialog or a
-  // rejected request has to snap it back, and syncSelectedAnswers is the one thing that
-  // knows what the server actually recorded.
+  // Drive the tick from our own state rather than the checkbox's: a rejected request has
+  // to snap it back, and syncSelectedAnswers is the one thing that knows what the server
+  // actually recorded.
   if (checked && !_poll.value.multiple_answers) {
     // One answer per voter, so the previous tick has to clear the moment the new one
     // lands — submit_vote drops it server-side, but not until the round trip returns.
@@ -529,11 +543,6 @@ async function toggleOption(option: GPPollOption, checked: boolean) {
   await queueVote(async () => {
     if (!checked) {
       await retractVote(_poll.value.multiple_answers ? option.title : undefined)
-      return
-    }
-
-    if (_poll.value.anonymous) {
-      await confirmAnonymousVote(option)
       return
     }
 
@@ -560,22 +569,6 @@ function queueVote(action: () => Promise<void>) {
   return voteQueue
 }
 
-function confirmAnonymousVote(option: GPPollOption) {
-  return new Promise<void>((resolve) => {
-    dialog.confirm({
-      title: `Vote for "${option.title}"?`,
-      message: "This poll is anonymous, so your vote can't be changed or retracted.",
-      confirmLabel: 'Vote',
-      onConfirm: async () => {
-        anonymousChoice.value = option.title
-        await castVote(option.title)
-        resolve()
-      },
-      onCancel: () => resolve(),
-    })
-  })
-}
-
 async function castVote(option: string) {
   await pollResource.submitVote.submit({ option })
   await reloadPoll()
@@ -584,6 +577,20 @@ async function castVote(option: string) {
 async function retractVote(option?: string) {
   await pollResource.retractVote.submit({ option })
   await reloadPoll()
+}
+
+function confirmRetract() {
+  dialog.confirm({
+    title: 'Retract your vote?',
+    message: 'Your vote will be removed. You can vote again while the poll is open.',
+    confirmLabel: 'Retract vote',
+    onConfirm: () => retractVote(),
+  })
+}
+
+function openEndTime() {
+  endTimeError.value = ''
+  showEndTime.value = true
 }
 
 function stopPoll() {
@@ -627,7 +634,6 @@ function syncSelectedAnswers() {
 }
 
 function isVotedByUser(option: string) {
-  if (_poll.value.anonymous) return anonymousChoice.value === option
   return _poll.value.votes.some((vote) => vote.option === option && vote.user === sessionUser.name)
 }
 

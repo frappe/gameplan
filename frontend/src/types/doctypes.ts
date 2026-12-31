@@ -332,12 +332,14 @@ export interface GPPollOption extends ChildDocType {
   votes?: number
 }
 
-// Last updated: 2023-05-10 16:53:16.263855
+// Last updated: 2026-12-14 12:00:00.000000
 export interface GPPollVote extends ChildDocType {
   /** User: Link (User) */
-  user: string
+  user?: string
   /** Option: Data */
   option?: string
+  /** Voter Tag: Data */
+  voter_tag?: string
 }
 
 // Last updated: 2026-10-17 12:00:00.000000

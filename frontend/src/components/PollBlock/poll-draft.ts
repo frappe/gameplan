@@ -1,5 +1,5 @@
 import type { Editor } from '@tiptap/core'
-import type { InjectionKey } from 'vue'
+import type { InjectionKey, Ref } from 'vue'
 import type { useList } from 'frappe-ui'
 import type { GPPoll } from '@/types/doctypes'
 import type { Space } from '@/data/spaces'
@@ -21,6 +21,15 @@ export interface ThreadPolls {
 }
 
 export const threadPollsKey: InjectionKey<ThreadPolls> = Symbol('threadPolls')
+
+export interface PollMenuItem {
+  label: string
+  icon: string
+  condition: () => boolean
+  onClick: () => void
+}
+
+export const commentPollMenuKey: InjectionKey<Ref<PollMenuItem[]>> = Symbol('commentPollMenu')
 
 export { POLL_FIELDS } from '@/data/discussionTimeline'
 

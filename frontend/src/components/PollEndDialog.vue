@@ -3,7 +3,7 @@
     v-model="open"
     title="Poll end time"
     confirm-label="Set end time"
-    clear-label="Remove end time"
+    :clear-label="required ? undefined : 'Remove end time'"
     :default-hours-ahead="24"
     :initial="initial"
     :loading="loading"
@@ -21,7 +21,12 @@
 import ScheduleDialog from './ScheduleDialog.vue'
 import { toSiteTime } from '@/utils'
 
-defineProps<{ initial?: string | null; loading?: boolean; submitError?: string }>()
+defineProps<{
+  initial?: string | null
+  loading?: boolean
+  submitError?: string
+  required?: boolean
+}>()
 const open = defineModel<boolean>({ default: false })
 const emit = defineEmits<{
   (e: 'schedule', siteTime: string): void
