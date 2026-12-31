@@ -245,6 +245,7 @@
           :name="discussion.doc.name"
           :space="space"
           :newCommentsFrom="discussion.doc.last_unread_comment?.toString()"
+          :unread-ready="unreadReady"
           :read-only-mode="readOnlyMode"
           :closed="Boolean(discussion.doc.closed_at)"
           :can-reopen="canEditDiscussion"
@@ -711,17 +712,24 @@ watch([() => discussion.doc?.title, editingPost, isMobileViewport], () => {
   nextTick(updateMobileHeaderTitle)
 })
 
-async function scrollToUnread() {
-  if (!discussion.doc) {
-    // Wait for the doc to load, but give up the moment it resolves to missing/forbidden — both so
-    // we don't await a doc that will never arrive, and so we stop reading the errored resource
-    // (which throws once its store entry is dropped). notFound is checked first so the `||`
-    // short-circuits before touching discussion.doc when the fetch failed.
-    await until(() => notFound.value || Boolean(discussion.doc)).toBeTruthy()
-    if (notFound.value || !discussion.doc) return
-  }
+// Whether the URL names the first unread reply or poll, if there is one. CommentsArea waits
+// for this before it scrolls.
+const unreadReady = ref(false)
 
-  canonicalizeRoute()
+async function scrollToUnread() {
+  // A discussion opened before shows its saved copy at once, and that copy still names the
+  // unread reply of the last visit. Ask the server again, before trackVisit marks it all read.
+  if (discussion.isFinished) discussion.reload()
+
+  // Wait for the doc to load, but give up the moment it resolves to missing/forbidden — both so
+  // we don't await a doc that will never arrive, and so we stop reading the errored resource
+  // (which throws once its store entry is dropped). notFound is checked first so the `||`
+  // short-circuits before touching discussion.doc when the fetch failed. Offline, the request
+  // finishes with an error and the saved copy is used.
+  await until(
+    () => discussion.isFinished && (notFound.value || Boolean(discussion.doc)),
+  ).toBeTruthy()
+  if (notFound.value || !discussion.doc) return
 
   let doc = discussion.doc
   if (
@@ -733,19 +741,25 @@ async function scrollToUnread() {
     (doc?.last_unread_comment || doc?.last_unread_poll)
   ) {
     if (doc.last_unread_comment) {
-      router.replace({
+      await router.replace({
         query: {
           comment: doc.last_unread_comment || undefined,
         },
       })
     } else if (doc.last_unread_poll) {
-      router.replace({
+      await router.replace({
         query: {
           poll: doc.last_unread_poll || undefined,
         },
       })
     }
   }
+  // The reader opened another discussion meanwhile, so the URL is no longer this one's.
+  if (route.name === 'Discussion' && route.params.postId !== props.postId) return
+  unreadReady.value = true
+
+  // After the unread link is in the URL: this navigation would cancel that one.
+  canonicalizeRoute()
 
   if (
     !props.readOnlyMode &&
