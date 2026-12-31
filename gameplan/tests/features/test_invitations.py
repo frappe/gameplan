@@ -221,6 +221,29 @@ class TestInvitationCreation(InvitationTestCase):
 		count = frappe.db.count("GP Invitation", {"email": "dup@example.com"})
 		self.assertEqual(count, 1)
 
+	def test_an_expired_invitation_can_be_sent_again(self):
+		_invite_by_email("late@example.com", role="Gameplan Member")
+		expired = frappe.get_doc("GP Invitation", {"email": "late@example.com"})
+		expired.db_set("status", "Expired")
+
+		result = _invite_by_email("late@example.com", role="Gameplan Member")
+
+		self.assertEqual(result["invited"], ["late@example.com"])
+		self.assertTrue(frappe.db.exists("GP Invitation", {"email": "late@example.com", "status": "Pending"}))
+
+	def test_an_accepted_invitation_does_not_block_a_new_one(self):
+		"""Someone who joined through an invitation and later lost their Gameplan role can
+		be given access again."""
+		user = create_user("came-back@example.com", "Came Back")
+		self.make_invitation("came-back@example.com").accept()
+		user.reload()
+		user.remove_roles("Gameplan Member")
+
+		result = _invite_by_email("came-back@example.com", role="Gameplan Member")
+
+		self.assertEqual(result["granted"], ["came-back@example.com"])
+		self.assertIn("Gameplan Member", frappe.get_roles(user.name))
+
 	def test_guest_invite_is_allowed_for_an_existing_user(self):
 		"""A guest can already have an account (e.g. invited to another space);
 		unlike member invites, an existing User must not block a guest invite."""
